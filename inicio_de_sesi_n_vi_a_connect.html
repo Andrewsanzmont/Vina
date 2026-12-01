@@ -1,0 +1,263 @@
+<!DOCTYPE html><html lang="es-CL"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Iniciar sesión — Viña Connect</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'negro-institucional': '#202020',
+        'gris-oscuro': '#52525B',
+        'naranja-institucional': '#DC8541',
+        'gris-claro': '#F4F4F5',
+        'blanco': '#FFFFFF',
+        'light-surface': '#FFFFFF',
+        'light-surface-subtle': '#F4F4F5',
+        'light-surface-elevated': '#FFFFFF',
+        'light-on-surface': '#202020',
+        'light-on-surface-muted': '#52525B',
+        'light-outline': '#E4E4E7',
+        'light-outline-strong': '#D4D4D8',
+        'light-primary': '#DC8541',
+        'light-on-primary': '#202020',
+        'light-primary-container': '#FFEDE4',
+        'light-on-primary-container': '#4F2500',
+        'light-secondary': '#202020',
+        'light-on-secondary': '#FFFFFF',
+        'light-success': '#15803D',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#DCFCE7',
+        'light-on-success-container': '#14532D',
+        'light-warning': '#B45309',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FEF3C7',
+        'light-on-warning-container': '#78350F',
+        'light-error': '#DC2626',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#7F1D1D',
+        'dark-surface': '#141415',
+        'dark-surface-subtle': '#1C1C1E',
+        'dark-surface-elevated': '#242427',
+        'dark-on-surface': '#F4F4F5',
+        'dark-on-surface-muted': '#A1A1AA',
+        'dark-outline': '#2E2E32',
+        'dark-outline-strong': '#3F3F46',
+        'dark-primary': '#DC8541',
+        'dark-on-primary': '#202020',
+        'dark-primary-container': '#4F2500',
+        'dark-on-primary-container': '#FFDCC5',
+        'dark-secondary': '#F4F4F5',
+        'dark-on-secondary': '#202020',
+        'dark-success': '#22C55E',
+        'dark-on-success': '#052E16',
+        'dark-success-container': '#14532D',
+        'dark-on-success-container': '#DCFCE7',
+        'dark-warning': '#F59E0B',
+        'dark-on-warning': '#2F1500',
+        'dark-warning-container': '#78350F',
+        'dark-on-warning-container': '#FEF3C7',
+        'dark-error': '#EF4444',
+        'dark-on-error': '#3C0909',
+        'dark-error-container': '#7F1D1D',
+        'dark-on-error-container': '#FEE2E2',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'xl': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      try {
+        const saved = localStorage.getItem('vc-theme');
+        if (saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.classList.add('dark');
+        }
+      } catch (e) {}
+    });
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      try { localStorage.setItem('vc-theme', isDark ? 'dark' : 'light'); } catch (e) {}
+    }
+    function togglePassword() {
+      const input = document.getElementById('password-input');
+      const icon = document.getElementById('eye-icon');
+      if (input.type === 'password') {
+        input.type = 'text';
+        icon.setAttribute('data-lucide', 'eye-off');
+      } else {
+        input.type = 'password';
+        icon.setAttribute('data-lucide', 'eye');
+      }
+      lucide.createIcons();
+    }
+  </script>
+</head>
+<body class="bg-light-surface-subtle text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col justify-between p-gutter-md sm:p-gutter-lg" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Top bar: reserved logo & theme switch -->
+    <header class="max-w-5xl w-full mx-auto flex items-center justify-between">
+      <div class="flex items-center gap-gutter-sm">
+        <div class="w-9 h-9 rounded bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary flex items-center justify-center border border-light-outline dark:border-dark-outline" title="Espacio reservado para logotipo oficial">
+          <i data-lucide="layers" class="w-5 h-5 text-light-primary"></i>
+        </div>
+        <div class="flex flex-col">
+          <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">Viña Connect</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">Iglesia Viña Los Ángeles</span>
+        </div>
+      </div>
+      <button type="button" onclick="toggleTheme()" aria-label="Cambiar apariencia" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated text-light-on-surface-muted dark:text-dark-on-surface-muted hover:text-light-on-surface dark:hover:text-dark-on-surface font-label text-label-md transition-colors duration-state-change">
+        <i data-lucide="sun-moon" class="w-4 h-4"></i>
+        <span class="hidden sm:inline" data-design-text-token="label-md">Apariencia</span>
+      </button>
+    </header>
+
+    <!-- Centered Auth Card -->
+    <main class="flex-1 flex items-center justify-center py-gutter-xl">
+      <div class="w-full max-w-md rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg">
+        <div class="flex flex-col gap-gutter-xs text-center">
+          <div class="mx-auto w-12 h-12 rounded-lg border border-dashed border-light-outline-strong dark:border-dark-outline-strong bg-light-surface-subtle dark:bg-dark-surface-subtle flex items-center justify-center mb-gutter-xs">
+            <i data-lucide="church" class="w-6 h-6 text-light-primary"></i>
+          </div>
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface text-balance">
+            Inicia sesión en Viña Connect
+          </h1>
+          <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted text-pretty">
+            Conectados para servir · Coordinación de ministerios y turnos
+          </p>
+        </div>
+
+        <!-- Google Sign-in -->
+        <a href="../inicio-servidor/InicioServidor.html" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-label text-label-lg hover:bg-light-surface-subtle dark:hover:bg-dark-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-colors duration-state-change">
+          <i data-lucide="chrome" class="w-4 h-4 text-light-on-surface-muted dark:text-dark-on-surface-muted" aria-hidden="true"></i>
+          <span data-design-text-token="label-lg">Continuar con Google</span>
+        </a>
+
+        <div class="flex items-center gap-gutter-md">
+          <div class="flex-1 h-px bg-light-outline dark:bg-dark-outline"></div>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">o con tu correo</span>
+          <div class="flex-1 h-px bg-light-outline dark:bg-dark-outline"></div>
+        </div>
+
+        <form action="../inicio-servidor/InicioServidor.html" class="flex flex-col gap-gutter-md">
+          <!-- COMPONENT: input-field-icon -->
+          <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Correo electrónico</span>
+            <div class="relative flex items-center">
+              <span aria-hidden="true" class="absolute left-3 text-light-on-surface-muted dark:text-dark-on-surface-muted pointer-events-none flex items-center">
+                <i data-lucide="mail" class="w-4 h-4"></i>
+              </span>
+              <input type="email" required value="matias.fuentes@vinalosangeles.cl" placeholder="nombre@vinalosangeles.cl" inputmode="email" class="w-full rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface pl-10 pr-gutter-md py-gutter-sm text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-muted focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+            </div>
+          </label>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <label for="password-input" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">Contraseña</label>
+              <a href="#" data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted hover:text-light-primary dark:hover:text-dark-primary">
+                ¿Olvidaste tu contraseña?
+              </a>
+            </div>
+            <div class="relative flex items-center">
+              <span aria-hidden="true" class="absolute left-3 text-light-on-surface-muted dark:text-dark-on-surface-muted pointer-events-none flex items-center">
+                <i data-lucide="lock" class="w-4 h-4"></i>
+              </span>
+              <input id="password-input" type="password" required value="••••••••••••" autocomplete="current-password" class="w-full rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface pl-10 pr-10 py-gutter-sm text-body-md text-light-on-surface dark:text-dark-on-surface focus:border-light-primary focus:ring-1 focus:ring-light-primary">
+              <button type="button" onclick="togglePassword()" aria-label="Mostrar u ocultar contraseña" class="absolute right-3 text-light-on-surface-muted hover:text-light-on-surface dark:hover:text-dark-on-surface">
+                <i id="eye-icon" data-lucide="eye" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- COMPONENT: button-primary -->
+          <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary font-label text-label-lg hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary transition-opacity duration-state-change mt-gutter-xs">
+            <span data-design-text-token="label-lg">Iniciar sesión</span>
+            <i data-lucide="arrow-right" class="w-4 h-4" aria-hidden="true"></i>
+          </button>
+        </form>
+
+        <!-- Validation notice -->
+        <div class="rounded border border-light-outline dark:border-dark-outline bg-light-surface-subtle dark:bg-dark-surface p-gutter-md flex items-start gap-gutter-sm">
+          <i data-lucide="shield-check" class="w-4 h-4 text-light-primary shrink-0 mt-0.5" aria-hidden="true"></i>
+          <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted text-pretty">
+            ¿Eres nuevo en la iglesia? Al registrarte, un administrador validará tu cuenta antes de habilitar el acceso interno.
+          </p>
+        </div>
+
+        <div class="text-center">
+          <span data-design-text-token="body-md" class="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">¿Aún no tienes cuenta? </span>
+          <a href="#" data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface dark:text-dark-on-surface underline decoration-light-primary underline-offset-4 hover:text-light-primary">
+            Crear cuenta
+          </a>
+        </div>
+      </div>
+    </main>
+
+    <footer class="max-w-5xl w-full mx-auto flex flex-wrap items-center justify-between gap-gutter-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+      <span data-design-text-token="label-md" class="font-label text-label-md">Viña Connect · Los Ángeles, Chile</span>
+      <span data-design-text-token="label-md" class="font-label text-label-md tabular-nums">Zona horaria: America/Santiago (24 h)</span>
+    </footer>
+  </div>
+
+
+</body></html>

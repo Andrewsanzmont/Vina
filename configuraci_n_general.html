@@ -1,0 +1,188 @@
+<!DOCTYPE html><html lang="es-CL"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Configuración general — Viña Connect</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'negro-institucional': '#202020',
+        'gris-oscuro': '#52525B',
+        'naranja-institucional': '#DC8541',
+        'gris-claro': '#F4F4F5',
+        'blanco': '#FFFFFF',
+        'light-surface': '#FFFFFF',
+        'light-surface-subtle': '#F4F4F5',
+        'light-surface-elevated': '#FFFFFF',
+        'light-on-surface': '#202020',
+        'light-on-surface-muted': '#52525B',
+        'light-outline': '#E4E4E7',
+        'light-outline-strong': '#D4D4D8',
+        'light-primary': '#DC8541',
+        'light-on-primary': '#202020',
+        'light-primary-container': '#FFEDE4',
+        'light-on-primary-container': '#4F2500',
+        'light-secondary': '#202020',
+        'light-on-secondary': '#FFFFFF',
+        'light-success': '#15803D',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#DCFCE7',
+        'light-on-success-container': '#14532D',
+        'light-warning': '#B45309',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FEF3C7',
+        'light-on-warning-container': '#78350F',
+        'light-error': '#DC2626',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#7F1D1D',
+        'dark-surface': '#141415',
+        'dark-surface-subtle': '#1C1C1E',
+        'dark-surface-elevated': '#242427',
+        'dark-on-surface': '#F4F4F5',
+        'dark-on-surface-muted': '#A1A1AA',
+        'dark-outline': '#2E2E32',
+        'dark-outline-strong': '#3F3F46',
+        'dark-primary': '#DC8541',
+        'dark-on-primary': '#202020',
+        'dark-primary-container': '#4F2500',
+        'dark-on-primary-container': '#FFDCC5',
+        'dark-secondary': '#F4F4F5',
+        'dark-on-secondary': '#202020',
+        'dark-success': '#22C55E',
+        'dark-on-success': '#052E16',
+        'dark-success-container': '#14532D',
+        'dark-on-success-container': '#DCFCE7',
+        'dark-warning': '#F59E0B',
+        'dark-on-warning': '#2F1500',
+        'dark-warning-container': '#78350F',
+        'dark-on-warning-container': '#FEF3C7',
+        'dark-error': '#EF4444',
+        'dark-on-error': '#3C0909',
+        'dark-error-container': '#7F1D1D',
+        'dark-on-error-container': '#FEE2E2',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'xl': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
+</head>
+<body class="bg-light-surface-subtle text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <header class="sticky top-0 z-10 bg-light-surface border-b border-light-outline px-gutter-md lg:px-gutter-lg py-gutter-md flex items-center justify-between">
+      <div class="flex items-center gap-gutter-sm">
+        <a href="../dashboard-admin/DashboardAdmin.html" aria-label="Volver" class="p-gutter-xs rounded hover:bg-light-surface-subtle"><i data-lucide="arrow-left" class="w-5 h-5"></i></a>
+        <h1 class="font-headline text-headline-md">Configuración general</h1>
+      </div>
+      <button type="button" class="px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md">Guardar configuración</button>
+    </header>
+
+    <main class="flex-1 p-gutter-md lg:p-gutter-lg max-w-4xl w-full mx-auto flex flex-col gap-gutter-lg">
+      <!-- Identity -->
+      <section class="rounded-xl border border-light-outline bg-light-surface p-gutter-lg flex flex-col gap-gutter-md">
+        <h2 class="font-title text-title-lg">Identidad de la iglesia</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md">Nombre de la organización</span>
+            <input type="text" value="Iglesia Viña Los Ángeles" class="rounded border border-light-outline-strong px-gutter-sm py-gutter-sm text-body-md">
+          </label>
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md">Zona horaria</span>
+            <input type="text" value="America/Santiago (24 horas)" disabled class="rounded border border-light-outline bg-light-surface-subtle px-gutter-sm py-gutter-sm text-body-md text-light-on-surface-muted">
+          </label>
+        </div>
+      </section>
+
+      <!-- Availability & Workload Rules -->
+      <section class="rounded-xl border border-light-outline bg-light-surface p-gutter-lg flex flex-col gap-gutter-md">
+        <h2 class="font-title text-title-lg">Planificación y carga de servicio</h2>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-md">
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md">Día límite de disponibilidad</span>
+            <input type="number" value="15" class="rounded border border-light-outline-strong px-gutter-sm py-gutter-sm text-body-md tabular-nums">
+          </label>
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md">Advertencia turnos / mes</span>
+            <input type="number" value="4" class="rounded border border-light-outline-strong px-gutter-sm py-gutter-sm text-body-md tabular-nums">
+          </label>
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md">Semanas consecutivas máx.</span>
+            <input type="number" value="3" class="rounded border border-light-outline-strong px-gutter-sm py-gutter-sm text-body-md tabular-nums">
+          </label>
+        </div>
+        <p class="text-label-md text-light-on-surface-muted">Las advertencias consideran todos los ministerios y no bloquean asignaciones. Servir en ambas reuniones del domingo no genera advertencia.</p>
+      </section>
+
+      <!-- Audit Log -->
+      <section class="rounded-xl border border-light-outline bg-light-surface p-gutter-lg flex flex-col gap-gutter-sm">
+        <h2 class="font-title text-title-md">Historial de modificaciones</h2>
+        <div class="divide-y divide-light-outline text-body-md">
+          <div class="py-gutter-xs flex justify-between"><span>Límite de disponibilidad actualizado a día 15</span><span class="text-label-sm text-light-on-surface-muted tabular-nums">01 dic · Admin</span></div>
+          <div class="py-gutter-xs flex justify-between"><span>Compatibilidad entre Voces y Director musical habilitada</span><span class="text-label-sm text-light-on-surface-muted tabular-nums">28 nov · Admin</span></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+
+</body></html>

@@ -1,0 +1,299 @@
+<!DOCTYPE html><html lang="es-CL"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard del administrador — Viña Connect</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'negro-institucional': '#202020',
+        'gris-oscuro': '#52525B',
+        'naranja-institucional': '#DC8541',
+        'gris-claro': '#F4F4F5',
+        'blanco': '#FFFFFF',
+        'light-surface': '#FFFFFF',
+        'light-surface-subtle': '#F4F4F5',
+        'light-surface-elevated': '#FFFFFF',
+        'light-on-surface': '#202020',
+        'light-on-surface-muted': '#52525B',
+        'light-outline': '#E4E4E7',
+        'light-outline-strong': '#D4D4D8',
+        'light-primary': '#DC8541',
+        'light-on-primary': '#202020',
+        'light-primary-container': '#FFEDE4',
+        'light-on-primary-container': '#4F2500',
+        'light-secondary': '#202020',
+        'light-on-secondary': '#FFFFFF',
+        'light-success': '#15803D',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#DCFCE7',
+        'light-on-success-container': '#14532D',
+        'light-warning': '#B45309',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FEF3C7',
+        'light-on-warning-container': '#78350F',
+        'light-error': '#DC2626',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#7F1D1D',
+        'dark-surface': '#141415',
+        'dark-surface-subtle': '#1C1C1E',
+        'dark-surface-elevated': '#242427',
+        'dark-on-surface': '#F4F4F5',
+        'dark-on-surface-muted': '#A1A1AA',
+        'dark-outline': '#2E2E32',
+        'dark-outline-strong': '#3F3F46',
+        'dark-primary': '#DC8541',
+        'dark-on-primary': '#202020',
+        'dark-primary-container': '#4F2500',
+        'dark-on-primary-container': '#FFDCC5',
+        'dark-secondary': '#F4F4F5',
+        'dark-on-secondary': '#202020',
+        'dark-success': '#22C55E',
+        'dark-on-success': '#052E16',
+        'dark-success-container': '#14532D',
+        'dark-on-success-container': '#DCFCE7',
+        'dark-warning': '#F59E0B',
+        'dark-on-warning': '#2F1500',
+        'dark-warning-container': '#78350F',
+        'dark-on-warning-container': '#FEF3C7',
+        'dark-error': '#EF4444',
+        'dark-on-error': '#3C0909',
+        'dark-error-container': '#7F1D1D',
+        'dark-on-error-container': '#FEE2E2',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'xl': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      try {
+        const saved = localStorage.getItem('vc-theme');
+        if (saved === 'dark') document.documentElement.classList.add('dark');
+      } catch (e) {}
+    });
+  </script>
+</head>
+<body class="bg-light-surface-subtle text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Collapsible Desktop Sidebar -->
+    <aside class="hidden lg:flex lg:flex-col w-60 min-h-[1024px] shrink-0 bg-light-surface dark:bg-dark-surface-elevated border-r border-light-outline dark:border-dark-outline" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="p-gutter-md flex items-center justify-between border-b border-light-outline dark:border-dark-outline">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-8 h-8 rounded bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary flex items-center justify-center">
+            <i data-lucide="layers" class="w-4 h-4 text-light-primary"></i>
+          </div>
+          <span data-design-text-token="title-md" class="font-title text-title-md">Viña Connect</span>
+        </div>
+      </div>
+
+      <nav aria-label="Menú principal" class="flex-1 p-gutter-sm flex flex-col gap-gutter-xs">
+        <a href="../inicio-servidor/InicioServidor.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-muted dark:text-dark-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface font-label text-label-lg">
+          <i data-lucide="home" class="w-4 h-4 shrink-0"></i>
+          <span data-design-text-token="label-lg">Inicio</span>
+        </a>
+        <a href="../calendario-general/CalendarioGeneral.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-muted dark:text-dark-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface font-label text-label-lg">
+          <i data-lucide="calendar" class="w-4 h-4 shrink-0"></i>
+          <span data-design-text-token="label-lg">Calendario</span>
+        </a>
+        <a href="../planificador-lider/PlanificadorLider.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-muted dark:text-dark-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface font-label text-label-lg">
+          <i data-lucide="calendar-check" class="w-4 h-4 shrink-0"></i>
+          <span data-design-text-token="label-lg">Planificación</span>
+        </a>
+        <a href="DashboardAdmin.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container font-label text-label-lg">
+          <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
+          <span data-design-text-token="label-lg">Administración</span>
+        </a>
+      </nav>
+    </aside>
+
+    <!-- Main Admin Dashboard -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="sticky top-0 z-10 bg-light-surface dark:bg-dark-surface-elevated border-b border-light-outline dark:border-dark-outline px-gutter-md lg:px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <div>
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg">Panel general · Iglesia Viña Los Ángeles</h1>
+          <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">Supervisión global de ministerios, cobertura y validaciones</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-md hover:bg-light-surface-subtle">
+            <i data-lucide="repeat" class="w-4 h-4"></i>
+            <span>Eventos recurrentes</span>
+          </button>
+          <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:opacity-90">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>Crear evento</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="flex-1 p-gutter-md lg:p-gutter-lg flex flex-col gap-gutter-lg max-w-7xl w-full mx-auto">
+        <!-- Global KPIs (Restrained, functional) -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+          <article class="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-muted">Ministerios activos</span>
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg tabular-nums">4</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-muted">64 servidores habilitados</span>
+          </article>
+
+          <article class="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-muted">Cuentas por validar</span>
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg tabular-nums text-light-on-primary-container dark:text-dark-on-primary-container">3</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-primary-container dark:text-dark-on-primary-container">Requiere aprobación</span>
+          </article>
+
+          <article class="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-muted">Funciones vacantes</span>
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg tabular-nums text-light-warning">7</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-muted">En próximos 14 días</span>
+          </article>
+
+          <article class="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-muted">Conflictos relevantes</span>
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg tabular-nums text-light-error">1</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-error">Solapamiento entre ministerios</span>
+          </article>
+        </section>
+
+        <!-- Quick Actions -->
+        <section class="flex flex-wrap items-center gap-gutter-sm">
+          <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface-elevated font-label text-label-md hover:border-light-primary">
+            <i data-lucide="folder-plus" class="w-4 h-4 text-light-primary"></i>
+            <span>Crear ministerio</span>
+          </button>
+          <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface-elevated font-label text-label-md hover:border-light-primary">
+            <i data-lucide="user-check" class="w-4 h-4 text-light-primary"></i>
+            <span>Validar usuarios (3)</span>
+          </button>
+          <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface-elevated font-label text-label-md hover:border-light-primary">
+            <i data-lucide="shield" class="w-4 h-4 text-light-primary"></i>
+            <span>Gestionar permisos</span>
+          </button>
+        </section>
+
+        <!-- Coverage Matrix (Events x Ministries) -->
+        <section class="flex flex-col gap-gutter-sm">
+          <h2 data-design-text-token="title-lg" class="font-title text-title-lg">Matriz de cobertura · Eventos y Ministerios</h2>
+          <div class="overflow-x-auto rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-light-surface-subtle dark:bg-dark-surface border-b border-light-outline dark:border-dark-outline">
+                <tr>
+                  <th scope="col" class="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-muted">Evento</th>
+                  <th scope="col" class="px-gutter-md py-gutter-sm font-label text-label-md">Adoración</th>
+                  <th scope="col" class="px-gutter-md py-gutter-sm font-label text-label-md">Producción</th>
+                  <th scope="col" class="px-gutter-md py-gutter-sm font-label text-label-md">Bienvenida</th>
+                  <th scope="col" class="px-gutter-md py-gutter-sm font-label text-label-md">Comunicaciones</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-light-outline dark:divide-dark-outline text-body-md">
+                <tr>
+                  <td class="px-gutter-md py-gutter-sm font-title text-title-md tabular-nums">Dom 6 dic · 09:30</td>
+                  <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-light-success-container text-light-on-success-container text-label-sm">Publicada (8/8)</span></td>
+                  <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-light-success-container text-light-on-success-container text-label-sm">Publicada (5/5)</span></td>
+                  <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-light-success-container text-light-on-success-container text-label-sm">Publicada (6/6)</span></td>
+                  <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-light-warning-container text-light-on-warning-container text-label-sm">1 vacante</span></td>
+                </tr>
+                <tr>
+                  <td class="px-gutter-md py-gutter-sm font-title text-title-md tabular-nums">Dom 6 dic · 12:30</td>
+                  <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-light-error-container text-light-on-error-container text-label-sm">1 conflicto</span></td>
+                  <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-light-success-container text-light-on-success-container text-label-sm">Publicada (5/5)</span></td>
+                  <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-light-warning-container text-light-on-warning-container text-label-sm">Borrador</span></td>
+                  <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-light-success-container text-light-on-success-container text-label-sm">Publicada (3/3)</span></td>
+                </tr>
+                <tr>
+                  <td class="px-gutter-md py-gutter-sm font-title text-title-md tabular-nums">Dom 13 dic · 09:30</td>
+                  <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-light-warning-container text-light-on-warning-container text-label-sm">Borrador (5/8)</span></td>
+                  <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-light-warning-container text-light-on-warning-container text-label-sm">Borrador (3/5)</span></td>
+                  <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-light-surface-subtle text-light-on-surface-muted text-label-sm">Sin iniciar</span></td>
+                  <td class="px-gutter-md py-gutter-sm"><span class="px-gutter-sm py-gutter-xs rounded-full bg-light-surface-subtle text-light-on-surface-muted text-label-sm">Sin iniciar</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Pending User Validations -->
+        <section class="flex flex-col gap-gutter-sm">
+          <h2 data-design-text-token="title-lg" class="font-title text-title-lg">Solicitudes de validación pendientes</h2>
+          <div class="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated divide-y divide-light-outline dark:divide-dark-outline">
+            <div class="p-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="w-9 h-9 rounded-full bg-light-primary-container text-light-on-primary-container flex items-center justify-center font-label text-label-md">CG</span>
+                <div>
+                  <p class="font-title text-title-md">Constanza Garrido</p>
+                  <p class="text-body-md text-light-on-surface-muted">constanza.garrido@gmail.com · Registrada hoy</p>
+                </div>
+              </div>
+              <div class="flex items-center gap-gutter-sm">
+                <button type="button" class="px-gutter-sm py-gutter-xs rounded border border-light-outline-strong font-label text-label-md hover:bg-light-surface-subtle">Rechazar</button>
+                <button type="button" class="px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:opacity-90">Validar cuenta</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+
+</body></html>

@@ -1,0 +1,219 @@
+<!DOCTYPE html><html lang="es-CL"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Crear ministerio — Viña Connect</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'negro-institucional': '#202020',
+        'gris-oscuro': '#52525B',
+        'naranja-institucional': '#DC8541',
+        'gris-claro': '#F4F4F5',
+        'blanco': '#FFFFFF',
+        'light-surface': '#FFFFFF',
+        'light-surface-subtle': '#F4F4F5',
+        'light-surface-elevated': '#FFFFFF',
+        'light-on-surface': '#202020',
+        'light-on-surface-muted': '#52525B',
+        'light-outline': '#E4E4E7',
+        'light-outline-strong': '#D4D4D8',
+        'light-primary': '#DC8541',
+        'light-on-primary': '#202020',
+        'light-primary-container': '#FFEDE4',
+        'light-on-primary-container': '#4F2500',
+        'light-secondary': '#202020',
+        'light-on-secondary': '#FFFFFF',
+        'light-success': '#15803D',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#DCFCE7',
+        'light-on-success-container': '#14532D',
+        'light-warning': '#B45309',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FEF3C7',
+        'light-on-warning-container': '#78350F',
+        'light-error': '#DC2626',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#7F1D1D',
+        'dark-surface': '#141415',
+        'dark-surface-subtle': '#1C1C1E',
+        'dark-surface-elevated': '#242427',
+        'dark-on-surface': '#F4F4F5',
+        'dark-on-surface-muted': '#A1A1AA',
+        'dark-outline': '#2E2E32',
+        'dark-outline-strong': '#3F3F46',
+        'dark-primary': '#DC8541',
+        'dark-on-primary': '#202020',
+        'dark-primary-container': '#4F2500',
+        'dark-on-primary-container': '#FFDCC5',
+        'dark-secondary': '#F4F4F5',
+        'dark-on-secondary': '#202020',
+        'dark-success': '#22C55E',
+        'dark-on-success': '#052E16',
+        'dark-success-container': '#14532D',
+        'dark-on-success-container': '#DCFCE7',
+        'dark-warning': '#F59E0B',
+        'dark-on-warning': '#2F1500',
+        'dark-warning-container': '#78350F',
+        'dark-on-warning-container': '#FEF3C7',
+        'dark-error': '#EF4444',
+        'dark-on-error': '#3C0909',
+        'dark-error-container': '#7F1D1D',
+        'dark-on-error-container': '#FEE2E2',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'xl': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
+</head>
+<body class="bg-light-surface-subtle text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <header class="sticky top-0 z-10 bg-light-surface border-b border-light-outline px-gutter-md lg:px-gutter-lg py-gutter-md flex items-center justify-between">
+      <div class="flex items-center gap-gutter-sm">
+        <a href="../ministerios-listado/ListadoMinisterios.html" aria-label="Volver" class="p-gutter-xs rounded hover:bg-light-surface-subtle"><i data-lucide="arrow-left" class="w-5 h-5"></i></a>
+        <div>
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md">Crear ministerio</h1>
+          <p class="font-label text-label-sm text-light-on-surface-muted">Paso 3 de 6 · Plantilla opcional</p>
+        </div>
+      </div>
+      <a href="../ministerios-listado/ListadoMinisterios.html" class="font-label text-label-md text-light-on-surface-muted hover:text-light-on-surface">Cancelar</a>
+    </header>
+
+    <main class="flex-1 p-gutter-md lg:p-gutter-xl max-w-4xl w-full mx-auto flex flex-col gap-gutter-lg">
+      <!-- 6-step Progress -->
+      <ol class="grid grid-cols-3 sm:grid-cols-6 gap-gutter-xs text-label-sm font-label">
+        <li class="p-gutter-xs rounded bg-light-success-container text-light-on-success-container text-center">1. Nombre</li>
+        <li class="p-gutter-xs rounded bg-light-success-container text-light-on-success-container text-center">2. Ícono</li>
+        <li class="p-gutter-xs rounded bg-light-primary text-light-on-primary text-center font-semibold">3. Plantilla</li>
+        <li class="p-gutter-xs rounded bg-light-surface border border-light-outline text-light-on-surface-muted text-center">4. Estructura</li>
+        <li class="p-gutter-xs rounded bg-light-surface border border-light-outline text-light-on-surface-muted text-center">5. Líderes</li>
+        <li class="p-gutter-xs rounded bg-light-surface border border-light-outline text-light-on-surface-muted text-center">6. Crear</li>
+      </ol>
+
+      <section class="rounded-xl border border-light-outline bg-light-surface p-gutter-lg flex flex-col gap-gutter-md">
+        <div>
+          <h2 class="font-title text-title-lg">Elige una plantilla opcional</h2>
+          <p class="text-body-md text-light-on-surface-muted">Las plantillas sugieren funciones iniciales que luego puedes editar, eliminar o ampliar libremente.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+          <label class="p-gutter-md rounded-lg border-2 border-light-primary bg-light-primary-container/30 cursor-pointer flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-title text-title-md">Equipo musical</span>
+              <input type="radio" name="tpl" checked class="text-light-primary focus:ring-light-primary">
+            </div>
+            <p class="text-body-md text-light-on-surface-muted">Líder de adoración, Director musical, Guitarras, Bajo, Batería, Teclado, Voces.</p>
+          </label>
+
+          <label class="p-gutter-md rounded-lg border border-light-outline hover:border-light-primary cursor-pointer flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-title text-title-md">Producción técnica</span>
+              <input type="radio" name="tpl" class="text-light-primary focus:ring-light-primary">
+            </div>
+            <p class="text-body-md text-light-on-surface-muted">Audio, Data y proyección, Iluminación DMX, Control de cámaras, Streaming.</p>
+          </label>
+
+          <label class="p-gutter-md rounded-lg border border-light-outline hover:border-light-primary cursor-pointer flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-title text-title-md">Bienvenida</span>
+              <input type="radio" name="tpl" class="text-light-primary focus:ring-light-primary">
+            </div>
+            <p class="text-body-md text-light-on-surface-muted">Recepción, puerta y acomodadores.</p>
+          </label>
+
+          <label class="p-gutter-md rounded-lg border border-light-outline hover:border-light-primary cursor-pointer flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-title text-title-md">Comunicaciones</span>
+              <input type="radio" name="tpl" class="text-light-primary focus:ring-light-primary">
+            </div>
+            <p class="text-body-md text-light-on-surface-muted">Fotografía, video, diseño y redes sociales.</p>
+          </label>
+
+          <label class="p-gutter-md rounded-lg border border-light-outline hover:border-light-primary cursor-pointer flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-title text-title-md">Equipo general</span>
+              <input type="radio" name="tpl" class="text-light-primary focus:ring-light-primary">
+            </div>
+            <p class="text-body-md text-light-on-surface-muted">Coordinador y servidores.</p>
+          </label>
+
+          <label class="p-gutter-md rounded-lg border border-dashed border-light-outline-strong hover:border-light-primary cursor-pointer flex flex-col gap-gutter-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-title text-title-md">Crear desde cero</span>
+              <input type="radio" name="tpl" class="text-light-primary focus:ring-light-primary">
+            </div>
+            <p class="text-body-md text-light-on-surface-muted">Estructura completamente personalizada sin funciones sugeridas.</p>
+          </label>
+        </div>
+
+        <div class="flex items-center justify-between pt-gutter-md border-t border-light-outline">
+          <a href="../ministerios-listado/ListadoMinisterios.html" class="px-gutter-md py-gutter-sm rounded border border-light-outline-strong font-label text-label-lg">Anterior</a>
+          <a href="../ministerios-estructura/GestionEstructura.html" class="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg">Continuar a estructura</a>
+        </div>
+      </section>
+    </main>
+  </div>
+
+
+</body></html>

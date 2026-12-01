@@ -1,0 +1,334 @@
+<!DOCTYPE html><html lang="es-CL"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Calendario general — Viña Connect</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'negro-institucional': '#202020',
+        'gris-oscuro': '#52525B',
+        'naranja-institucional': '#DC8541',
+        'gris-claro': '#F4F4F5',
+        'blanco': '#FFFFFF',
+        'light-surface': '#FFFFFF',
+        'light-surface-subtle': '#F4F4F5',
+        'light-surface-elevated': '#FFFFFF',
+        'light-on-surface': '#202020',
+        'light-on-surface-muted': '#52525B',
+        'light-outline': '#E4E4E7',
+        'light-outline-strong': '#D4D4D8',
+        'light-primary': '#DC8541',
+        'light-on-primary': '#202020',
+        'light-primary-container': '#FFEDE4',
+        'light-on-primary-container': '#4F2500',
+        'light-secondary': '#202020',
+        'light-on-secondary': '#FFFFFF',
+        'light-success': '#15803D',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#DCFCE7',
+        'light-on-success-container': '#14532D',
+        'light-warning': '#B45309',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FEF3C7',
+        'light-on-warning-container': '#78350F',
+        'light-error': '#DC2626',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#7F1D1D',
+        'dark-surface': '#141415',
+        'dark-surface-subtle': '#1C1C1E',
+        'dark-surface-elevated': '#242427',
+        'dark-on-surface': '#F4F4F5',
+        'dark-on-surface-muted': '#A1A1AA',
+        'dark-outline': '#2E2E32',
+        'dark-outline-strong': '#3F3F46',
+        'dark-primary': '#DC8541',
+        'dark-on-primary': '#202020',
+        'dark-primary-container': '#4F2500',
+        'dark-on-primary-container': '#FFDCC5',
+        'dark-secondary': '#F4F4F5',
+        'dark-on-secondary': '#202020',
+        'dark-success': '#22C55E',
+        'dark-on-success': '#052E16',
+        'dark-success-container': '#14532D',
+        'dark-on-success-container': '#DCFCE7',
+        'dark-warning': '#F59E0B',
+        'dark-on-warning': '#2F1500',
+        'dark-warning-container': '#78350F',
+        'dark-on-warning-container': '#FEF3C7',
+        'dark-error': '#EF4444',
+        'dark-on-error': '#3C0909',
+        'dark-error-container': '#7F1D1D',
+        'dark-on-error-container': '#FEE2E2',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'xl': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+      try {
+        const saved = localStorage.getItem('vc-theme');
+        if (saved === 'dark') document.documentElement.classList.add('dark');
+      } catch (e) {}
+    });
+    function toggleSidebar() {
+      const sb = document.getElementById('sidebar');
+      sb.classList.toggle('w-60');
+      sb.classList.toggle('w-16');
+      document.querySelectorAll('.nav-label').forEach(el => el.classList.toggle('hidden'));
+    }
+    function toggleTheme() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      try { localStorage.setItem('vc-theme', isDark ? 'dark' : 'light'); } catch (e) {}
+    }
+    function selectMeeting(time, title) {
+      document.getElementById('detail-title').textContent = title;
+      document.getElementById('detail-time').textContent = time;
+    }
+  </script>
+</head>
+<body class="bg-light-surface-subtle text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- Collapsible Desktop Sidebar -->
+    <aside id="sidebar" class="hidden lg:flex lg:flex-col w-60 min-h-[1024px] shrink-0 bg-light-surface dark:bg-dark-surface-elevated border-r border-light-outline dark:border-dark-outline transition-all duration-state-change" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="p-gutter-md flex items-center justify-between border-b border-light-outline dark:border-dark-outline">
+        <div class="flex items-center gap-gutter-sm overflow-hidden">
+          <div class="w-8 h-8 rounded bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary flex items-center justify-center shrink-0">
+            <i data-lucide="layers" class="w-4 h-4 text-light-primary"></i>
+          </div>
+          <span data-design-text-token="title-md" class="nav-label font-title text-title-md truncate">Viña Connect</span>
+        </div>
+        <button type="button" onclick="toggleSidebar()" aria-label="Contraer barra lateral" class="p-gutter-xs rounded text-light-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface">
+          <i data-lucide="panel-left-close" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <nav aria-label="Menú principal" class="flex-1 p-gutter-sm flex flex-col gap-gutter-xs">
+        <a href="../inicio-servidor/InicioServidor.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-muted dark:text-dark-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface font-label text-label-lg">
+          <i data-lucide="home" class="w-4 h-4 shrink-0"></i>
+          <span class="nav-label" data-design-text-token="label-lg">Inicio</span>
+        </a>
+        <a href="CalendarioGeneral.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container font-label text-label-lg">
+          <i data-lucide="calendar" class="w-4 h-4 shrink-0"></i>
+          <span class="nav-label" data-design-text-token="label-lg">Calendario</span>
+        </a>
+        <a href="../planificador-lider/PlanificadorLider.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-muted dark:text-dark-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface font-label text-label-lg">
+          <i data-lucide="calendar-check" class="w-4 h-4 shrink-0"></i>
+          <span class="nav-label" data-design-text-token="label-lg">Planificación</span>
+        </a>
+        <a href="../dashboard-admin/DashboardAdmin.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-muted dark:text-dark-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface font-label text-label-lg">
+          <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
+          <span class="nav-label" data-design-text-token="label-lg">Administración</span>
+        </a>
+      </nav>
+
+      <div class="p-gutter-sm border-t border-light-outline dark:border-dark-outline flex flex-col gap-gutter-xs">
+        <button type="button" onclick="toggleTheme()" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface font-label text-label-md">
+          <i data-lucide="sun-moon" class="w-4 h-4 shrink-0"></i>
+          <span class="nav-label" data-design-text-token="label-md">Apariencia</span>
+        </button>
+        <a href="../auth-login/InicioDeSesion.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-subtle dark:hover:bg-dark-surface">
+          <span class="w-7 h-7 rounded-full bg-light-primary-container text-light-on-primary-container flex items-center justify-center font-label text-label-sm shrink-0">MF</span>
+          <div class="nav-label flex flex-col overflow-hidden">
+            <span data-design-text-token="label-md" class="font-label text-label-md truncate">Matías Fuentes</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-muted truncate">Servidor · Líder</span>
+          </div>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="sticky top-0 z-10 bg-light-surface dark:bg-dark-surface-elevated border-b border-light-outline dark:border-dark-outline px-gutter-md lg:px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <div>
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg">Calendario general</h1>
+          <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">Diciembre 2026 · Planificaciones publicadas</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-gutter-sm">
+          <!-- View Switcher -->
+          <div class="inline-flex rounded border border-light-outline dark:border-dark-outline bg-light-surface-subtle dark:bg-dark-surface p-gutter-xs gap-gutter-xs">
+            <button type="button" class="px-gutter-sm py-gutter-xs rounded bg-light-surface dark:bg-dark-surface-elevated text-light-on-surface dark:text-dark-on-surface font-label text-label-md">Mensual</button>
+            <button type="button" class="px-gutter-sm py-gutter-xs rounded text-light-on-surface-muted dark:text-dark-on-surface-muted hover:text-light-on-surface font-label text-label-md">Semanal</button>
+            <button type="button" class="px-gutter-sm py-gutter-xs rounded text-light-on-surface-muted dark:text-dark-on-surface-muted hover:text-light-on-surface font-label text-label-md">Diaria</button>
+            <button type="button" class="px-gutter-sm py-gutter-xs rounded text-light-on-surface-muted dark:text-dark-on-surface-muted hover:text-light-on-surface font-label text-label-md">Agenda</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="flex-1 p-gutter-md lg:p-gutter-lg grid grid-cols-1 xl:grid-cols-3 gap-gutter-lg items-start">
+        <!-- Calendar Grid & Filters (2 cols) -->
+        <div class="xl:col-span-2 flex flex-col gap-gutter-md">
+          <!-- Filters -->
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <select aria-label="Filtrar por ministerio" class="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface-elevated px-gutter-sm py-gutter-xs text-label-md font-label">
+              <option>Todos los ministerios</option>
+              <option>Adoración</option>
+              <option>Producción</option>
+              <option>Bienvenida</option>
+              <option>Comunicaciones</option>
+            </select>
+            <select aria-label="Filtrar por tipo de evento" class="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface-elevated px-gutter-sm py-gutter-xs text-label-md font-label">
+              <option>Todos los eventos</option>
+              <option>Reunión dominical</option>
+              <option>Ensayo</option>
+              <option>Conferencia</option>
+            </select>
+            <select aria-label="Filtrar por horario" class="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface-elevated px-gutter-sm py-gutter-xs text-label-md font-label">
+              <option>Todos los horarios</option>
+              <option>09:30</option>
+              <option>12:30</option>
+            </select>
+          </div>
+
+          <!-- Month Grid -->
+          <div class="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated overflow-hidden">
+            <div class="grid grid-cols-7 border-b border-light-outline dark:border-dark-outline bg-light-surface-subtle dark:bg-dark-surface text-center py-gutter-xs font-label text-label-sm text-light-on-surface-muted">
+              <div>Lun</div><div>Mar</div><div>Mié</div><div>Jue</div><div>Vie</div><div>Sáb</div><div>Dom</div>
+            </div>
+            <div class="grid grid-cols-7 divide-x divide-y divide-light-outline dark:divide-dark-outline">
+              <!-- Week 1 -->
+              <div class="min-h-24 p-gutter-xs text-label-sm text-light-on-surface-muted">30</div>
+              <div class="min-h-24 p-gutter-xs text-label-sm">1</div>
+              <div class="min-h-24 p-gutter-xs text-label-sm">2</div>
+              <div class="min-h-24 p-gutter-xs text-label-sm flex flex-col gap-gutter-xs">
+                <span class="tabular-nums">3</span>
+                <button type="button" onclick="selectMeeting(&#39;19:30 – 21:00&#39;, &#39;Ensayo General Adoración&#39;)" class="text-left px-gutter-xs py-gutter-xs rounded bg-light-surface-subtle dark:bg-dark-surface border border-light-outline dark:border-dark-outline text-label-sm hover:border-light-primary">
+                  <span class="tabular-nums font-medium">19:30</span> Ensayo
+                </button>
+              </div>
+              <div class="min-h-24 p-gutter-xs text-label-sm">4</div>
+              <div class="min-h-24 p-gutter-xs text-label-sm">5</div>
+              <!-- Domingo 6 de diciembre (Selected) -->
+              <div class="min-h-24 p-gutter-xs bg-light-primary-container/40 dark:bg-dark-primary-container/30 flex flex-col gap-gutter-xs">
+                <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm tabular-nums">6</span>
+                <button type="button" onclick="selectMeeting(&#39;09:30 – 11:15&#39;, &#39;Primera reunión · Dom 6 dic&#39;)" class="text-left px-gutter-xs py-gutter-xs rounded bg-light-surface dark:bg-dark-surface-elevated border border-light-primary text-label-sm">
+                  <span class="tabular-nums font-semibold">09:30</span> 1ª Reunión
+                </button>
+                <button type="button" onclick="selectMeeting(&#39;12:30 – 14:15&#39;, &#39;Segunda reunión · Dom 6 dic&#39;)" class="text-left px-gutter-xs py-gutter-xs rounded bg-light-surface dark:bg-dark-surface-elevated border border-light-outline dark:border-dark-outline text-label-sm hover:border-light-primary">
+                  <span class="tabular-nums font-semibold">12:30</span> 2ª Reunión
+                </button>
+              </div>
+
+              <!-- Week 2 -->
+              <div class="min-h-24 p-gutter-xs text-label-sm">7</div>
+              <div class="min-h-24 p-gutter-xs text-label-sm">8</div>
+              <div class="min-h-24 p-gutter-xs text-label-sm">9</div>
+              <div class="min-h-24 p-gutter-xs text-label-sm">10</div>
+              <div class="min-h-24 p-gutter-xs text-label-sm">11</div>
+              <div class="min-h-24 p-gutter-xs text-label-sm">12</div>
+              <div class="min-h-24 p-gutter-xs flex flex-col gap-gutter-xs">
+                <span class="text-label-sm tabular-nums">13</span>
+                <button type="button" onclick="selectMeeting(&#39;09:30 – 11:15&#39;, &#39;Primera reunión · Dom 13 dic&#39;)" class="text-left px-gutter-xs py-gutter-xs rounded bg-light-surface-subtle dark:bg-dark-surface border border-light-outline dark:border-dark-outline text-label-sm hover:border-light-primary">
+                  <span class="tabular-nums font-semibold">09:30</span> 1ª Reunión
+                </button>
+                <button type="button" onclick="selectMeeting(&#39;12:30 – 14:15&#39;, &#39;Segunda reunión · Dom 13 dic&#39;)" class="text-left px-gutter-xs py-gutter-xs rounded bg-light-surface-subtle dark:bg-dark-surface border border-light-outline dark:border-dark-outline text-label-sm hover:border-light-primary">
+                  <span class="tabular-nums font-semibold">12:30</span> 2ª Reunión
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Event Detail Panel (1 col) -->
+        <aside class="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs border-b border-light-outline dark:border-dark-outline pb-gutter-md">
+            <span class="inline-flex w-fit items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-success-container text-light-on-success-container font-label text-label-sm">
+              <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+              Publicada
+            </span>
+            <h2 id="detail-title" data-design-text-token="headline-md" class="font-headline text-headline-md">Primera reunión · Dom 6 dic</h2>
+            <p id="detail-time" data-design-text-token="body-md" class="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums">09:30 – 11:15 · Llegada 08:15 · Auditorio Central</p>
+          </div>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <h3 data-design-text-token="title-md" class="font-title text-title-md">Adoración</h3>
+            <ul class="divide-y divide-light-outline dark:divide-dark-outline text-body-md">
+              <li class="py-gutter-xs flex justify-between"><span class="text-light-on-surface-muted">Director musical</span><span class="font-medium">Camila Riquelme</span></li>
+              <li class="py-gutter-xs flex justify-between"><span class="text-light-on-surface-muted">Guitarra acústica</span><span class="font-medium">Matías Fuentes</span></li>
+              <li class="py-gutter-xs flex justify-between"><span class="text-light-on-surface-muted">Batería</span><span class="font-medium">Felipe Soto</span></li>
+              <li class="py-gutter-xs flex justify-between"><span class="text-light-on-surface-muted">Voces</span><span class="font-medium">Javiera Paz</span></li>
+            </ul>
+          </div>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <h3 data-design-text-token="title-md" class="font-title text-title-md">Producción</h3>
+            <ul class="divide-y divide-light-outline dark:divide-dark-outline text-body-md">
+              <li class="py-gutter-xs flex justify-between"><span class="text-light-on-surface-muted">Audio</span><span class="font-medium">Diego Morales</span></li>
+              <li class="py-gutter-xs flex justify-between"><span class="text-light-on-surface-muted">Data y proyección</span><span class="font-medium">Valentina Rojas</span></li>
+            </ul>
+          </div>
+
+          <div class="rounded bg-light-surface-subtle dark:bg-dark-surface p-gutter-md border border-light-outline dark:border-dark-outline">
+            <span data-design-text-token="label-md" class="font-label text-label-md block mb-gutter-xs">Instrucciones de reunión</span>
+            <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">Prueba de sonido puntual a las <span class="tabular-nums">08:15</span>. Santa Cena al finalizar la alabanza.</p>
+          </div>
+        </aside>
+      </main>
+    </div>
+  </div>
+
+
+</body></html>

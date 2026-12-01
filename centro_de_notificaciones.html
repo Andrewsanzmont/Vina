@@ -1,0 +1,199 @@
+<!DOCTYPE html><html lang="es-CL"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Centro de notificaciones — Viña Connect</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'negro-institucional': '#202020',
+        'gris-oscuro': '#52525B',
+        'naranja-institucional': '#DC8541',
+        'gris-claro': '#F4F4F5',
+        'blanco': '#FFFFFF',
+        'light-surface': '#FFFFFF',
+        'light-surface-subtle': '#F4F4F5',
+        'light-surface-elevated': '#FFFFFF',
+        'light-on-surface': '#202020',
+        'light-on-surface-muted': '#52525B',
+        'light-outline': '#E4E4E7',
+        'light-outline-strong': '#D4D4D8',
+        'light-primary': '#DC8541',
+        'light-on-primary': '#202020',
+        'light-primary-container': '#FFEDE4',
+        'light-on-primary-container': '#4F2500',
+        'light-secondary': '#202020',
+        'light-on-secondary': '#FFFFFF',
+        'light-success': '#15803D',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#DCFCE7',
+        'light-on-success-container': '#14532D',
+        'light-warning': '#B45309',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FEF3C7',
+        'light-on-warning-container': '#78350F',
+        'light-error': '#DC2626',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#7F1D1D',
+        'dark-surface': '#141415',
+        'dark-surface-subtle': '#1C1C1E',
+        'dark-surface-elevated': '#242427',
+        'dark-on-surface': '#F4F4F5',
+        'dark-on-surface-muted': '#A1A1AA',
+        'dark-outline': '#2E2E32',
+        'dark-outline-strong': '#3F3F46',
+        'dark-primary': '#DC8541',
+        'dark-on-primary': '#202020',
+        'dark-primary-container': '#4F2500',
+        'dark-on-primary-container': '#FFDCC5',
+        'dark-secondary': '#F4F4F5',
+        'dark-on-secondary': '#202020',
+        'dark-success': '#22C55E',
+        'dark-on-success': '#052E16',
+        'dark-success-container': '#14532D',
+        'dark-on-success-container': '#DCFCE7',
+        'dark-warning': '#F59E0B',
+        'dark-on-warning': '#2F1500',
+        'dark-warning-container': '#78350F',
+        'dark-on-warning-container': '#FEF3C7',
+        'dark-error': '#EF4444',
+        'dark-on-error': '#3C0909',
+        'dark-error-container': '#7F1D1D',
+        'dark-on-error-container': '#FEE2E2',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'xl': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>document.addEventListener('DOMContentLoaded', () => lucide.createIcons());</script>
+</head>
+<body class="bg-light-surface-subtle text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col lg:flex-row" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <aside class="hidden lg:flex lg:flex-col w-60 min-h-[1024px] shrink-0 bg-light-surface border-r border-light-outline" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="p-gutter-md flex items-center gap-gutter-sm border-b border-light-outline">
+        <div class="w-8 h-8 rounded bg-light-secondary text-light-on-secondary flex items-center justify-center"><i data-lucide="layers" class="w-4 h-4 text-light-primary"></i></div>
+        <span data-design-text-token="title-md" class="font-title text-title-md">Viña Connect</span>
+      </div>
+      <nav aria-label="Menú principal" class="flex-1 p-gutter-sm flex flex-col gap-gutter-xs">
+        <a href="../inicio-servidor/InicioServidor.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-muted hover:bg-light-surface-subtle font-label text-label-lg"><i data-lucide="home" class="w-4 h-4"></i><span>Inicio</span></a>
+        <a href="../mi-calendario/MiCalendario.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-muted hover:bg-light-surface-subtle font-label text-label-lg"><i data-lucide="calendar-heart" class="w-4 h-4"></i><span>Mi calendario</span></a>
+        <a href="../reemplazos/GestionReemplazos.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-muted hover:bg-light-surface-subtle font-label text-label-lg"><i data-lucide="repeat" class="w-4 h-4"></i><span>Reemplazos</span></a>
+        <a href="CentroNotificaciones.html" class="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded bg-light-primary-container text-light-on-primary-container font-label text-label-lg"><i data-lucide="bell" class="w-4 h-4"></i><span>Notificaciones</span></a>
+      </nav>
+    </aside>
+
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="sticky top-0 z-10 bg-light-surface border-b border-light-outline px-gutter-md lg:px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+        <div>
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg">Centro de notificaciones</h1>
+          <p data-design-text-token="body-md" class="text-body-md text-light-on-surface-muted">Avisos internos y resúmenes enviados por correo</p>
+        </div>
+        <button type="button" class="px-gutter-md py-gutter-xs rounded border border-light-outline-strong bg-light-surface font-label text-label-md hover:bg-light-surface-subtle">
+          Marcar todas como leídas
+        </button>
+      </header>
+
+      <main class="flex-1 p-gutter-md lg:p-gutter-lg max-w-4xl w-full mx-auto flex flex-col gap-gutter-sm">
+        <div class="rounded-xl border border-light-outline bg-light-surface divide-y divide-light-outline">
+          <a href="../mi-calendario/MiCalendario.html" class="p-gutter-md flex items-start justify-between gap-gutter-md hover:bg-light-surface-subtle">
+            <div class="flex items-start gap-gutter-sm">
+              <span class="w-2 h-2 rounded-full bg-light-primary mt-2 shrink-0"></span>
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md">Planificación publicada · Diciembre 2026</span>
+                <p class="text-body-md text-light-on-surface-muted">Tienes 3 turnos asignados en Adoración y Producción. Revisa y confirma tus fechas.</p>
+                <span class="font-label text-label-sm text-light-on-surface-muted">Hace 20 min · Resumen enviado por correo</span>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-light-on-surface-muted shrink-0 mt-1"></i>
+          </a>
+
+          <a href="../confirmacion-turnos/ConfirmacionTurnos.html" class="p-gutter-md flex items-start justify-between gap-gutter-md hover:bg-light-surface-subtle">
+            <div class="flex items-start gap-gutter-sm">
+              <span class="w-2 h-2 rounded-full bg-light-primary mt-2 shrink-0"></span>
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md">Cambio en turno confirmado · Domingo 6 dic</span>
+                <p class="text-body-md text-light-on-surface-muted">La hora de llegada cambió de 08:30 a 08:15. Por favor vuelve a confirmar.</p>
+                <span class="font-label text-label-sm text-light-on-surface-muted">Hace 2 horas</span>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-light-on-surface-muted shrink-0 mt-1"></i>
+          </a>
+
+          <a href="../reemplazos/GestionReemplazos.html" class="p-gutter-md flex items-start justify-between gap-gutter-md hover:bg-light-surface-subtle">
+            <div class="flex items-start gap-gutter-sm">
+              <span class="w-2 h-2 rounded-full bg-light-outline mt-2 shrink-0"></span>
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-title text-title-md">Recordatorio de servicio · 48 h antes</span>
+                <p class="text-body-md text-light-on-surface-muted">Tu turno en Producción (Data y proyección) comienza el domingo a las 12:30.</p>
+                <span class="font-label text-label-sm text-light-on-surface-muted">Ayer · 11:30</span>
+              </div>
+            </div>
+            <i data-lucide="chevron-right" class="w-4 h-4 text-light-on-surface-muted shrink-0 mt-1"></i>
+          </a>
+        </div>
+      </main>
+    </div>
+  </div>
+
+
+</body></html>

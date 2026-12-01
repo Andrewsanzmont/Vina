@@ -1,0 +1,226 @@
+<!DOCTYPE html><html lang="es-CL"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Planificador móvil — Viña Connect</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'negro-institucional': '#202020',
+        'gris-oscuro': '#52525B',
+        'naranja-institucional': '#DC8541',
+        'gris-claro': '#F4F4F5',
+        'blanco': '#FFFFFF',
+        'light-surface': '#FFFFFF',
+        'light-surface-subtle': '#F4F4F5',
+        'light-surface-elevated': '#FFFFFF',
+        'light-on-surface': '#202020',
+        'light-on-surface-muted': '#52525B',
+        'light-outline': '#E4E4E7',
+        'light-outline-strong': '#D4D4D8',
+        'light-primary': '#DC8541',
+        'light-on-primary': '#202020',
+        'light-primary-container': '#FFEDE4',
+        'light-on-primary-container': '#4F2500',
+        'light-secondary': '#202020',
+        'light-on-secondary': '#FFFFFF',
+        'light-success': '#15803D',
+        'light-on-success': '#FFFFFF',
+        'light-success-container': '#DCFCE7',
+        'light-on-success-container': '#14532D',
+        'light-warning': '#B45309',
+        'light-on-warning': '#FFFFFF',
+        'light-warning-container': '#FEF3C7',
+        'light-on-warning-container': '#78350F',
+        'light-error': '#DC2626',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#7F1D1D',
+        'dark-surface': '#141415',
+        'dark-surface-subtle': '#1C1C1E',
+        'dark-surface-elevated': '#242427',
+        'dark-on-surface': '#F4F4F5',
+        'dark-on-surface-muted': '#A1A1AA',
+        'dark-outline': '#2E2E32',
+        'dark-outline-strong': '#3F3F46',
+        'dark-primary': '#DC8541',
+        'dark-on-primary': '#202020',
+        'dark-primary-container': '#4F2500',
+        'dark-on-primary-container': '#FFDCC5',
+        'dark-secondary': '#F4F4F5',
+        'dark-on-secondary': '#202020',
+        'dark-success': '#22C55E',
+        'dark-on-success': '#052E16',
+        'dark-success-container': '#14532D',
+        'dark-on-success-container': '#DCFCE7',
+        'dark-warning': '#F59E0B',
+        'dark-on-warning': '#2F1500',
+        'dark-warning-container': '#78350F',
+        'dark-on-warning-container': '#FEF3C7',
+        'dark-error': '#EF4444',
+        'dark-on-error': '#3C0909',
+        'dark-error-container': '#7F1D1D',
+        'dark-on-error-container': '#FEE2E2',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'xl': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '40px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => lucide.createIcons());
+    function toggleSheet() {
+      document.getElementById('mobile-sheet').classList.toggle('hidden');
+    }
+  </script>
+</head>
+<body class="bg-light-surface-subtle text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col max-w-md mx-auto bg-light-surface-subtle border-x border-light-outline relative" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <header class="sticky top-0 z-20 bg-light-surface border-b border-light-outline px-gutter-md py-gutter-sm flex items-center justify-between">
+      <div>
+        <h1 class="font-title text-title-lg">Planificar · Adoración</h1>
+        <p class="font-label text-label-sm text-light-on-surface-muted">Borrador guardado</p>
+      </div>
+      <button type="button" class="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-sm">Publicar</button>
+    </header>
+
+    <main class="flex-1 p-gutter-md pb-gutter-xl flex flex-col gap-gutter-md">
+      <!-- Meeting Card 1 -->
+      <article class="rounded-xl border border-light-outline bg-light-surface p-gutter-md flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between border-b border-light-outline pb-gutter-xs">
+          <h2 class="font-title text-title-md tabular-nums">Dom 6 dic · 09:30</h2>
+          <span class="px-gutter-sm py-0.5 rounded-full bg-light-success-container text-light-on-success-container font-label text-label-sm">Publicada</span>
+        </div>
+        <div class="divide-y divide-light-outline">
+          <button type="button" onclick="toggleSheet()" class="w-full py-gutter-xs flex items-center justify-between text-left">
+            <div>
+              <span class="font-label text-label-sm text-light-on-surface-muted block">Director musical</span>
+              <span class="text-body-md font-medium">Camila Riquelme</span>
+            </div>
+            <i data-lucide="check-circle-2" class="w-4 h-4 text-light-success"></i>
+          </button>
+          <button type="button" onclick="toggleSheet()" class="w-full py-gutter-xs flex items-center justify-between text-left">
+            <div>
+              <span class="font-label text-label-sm text-light-on-surface-muted block">Guitarra acústica</span>
+              <span class="text-body-md font-medium">Matías Fuentes</span>
+            </div>
+            <i data-lucide="clock" class="w-4 h-4 text-light-warning"></i>
+          </button>
+        </div>
+      </article>
+
+      <!-- Meeting Card 2 -->
+      <article class="rounded-xl border border-light-outline bg-light-surface p-gutter-md flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between border-b border-light-outline pb-gutter-xs">
+          <h2 class="font-title text-title-md tabular-nums">Dom 13 dic · 09:30</h2>
+          <span class="px-gutter-sm py-0.5 rounded-full bg-light-warning-container text-light-on-warning-container font-label text-label-sm">Borrador</span>
+        </div>
+        <div class="divide-y divide-light-outline">
+          <button type="button" onclick="toggleSheet()" class="w-full py-gutter-xs flex items-center justify-between text-left">
+            <div>
+              <span class="font-label text-label-sm text-light-on-surface-muted block">Director musical</span>
+              <span class="text-body-md font-medium">Lucas Paredes</span>
+            </div>
+            <i data-lucide="clock" class="w-4 h-4 text-light-warning"></i>
+          </button>
+          <button type="button" onclick="toggleSheet()" class="w-full py-gutter-xs flex items-center justify-between text-left">
+            <div>
+              <span class="font-label text-label-sm text-light-on-surface-muted block">Guitarra acústica</span>
+              <span class="text-body-md text-light-on-warning-container font-medium">+ Seleccionar servidor</span>
+            </div>
+            <i data-lucide="chevron-up" class="w-4 h-4 text-light-on-surface-muted"></i>
+          </button>
+        </div>
+      </article>
+    </main>
+
+    <!-- Bottom Sheet Server Picker -->
+    <div id="mobile-sheet" class="sticky bottom-14 z-30 rounded-t-xl border-t border-x border-light-outline bg-light-surface p-gutter-md flex flex-col gap-gutter-sm shadow-lg">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="font-title text-title-md">Guitarra acústica</h3>
+          <span class="font-label text-label-sm text-light-on-surface-muted tabular-nums">Dom 13 dic · 09:30</span>
+        </div>
+        <button type="button" onclick="toggleSheet()" aria-label="Cerrar"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="flex flex-col gap-gutter-xs">
+        <button type="button" onclick="toggleSheet()" class="p-gutter-sm rounded border border-light-outline flex items-center justify-between text-left">
+          <span class="font-title text-title-md">Tomás Vega</span>
+          <span class="px-gutter-xs py-0.5 rounded-full bg-light-success-container text-light-on-success-container text-label-sm">Disponible</span>
+        </button>
+        <div class="p-gutter-sm rounded border border-light-outline bg-light-surface-subtle flex items-center justify-between">
+          <span class="font-title text-title-md text-light-on-surface-muted">Ignacio Silva</span>
+          <span class="px-gutter-xs py-0.5 rounded-full bg-light-error-container text-light-on-error-container text-label-sm">No disponible</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Nav for Líder (Inicio, Calendario, Planificar, Más) -->
+    <nav aria-label="Navegación líder" class="sticky bottom-0 z-20 bg-light-surface border-t border-light-outline grid grid-cols-4 px-gutter-xs py-gutter-xs">
+      <a href="../inicio-servidor/InicioServidor.html" class="flex flex-col items-center gap-gutter-xs py-gutter-xs text-light-on-surface-muted font-label text-label-sm"><i data-lucide="home" class="w-5 h-5"></i><span>Inicio</span></a>
+      <a href="../calendario-general/CalendarioGeneral.html" class="flex flex-col items-center gap-gutter-xs py-gutter-xs text-light-on-surface-muted font-label text-label-sm"><i data-lucide="calendar" class="w-5 h-5"></i><span>Calendario</span></a>
+      <a href="PlanificadorMovil.html" class="flex flex-col items-center gap-gutter-xs py-gutter-xs rounded bg-light-primary-container text-light-on-primary-container font-label text-label-sm"><i data-lucide="calendar-check" class="w-5 h-5"></i><span>Planificar</span></a>
+      <a href="../dashboard-lider/DashboardLider.html" class="flex flex-col items-center gap-gutter-xs py-gutter-xs text-light-on-surface-muted font-label text-label-sm"><i data-lucide="menu" class="w-5 h-5"></i><span>Más</span></a>
+    </nav>
+  </div>
+
+
+</body></html>
