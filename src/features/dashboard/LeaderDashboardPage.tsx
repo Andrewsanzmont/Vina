@@ -1,0 +1,420 @@
+import React from 'react';
+import { Link } from 'react-router-dom';
+import { AlertTriangle, CalendarCheck, ChevronRight, Repeat, Users } from 'lucide-react';
+import { AppShell } from '../../components/layout/AppShell';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { PlanningStatusBadge } from '../../components/ui/StatusBadge';
+import { usePlatform } from '../../contexts/PlatformContext';
+import { useToast } from '../../contexts/ToastContext';
+import { doesAvailabilityBlockInterval } from '../../services/conflictEngine';
+import { getManageableMinistryIds } from '../../services/permissions';
+import { formatDateShortEs, getTodayLocalSantiago } from '../../utils/datetime';
+import { createUuid } from '../../lib/uuid';
+import type { PlanningStatus } from '../../types/domain';
+
+export const LeaderDashboardPage: React.FC = () => {
+  const { db, currentUser, currentPermissions, updateDatabase } = usePlatform();
+  const { showToast } = useToast();
+
+  if (!db || !currentUser) return null;
+
+  const todayLocal = getTodayLocalSantiago();
+  const manageableIds = getManageableMinistryIds(
+    currentUser,
+    currentPermissions,
+    db.ministries.map((m) => m.id)
+  );
+  const manageableMinistries = db.ministries.filter(
+    (m) => manageableIds.includes(m.id) && m.status === 'active'
+  );
+  const manageableSet = new Set(manageableIds);
+
+  const upcomingEvents = db.events
+    .filter((e) => e.status === 'scheduled' && e.date_local >= todayLocal)
+    .sort((a, b) => a.starts_at_utc.localeCompare(b.starts_at_utc));
+
+  // Calcular KPIs reales desde db
+  const myMinistryAssignments = db.assignments.filter(
+    (a) =>
+      manageableSet.has(a.ministry_id) &&
+      a.confirmation_status !== 'cancelled' &&
+      a.confirmation_status !== 'rejected' &&
+      upcomingEvents.some((e) => e.id === a.event_id)
+  );
+
+  // Vacantes reales: requisitos menos asignaciones con persona en eventos futuros
+  let vacanciesCount = 0;
+  for (const ev of upcomingEvents) {
+    for (const req of db.eventRequirements) {
+      if (req.event_id !== ev.id || !manageableSet.has(req.ministry_id)) continue;
+      const filled = myMinistryAssignments.filter(
+        (a) =>
+          a.event_id === ev.id &&
+          a.ministry_id === req.ministry_id &&
+          a.service_role_id === req.service_role_id &&
+          a.profile_id !== null
+      ).length;
+      if (filled < req.required_count) {
+        vacanciesCount += req.required_count - filled;
+      }
+    }
+  }
+
+  const pendingConfirmationsCount = myMinistryAssignments.filter(
+    (a) => !a.is_draft && a.profile_id && a.confirmation_status === 'pending'
+  ).length;
+
+  const pendingReplacements = db.replacementRequests.filter(
+    (r) =>
+      manageableSet.has(r.ministry_id) &&
+      (r.status === 'open' || r.status === 'pending_leader')
+  );
+
+  // Conflictos activos por indisponibilidad registrada después de asignar
+  const activeAvailabilityConflicts = myMinistryAssignments.filter((a) => {
+    if (!a.profile_id) return false;
+    const ev = upcomingEvents.find((e) => e.id === a.event_id);
+    if (!ev) return false;
+    return db.availabilities
+      .filter((av) => av.profile_id === a.profile_id)
+      .some((av) =>
+        doesAvailabilityBlockInterval(av, ev.date_local, a.arrival_at_utc, a.ends_at_utc)
+      );
+  });
+
+  const pendingJoinRequests = db.ministryJoinRequests.filter(
+    (jr) => manageableSet.has(jr.ministry_id) && jr.status === 'pending'
+  );
+
+  const getPlanningStatusForEvent = (eventId: string, ministryId: string): PlanningStatus => {
+    const rev = db.planningRevisions.find(
+      (r) => r.event_id === eventId && r.ministry_id === ministryId
+    );
+    const evAssignments = db.assignments.filter(
+      (a) => a.event_id === eventId && a.ministry_id === ministryId && a.confirmation_status !== 'cancelled'
+    );
+    if (evAssignments.some((a) => !a.is_draft && a.has_unpublished_changes)) {
+      return 'draft_with_pending_changes';
+    }
+    if (rev?.status) return rev.status;
+    if (evAssignments.some((a) => !a.is_draft)) return 'published';
+    if (evAssignments.some((a) => a.profile_id !== null)) return 'draft';
+    return 'unplanned';
+  };
+
+  const handleApproveJoin = async (requestId: string) => {
+    const req = db.ministryJoinRequests.find((r) => r.id === requestId);
+    if (!req) return;
+    const nowIso = new Date().toISOString();
+    await updateDatabase((prev) => {
+      const alreadyMember = prev.ministryMemberships.some(
+        (mm) => mm.ministry_id === req.ministry_id && mm.profile_id === req.profile_id
+      );
+      const ministry = prev.ministries.find((m) => m.id === req.ministry_id);
+      return {
+        ...prev,
+        ministryJoinRequests: prev.ministryJoinRequests.map((r) =>
+          r.id === req.id
+            ? { ...r, status: 'approved', reviewed_by: currentUser.id, reviewed_at: nowIso }
+            : r
+        ),
+        ministryMemberships: alreadyMember
+          ? prev.ministryMemberships.map((mm) =>
+              mm.ministry_id === req.ministry_id && mm.profile_id === req.profile_id
+                ? { ...mm, status: 'active' }
+                : mm
+            )
+          : [
+              ...prev.ministryMemberships,
+              {
+                id: createUuid(),
+                ministry_id: req.ministry_id,
+                profile_id: req.profile_id,
+                status: 'active',
+                joined_at: nowIso,
+              },
+            ],
+        notifications: [
+          {
+            id: createUuid(),
+            organization_id: prev.organization.id,
+            recipient_profile_id: req.profile_id,
+            type: 'join_approved',
+            title: `Incorporación aprobada · ${ministry?.name ?? 'Ministerio'}`,
+            body: `Ya formas parte del ministerio ${ministry?.name ?? ''}. Tu líder habilitará tus funciones de servicio.`,
+            link_path: `/ministerios/${req.ministry_id}`,
+            read_at: null,
+            email_queued: true,
+            created_at: nowIso,
+          },
+          ...prev.notifications,
+        ],
+      };
+    });
+    showToast('Solicitud aprobada e incorporación registrada.', 'success');
+  };
+
+  const ministryNames = manageableMinistries.map((m) => m.name).join(', ');
+
+  return (
+    <AppShell
+      title={`Panel de líder${ministryNames ? ` · ${ministryNames}` : ''}`}
+      subtitle="Vacantes, confirmaciones, reemplazos y alertas de tus ministerios"
+      headerActions={
+        <Link
+          to="/planificacion"
+          className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:opacity-90"
+        >
+          <CalendarCheck className="w-4 h-4" />
+          <span>Abrir planificador</span>
+        </Link>
+      }
+      maxWidthClass="max-w-6xl"
+    >
+      {manageableMinistries.length === 0 ? (
+        <EmptyState
+          title="No tienes ministerios asignados como líder"
+          description="Cuando un administrador general te asigne liderazgo en un ministerio o equipo, podrás coordinarlo desde aquí."
+        />
+      ) : (
+        <div className="flex flex-col gap-gutter-lg">
+          {/* KPIs calculados */}
+          <section className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+            <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                Funciones vacantes
+              </span>
+              <span className="font-headline text-headline-lg tabular-nums text-light-warning dark:text-dark-warning">
+                {vacanciesCount}
+              </span>
+              <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                En reuniones programadas
+              </span>
+            </article>
+
+            <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                Confirmaciones pendientes
+              </span>
+              <span className="font-headline text-headline-lg tabular-nums">
+                {pendingConfirmationsCount}
+              </span>
+              <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                Turnos publicados sin respuesta
+              </span>
+            </article>
+
+            <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                Reemplazos por aprobar
+              </span>
+              <span className="font-headline text-headline-lg tabular-nums text-light-on-primary-container dark:text-dark-on-primary-container">
+                {pendingReplacements.length}
+              </span>
+              <Link
+                to="/reemplazos"
+                className="font-label text-label-sm text-light-primary hover:underline"
+              >
+                Gestionar reemplazos
+              </Link>
+            </article>
+
+            <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                Conflictos activos
+              </span>
+              <span
+                className={`font-headline text-headline-lg tabular-nums ${
+                  activeAvailabilityConflicts.length > 0
+                    ? 'text-light-error dark:text-dark-error'
+                    : 'text-light-success dark:text-dark-success'
+                }`}
+              >
+                {activeAvailabilityConflicts.length}
+              </span>
+              <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                Por indisponibilidad posterior
+              </span>
+            </article>
+          </section>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg items-start">
+            {/* Próximas reuniones */}
+            <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
+              <div className="flex items-center justify-between">
+                <h2 className="font-title text-title-lg">Próximas reuniones</h2>
+                <Link
+                  to="/planificacion"
+                  className="font-label text-label-md text-light-primary hover:underline"
+                >
+                  Ir al planificador
+                </Link>
+              </div>
+              {upcomingEvents.length === 0 ? (
+                <p className="text-body-md text-light-on-surface-muted">
+                  No hay eventos próximos programados.
+                </p>
+              ) : (
+                <div className="divide-y divide-light-outline dark:divide-dark-outline">
+                  {upcomingEvents.slice(0, 6).map((ev) => {
+                    const primaryMinistry = manageableMinistries[0];
+                    const status = getPlanningStatusForEvent(ev.id, primaryMinistry.id);
+                    const totalReq = db.eventRequirements
+                      .filter(
+                        (r) => r.event_id === ev.id && r.ministry_id === primaryMinistry.id
+                      )
+                      .reduce((sum, r) => sum + r.required_count, 0);
+                    const filledCount = db.assignments.filter(
+                      (a) =>
+                        a.event_id === ev.id &&
+                        a.ministry_id === primaryMinistry.id &&
+                        a.profile_id !== null &&
+                        a.confirmation_status !== 'cancelled' &&
+                        a.confirmation_status !== 'rejected'
+                    ).length;
+
+                    return (
+                      <Link
+                        key={ev.id}
+                        to={`/planificacion/${ev.id}`}
+                        className="py-gutter-sm flex items-center justify-between gap-gutter-sm hover:bg-light-surface-subtle/50 dark:hover:bg-dark-surface/50 px-gutter-xs rounded"
+                      >
+                        <div>
+                          <p className="font-title text-title-md tabular-nums">
+                            {formatDateShortEs(ev.date_local)} · {ev.start_time_local}
+                          </p>
+                          <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                            {ev.title} · {filledCount}/{totalReq || filledCount} funciones cubiertas
+                          </p>
+                        </div>
+                        <PlanningStatusBadge status={status} />
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Alertas de equipo y solicitudes */}
+            <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
+              <h2 className="font-title text-title-lg">Alertas de equipo</h2>
+
+              {activeAvailabilityConflicts.map((conflict) => {
+                const prof = db.profiles.find((p) => p.id === conflict.profile_id);
+                const ev = db.events.find((e) => e.id === conflict.event_id);
+                const role = db.serviceRoles.find((r) => r.id === conflict.service_role_id);
+                return (
+                  <div
+                    key={conflict.id}
+                    className="rounded-lg border border-light-error bg-light-error-container/30 dark:bg-dark-error-container/30 p-gutter-md flex items-start justify-between gap-gutter-sm"
+                  >
+                    <div className="flex items-start gap-gutter-sm">
+                      <AlertTriangle className="w-4 h-4 text-light-error dark:text-dark-error shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-title text-title-md text-light-on-error-container dark:text-dark-on-error-container">
+                          Indisponibilidad afecta turno
+                        </p>
+                        <p className="text-body-md text-light-on-error-container dark:text-dark-on-error-container">
+                          {prof?.full_name} · {ev ? formatDateShortEs(ev.date_local) : ''} (
+                          {conflict.start_time_local}) · {role?.name}
+                        </p>
+                      </div>
+                    </div>
+                    <Link
+                      to={`/planificacion/${conflict.event_id}`}
+                      className="px-gutter-sm py-gutter-xs rounded bg-light-surface dark:bg-dark-surface border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-sm shrink-0"
+                    >
+                      Resolver
+                    </Link>
+                  </div>
+                );
+              })}
+
+              {pendingReplacements.map((rep) => {
+                const orig = db.profiles.find((p) => p.id === rep.original_profile_id);
+                const prop = rep.proposed_profile_id
+                  ? db.profiles.find((p) => p.id === rep.proposed_profile_id)
+                  : null;
+                const role = db.serviceRoles.find((r) => r.id === rep.service_role_id);
+                return (
+                  <div
+                    key={rep.id}
+                    className="rounded-lg border border-light-outline dark:border-dark-outline p-gutter-md flex items-center justify-between gap-gutter-sm"
+                  >
+                    <div className="flex items-start gap-gutter-sm">
+                      <Repeat className="w-4 h-4 text-light-primary shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-title text-title-md">
+                          Reemplazo solicitado · {role?.name}
+                        </p>
+                        <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                          {orig?.full_name}
+                          {prop ? ` propone a ${prop.full_name}` : ' solicita reemplazo abierto'}
+                        </p>
+                      </div>
+                    </div>
+                    <Link
+                      to="/reemplazos"
+                      className="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-sm shrink-0"
+                    >
+                      Revisar
+                    </Link>
+                  </div>
+                );
+              })}
+
+              {pendingJoinRequests.map((jr) => {
+                const prof = db.profiles.find((p) => p.id === jr.profile_id);
+                const ministry = db.ministries.find((m) => m.id === jr.ministry_id);
+                return (
+                  <div
+                    key={jr.id}
+                    className="rounded-lg border border-light-outline dark:border-dark-outline p-gutter-md flex items-center justify-between gap-gutter-sm"
+                  >
+                    <div className="flex items-start gap-gutter-sm">
+                      <Users className="w-4 h-4 text-light-primary shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-title text-title-md">Solicitud de incorporación</p>
+                        <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                          {prof?.full_name} solicita unirse a {ministry?.name}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleApproveJoin(jr.id)}
+                      className="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-sm shrink-0"
+                    >
+                      Aprobar
+                    </button>
+                  </div>
+                );
+              })}
+
+              {activeAvailabilityConflicts.length === 0 &&
+                pendingReplacements.length === 0 &&
+                pendingJoinRequests.length === 0 && (
+                  <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                    No hay alertas urgentes en este momento.
+                  </p>
+                )}
+
+              <div className="pt-gutter-xs border-t border-light-outline dark:border-dark-outline flex flex-wrap gap-gutter-sm">
+                {manageableMinistries.map((m) => (
+                  <Link
+                    key={m.id}
+                    to={`/ministerios/${m.id}`}
+                    className="inline-flex items-center gap-1 font-label text-label-md text-light-primary hover:underline"
+                  >
+                    <span>Gestionar {m.name}</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </Link>
+                ))}
+              </div>
+            </section>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+};

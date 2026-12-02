@@ -1,0 +1,349 @@
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Repeat } from 'lucide-react';
+import { AppShell } from '../../components/layout/AppShell';
+import { usePlatform } from '../../contexts/PlatformContext';
+import { useToast } from '../../contexts/ToastContext';
+import { createUuid } from '../../lib/uuid';
+import { localSantiagoToUtcIso } from '../../utils/datetime';
+import type { EventMinistry, EventRequirement, EventType } from '../../types/domain';
+
+export const CreateEventPage: React.FC = () => {
+  const { db, currentUser, updateDatabase } = usePlatform();
+  const { showToast } = useToast();
+  const navigate = useNavigate();
+
+  const activeMinistries = (db?.ministries ?? []).filter((m) => m.status === 'active');
+
+  const [title, setTitle] = useState('');
+  const [eventType, setEventType] = useState<EventType>('Reunión especial');
+  const [location, setLocation] = useState('Auditorio Central · Los Ángeles');
+  const [dateLocal, setDateLocal] = useState('2026-12-18');
+  const [startTimeLocal, setStartTimeLocal] = useState('19:30');
+  const [endTimeLocal, setEndTimeLocal] = useState('21:30');
+  const [arrivalTimeLocal, setArrivalTimeLocal] = useState('18:15');
+  const [rehearsalTimeLocal, setRehearsalTimeLocal] = useState('18:30');
+  const [instructions, setInstructions] = useState('');
+  const [selectedMinistryIds, setSelectedMinistryIds] = useState<string[]>(
+    activeMinistries.map((m) => m.id)
+  );
+  const [roleCounts, setRoleCounts] = useState<Record<string, number>>({});
+
+  if (!db || !currentUser) return null;
+
+  const toggleMinistry = (ministryId: string) => {
+    setSelectedMinistryIds((prev) =>
+      prev.includes(ministryId)
+        ? prev.filter((id) => id !== ministryId)
+        : [...prev, ministryId]
+    );
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      showToast('Ingresa el nombre del evento.', 'error');
+      return;
+    }
+    if (startTimeLocal >= endTimeLocal) {
+      showToast('La hora de término debe ser posterior a la hora de inicio.', 'error');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const eventId = createUuid();
+    const startsAtUtc = localSantiagoToUtcIso(dateLocal, startTimeLocal);
+    const endsAtUtc = localSantiagoToUtcIso(dateLocal, endTimeLocal);
+    const arrivalAtUtc = localSantiagoToUtcIso(dateLocal, arrivalTimeLocal);
+    const rehearsalAtUtc = rehearsalTimeLocal
+      ? localSantiagoToUtcIso(dateLocal, rehearsalTimeLocal)
+      : null;
+
+    const newEventMinistries: EventMinistry[] = selectedMinistryIds.map((ministryId) => ({
+      id: createUuid(),
+      event_id: eventId,
+      ministry_id: ministryId,
+      arrival_time_local: arrivalTimeLocal,
+      rehearsal_time_local: rehearsalTimeLocal || null,
+      arrival_at_utc: arrivalAtUtc,
+      rehearsal_at_utc: rehearsalAtUtc,
+    }));
+
+    const newRequirements: EventRequirement[] = [];
+    for (const ministryId of selectedMinistryIds) {
+      const mRoles = db.serviceRoles.filter((r) => r.ministry_id === ministryId);
+      for (const role of mRoles) {
+        const count = roleCounts[role.id] ?? 1;
+        if (count > 0) {
+          newRequirements.push({
+            id: createUuid(),
+            event_id: eventId,
+            ministry_id: ministryId,
+            service_role_id: role.id,
+            required_count: count,
+          });
+        }
+      }
+    }
+
+    await updateDatabase((prev) => ({
+      ...prev,
+      events: [
+        ...prev.events,
+        {
+          id: eventId,
+          organization_id: prev.organization.id,
+          title: title.trim(),
+          event_type: eventType,
+          date_local: dateLocal,
+          start_time_local: startTimeLocal,
+          end_time_local: endTimeLocal,
+          starts_at_utc: startsAtUtc,
+          ends_at_utc: endsAtUtc,
+          location: location.trim() || 'Auditorio Central',
+          instructions: instructions.trim() || undefined,
+          status: 'scheduled',
+          created_by: currentUser.id,
+          created_at: nowIso,
+          updated_at: nowIso,
+        },
+      ],
+      eventMinistries: [...prev.eventMinistries, ...newEventMinistries],
+      eventRequirements: [...prev.eventRequirements, ...newRequirements],
+      auditLogs: [
+        {
+          id: createUuid(),
+          organization_id: prev.organization.id,
+          actor_profile_id: currentUser.id,
+          action: 'CREATE_EVENT',
+          entity_type: 'event',
+          entity_id: eventId,
+          summary: `Creó el evento "${title.trim()}" para el ${dateLocal} (${startTimeLocal}–${endTimeLocal}).`,
+          created_at: nowIso,
+        },
+        ...prev.auditLogs,
+      ],
+    }));
+
+    showToast('Evento creado correctamente.', 'success');
+    navigate(`/eventos/${eventId}`);
+  };
+
+  return (
+    <AppShell
+      title="Crear evento"
+      subtitle="Configura horarios, llegada, ensayo, ministerios y cupos por función"
+      headerActions={
+        <div className="flex items-center gap-gutter-sm">
+          <Link
+            to="/eventos"
+            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Eventos</span>
+          </Link>
+          <Link
+            to="/eventos/recurrentes"
+            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md hover:bg-light-surface-subtle"
+          >
+            <Repeat className="w-4 h-4" />
+            <span>Crear serie recurrente</span>
+          </Link>
+        </div>
+      }
+      maxWidthClass="max-w-3xl"
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+          <label className="sm:col-span-2 flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md">Nombre del evento</span>
+            <input
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Ej. Noche de Adoración y Oración"
+              className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-sm text-body-md"
+            />
+          </label>
+
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md">Tipo de evento</span>
+            <select
+              value={eventType}
+              onChange={(e) => setEventType(e.target.value as EventType)}
+              className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-sm text-body-md"
+            >
+              <option value="Reunión dominical">Reunión dominical</option>
+              <option value="Reunión especial">Reunión especial</option>
+              <option value="Ensayo">Ensayo</option>
+              <option value="Conferencia">Conferencia</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md">Ubicación</span>
+            <input
+              type="text"
+              value={location}
+              onChange={(e) => setLocation(e.target.value)}
+              className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-sm text-body-md"
+            />
+          </label>
+
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md">Fecha (Chile)</span>
+            <input
+              type="date"
+              required
+              value={dateLocal}
+              onChange={(e) => setDateLocal(e.target.value)}
+              className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-sm text-body-md tabular-nums"
+            />
+          </label>
+
+          <div className="grid grid-cols-2 gap-gutter-sm">
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md">Hora inicio</span>
+              <input
+                type="time"
+                required
+                value={startTimeLocal}
+                onChange={(e) => setStartTimeLocal(e.target.value)}
+                className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-sm text-body-md tabular-nums"
+              />
+            </label>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md">Hora término</span>
+              <input
+                type="time"
+                required
+                value={endTimeLocal}
+                onChange={(e) => setEndTimeLocal(e.target.value)}
+                className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-sm text-body-md tabular-nums"
+              />
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md">Horario de llegada</span>
+            <input
+              type="time"
+              value={arrivalTimeLocal}
+              onChange={(e) => setArrivalTimeLocal(e.target.value)}
+              className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-sm text-body-md tabular-nums"
+            />
+          </label>
+
+          <label className="flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md">Horario de ensayo / preparación</span>
+            <input
+              type="time"
+              value={rehearsalTimeLocal}
+              onChange={(e) => setRehearsalTimeLocal(e.target.value)}
+              className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-sm text-body-md tabular-nums"
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-col gap-gutter-xs">
+          <span className="font-label text-label-md">Ministerios participantes y cupos</span>
+          {activeMinistries.length === 0 ? (
+            <p className="text-body-md text-light-on-surface-muted">
+              No hay ministerios activos todavía. Puedes crear el evento igual y asociar ministerios después.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-gutter-sm">
+              <div className="flex flex-wrap gap-gutter-sm">
+                {activeMinistries.map((m) => {
+                  const checked = selectedMinistryIds.includes(m.id);
+                  return (
+                    <label
+                      key={m.id}
+                      className={`inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded border cursor-pointer ${
+                        checked
+                          ? 'border-light-primary bg-light-primary-container/30 dark:bg-dark-primary-container/30'
+                          : 'border-light-outline dark:border-dark-outline'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleMinistry(m.id)}
+                        className="rounded text-light-primary"
+                      />
+                      <span className="font-label text-label-md">{m.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {selectedMinistryIds.length > 0 && (
+                <div className="rounded-lg border border-light-outline dark:border-dark-outline p-gutter-md flex flex-col gap-gutter-sm">
+                  <span className="font-label text-label-sm text-light-on-surface-muted">
+                    Cupos requeridos por función (múltiples servidores por función soportado)
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-xs">
+                    {selectedMinistryIds.flatMap((mid) => {
+                      const min = activeMinistries.find((m) => m.id === mid);
+                      const mRoles = db.serviceRoles.filter((r) => r.ministry_id === mid);
+                      return mRoles.map((role) => (
+                        <div key={role.id} className="flex items-center justify-between gap-2 text-body-md">
+                          <span className="truncate">
+                            {min?.name} · {role.name}
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={10}
+                            value={roleCounts[role.id] ?? 1}
+                            onChange={(e) =>
+                              setRoleCounts((prev) => ({
+                                ...prev,
+                                [role.id]: Math.max(0, Number(e.target.value)),
+                              }))
+                            }
+                            className="w-16 rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-2 py-0.5 text-body-md tabular-nums"
+                          />
+                        </div>
+                      ));
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <label className="flex flex-col gap-gutter-xs">
+          <span className="font-label text-label-md">Instrucciones para los equipos</span>
+          <textarea
+            rows={3}
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+            placeholder="Detalles de montaje, prueba de sonido o recepción..."
+            className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-sm text-body-md"
+          />
+        </label>
+
+        <div className="flex justify-end gap-gutter-sm pt-gutter-sm border-t border-light-outline dark:border-dark-outline">
+          <Link
+            to="/eventos"
+            className="px-gutter-md py-gutter-sm rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-lg"
+          >
+            Cancelar
+          </Link>
+          <button
+            type="submit"
+            className="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:opacity-90"
+          >
+            Crear evento
+          </button>
+        </div>
+      </form>
+    </AppShell>
+  );
+};

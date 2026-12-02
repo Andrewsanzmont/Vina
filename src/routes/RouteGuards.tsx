@@ -1,0 +1,101 @@
+import React from 'react';
+import { Navigate, Outlet, useParams } from 'react-router-dom';
+import { usePlatform } from '../contexts/PlatformContext';
+import {
+  canCreateEvent,
+  canCreateMinistry,
+  canManageMinistry,
+  canManageOrganization,
+  canManageUsers,
+  getManageableMinistryIds,
+  isGeneralAdmin,
+} from '../services/permissions';
+
+export const ProtectedRoute: React.FC = () => {
+  const { currentUser, membershipStatus, isLoading, isAuthLoading } = usePlatform();
+
+  if (isAuthLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-light-surface-subtle dark:bg-dark-surface text-body-md text-light-on-surface-muted">
+        Cargando Viña Connect...
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-light-surface-subtle dark:bg-dark-surface text-body-md text-light-on-surface-muted">
+        Cargando Viña Connect...
+      </div>
+    );
+  }
+
+  if (membershipStatus === 'no_membership') {
+    return <Navigate to="/no-membership" replace />;
+  }
+
+  if (currentUser.account_status === 'pending') {
+    return <Navigate to="/pending-validation" replace />;
+  }
+
+  if (currentUser.account_status === 'rejected') {
+    return <Navigate to="/rejected" replace />;
+  }
+
+  if (currentUser.account_status === 'suspended') {
+    return <Navigate to="/suspended" replace />;
+  }
+
+  return <Outlet />;
+};
+
+export const AdminOnlyRoute: React.FC = () => {
+  const { currentUser, currentPermissions } = usePlatform();
+  if (
+    !isGeneralAdmin(currentUser, currentPermissions) &&
+    !canManageUsers(currentUser, currentPermissions) &&
+    !canManageOrganization(currentUser, currentPermissions)
+  ) {
+    return <Navigate to="/unauthorized" replace />;
+  }
+  return <Outlet />;
+};
+
+export const CreateMinistryRoute: React.FC = () => {
+  const { currentUser, currentPermissions } = usePlatform();
+  if (!canCreateMinistry(currentUser, currentPermissions)) {
+    return <Navigate to="/unauthorized" replace />;
+  }
+  return <Outlet />;
+};
+
+export const CreateEventRoute: React.FC = () => {
+  const { currentUser, currentPermissions } = usePlatform();
+  if (!canCreateEvent(currentUser, currentPermissions)) {
+    return <Navigate to="/unauthorized" replace />;
+  }
+  return <Outlet />;
+};
+
+export const LeaderOrAdminRoute: React.FC = () => {
+  const { currentUser, currentPermissions, db } = usePlatform();
+  const allMinistryIds = (db?.ministries ?? []).map((m) => m.id);
+  const manageable = getManageableMinistryIds(currentUser, currentPermissions, allMinistryIds);
+  if (!isGeneralAdmin(currentUser, currentPermissions) && manageable.length === 0) {
+    return <Navigate to="/unauthorized" replace />;
+  }
+  return <Outlet />;
+};
+
+export const MinistryManageGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { id } = useParams<{ id: string }>();
+  const { currentUser, currentPermissions } = usePlatform();
+  if (id && !canManageMinistry(currentUser, currentPermissions, id)) {
+    return <Navigate to="/unauthorized" replace />;
+  }
+  return <>{children}</>;
+};

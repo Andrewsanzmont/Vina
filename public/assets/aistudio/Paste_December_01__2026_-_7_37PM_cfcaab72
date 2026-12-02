@@ -1,0 +1,1337 @@
+VIÑA CONNECT — IMPLEMENTACIÓN FUNCIONAL DE LA PLATAFORMA
+
+Actúa como un arquitecto de software senior, desarrollador full-stack y especialista en React, TypeScript, PostgreSQL, Supabase, seguridad informática, aplicaciones PWA y sistemas de planificación de equipos.
+
+Tu objetivo es transformar el diseño existente, importado desde Google Stitch, en una aplicación web completamente navegable y funcional en modo de demostración, preparada para conectarse posteriormente a Supabase.
+
+El proyecto se llama Viña Connect y está destinado a la Iglesia Viña Los Ángeles, Chile.
+
+1. INSTRUCCIÓN PRIORITARIA: CONSERVAR EL DISEÑO EXISTENTE
+
+Antes de programar:
+
+* Analiza todos los archivos existentes.
+* Identifica las pantallas importadas desde Google Stitch.
+* Identifica los componentes, estilos, iconos y elementos reutilizables.
+* Conserva la identidad visual existente.
+* Conserva la navegación y distribución visual siempre que sea posible.
+* Reutiliza los componentes existentes.
+* Completa las pantallas faltantes utilizando exactamente el mismo sistema de diseño.
+
+No reconstruyas la interfaz desde cero.
+
+No reemplaces el diseño importado por un dashboard genérico.
+
+No cambies innecesariamente los colores, tipografías, tamaños, distribución ni estilo visual.
+
+Si una pantalla necesita adaptaciones para funcionar correctamente, realiza cambios mínimos y coherentes con el diseño original.
+
+La prioridad es convertir el diseño existente en una aplicación funcional.
+
+2. TECNOLOGÍAS
+
+Utiliza preferentemente:
+
+* React.
+* TypeScript con configuración estricta.
+* Vite.
+* React Router.
+* Tailwind CSS o el sistema de estilos existente.
+* Lucide React para iconos.
+* TanStack Query para el acceso a datos, cuando sea conveniente.
+* React Hook Form para formularios.
+* Zod para validaciones.
+* date-fns y una solución compatible para zonas horarias.
+* Vitest para pruebas unitarias.
+* Supabase JS como futura capa de integración.
+
+No reemplaces dependencias existentes que ya cumplen correctamente su función.
+
+La aplicación debe poder compilarse como una aplicación web estática y desplegarse posteriormente en Cloudflare Pages o Cloudflare Workers con Static Assets.
+
+No depender de un servidor Node.js permanentemente activo para el funcionamiento del frontend.
+
+No utilizar Gemini ni otros modelos de inteligencia artificial como dependencia de ejecución de la aplicación.
+
+No realizar llamadas innecesarias a APIs de inteligencia artificial.
+
+3. ARQUITECTURA DEL PROYECTO
+
+Organiza el código de manera modular, escalable y mantenible.
+
+Utiliza una estructura similar a esta, adaptándola al proyecto existente:
+
+src/
+  app/
+  assets/
+  components/
+    ui/
+    layout/
+    calendar/
+    scheduling/
+    forms/
+  features/
+    auth/
+    dashboard/
+    users/
+    ministries/
+    teams/
+    events/
+    scheduling/
+    availability/
+    replacements/
+    notifications/
+    settings/
+  hooks/
+  services/
+    repositories/
+    mock/
+    supabase/
+  contexts/
+  types/
+  utils/
+  lib/
+  routes/
+  tests/
+
+Separar claramente:
+
+* Componentes visuales.
+* Lógica de negocio.
+* Validaciones.
+* Acceso a datos.
+* Estado de autenticación.
+* Permisos.
+* Utilidades de fechas.
+* Servicios externos.
+
+Evita archivos excesivamente grandes.
+
+No concentrar toda la aplicación dentro de App.tsx.
+
+No duplicar reglas de negocio en diferentes componentes.
+
+Crear servicios centralizados reutilizables.
+
+4. MODO DE DESARROLLO Y FUTURA CONEXIÓN A SUPABASE
+
+En esta primera etapa no existe todavía una base de datos Supabase configurada.
+
+Implementar dos modalidades de acceso a datos:
+
+Modo demostración
+
+Utilizar datos ficticios coherentes, mediante repositorios de demostración.
+
+Permitir probar operaciones como crear, editar, eliminar, archivar, asignar y publicar.
+
+Persistir temporalmente los datos de demostración en localStorage mediante una estructura versionada.
+
+Incluir una opción para restablecer los datos de demostración.
+
+Modo Supabase
+
+Preparar interfaces y adaptadores para que posteriormente podamos reemplazar los repositorios de demostración por repositorios conectados a Supabase.
+
+No inventar credenciales.
+
+No crear un proyecto Supabase por cuenta propia.
+
+No simular que existe una conexión real.
+
+Preparar un archivo .env.example con:
+
+VITE_APP_MODE=demo
+VITE_SUPABASE_URL=
+VITE_SUPABASE_PUBLISHABLE_KEY=
+
+Las variables VITE son públicas en el navegador.
+
+Nunca almacenar claves privadas, contraseñas administrativas, service_role keys ni secretos SMTP dentro del frontend.
+
+El modo demostración debe estar claramente identificado y no debe permitir eludir la autenticación en una futura versión de producción.
+
+Cuando se active el modo Supabase sin una conexión válida, mostrar un error de configuración. No volver silenciosamente al modo demostración.
+
+5. MODELO DE DATOS
+
+Diseñar tipos TypeScript y relaciones coherentes para las siguientes entidades.
+
+Organization
+
+Representa la iglesia.
+
+Campos conceptuales:
+
+* id
+* name
+* description
+* logo
+* timezone
+* settings
+* created_at
+* updated_at
+
+Profile
+
+Representa a una persona registrada.
+
+Campos:
+
+* id
+* full_name
+* email
+* avatar_url
+* account_status
+* theme_preference
+* notification_preferences
+* created_at
+* updated_at
+
+Estados:
+
+* pending
+* active
+* suspended
+* rejected
+
+OrganizationMembership
+
+Relaciona una persona con la organización y su estado de validación.
+
+Ministry
+
+Representa un ministerio creado dinámicamente.
+
+Campos:
+
+* id
+* organization_id
+* name
+* description
+* icon
+* color
+* status
+* created_at
+* updated_at
+
+MinistryArea
+
+Representa una subárea opcional.
+
+Permitir que una subárea tenga un ministerio principal y, si es necesario, una subárea superior.
+
+Team
+
+Representa un equipo opcional dentro de un ministerio o subárea.
+
+ServiceRole
+
+Representa una función de servicio personalizada.
+
+Ejemplos:
+
+* Baterista.
+* Tecladista.
+* Audio.
+* Data.
+* Iluminación.
+* Streaming.
+
+Las funciones no deben estar escritas de manera fija en el código.
+
+MinistryMembership
+
+Relaciona una persona con un ministerio.
+
+TeamMembership
+
+Relaciona personas con equipos opcionales.
+
+UserServiceRole
+
+Relaciona personas con las funciones que están habilitadas para desempeñar.
+
+PermissionAssignment
+
+Representa permisos administrativos asignados a una persona dentro de un ámbito específico.
+
+MinistryJoinRequest
+
+Representa solicitudes de incorporación a ministerios.
+
+EventSeries
+
+Representa una serie de eventos recurrentes.
+
+Event
+
+Representa una reunión o actividad independiente.
+
+Debe contener fecha, horarios, ubicación, instrucciones y referencia opcional a una serie recurrente.
+
+EventMinistry
+
+Relaciona un evento con los ministerios participantes.
+
+EventRequirement
+
+Representa la cantidad de servidores necesarios para una función de un ministerio dentro de un evento.
+
+Assignment
+
+Representa un turno individual de una persona.
+
+Debe contener:
+
+* Identificador.
+* Evento.
+* Ministerio.
+* Función.
+* Cupo correspondiente.
+* Persona asignada.
+* Hora de llegada.
+* Hora de inicio de servicio.
+* Hora de término.
+* Estado de confirmación.
+* Versión de la asignación.
+* Fechas de publicación y confirmación.
+
+PlanningRevision
+
+Representa una versión de la planificación de un ministerio para un evento.
+
+Debe permitir diferenciar los borradores de las versiones publicadas.
+
+Availability
+
+Representa restricciones de disponibilidad por fecha, rango horario o recurrencia.
+
+RoleCompatibility
+
+Representa funciones que pueden desempeñarse simultáneamente bajo condiciones autorizadas.
+
+ReplacementRequest
+
+Representa solicitudes de reemplazo.
+
+Notification
+
+Representa notificaciones internas.
+
+PublicationBatch
+
+Representa una publicación que puede incluir múltiples eventos y asignaciones.
+
+AuditLog
+
+Representa el historial de cambios administrativos.
+
+Todas las entidades deben utilizar identificadores compatibles con UUID.
+
+Utilizar nombres de campos consistentes.
+
+Preparar el modelo para una futura base de datos relacional PostgreSQL.
+
+No crear todavía el esquema SQL definitivo. Este será desarrollado en una etapa posterior.
+
+6. AUTENTICACIÓN Y PERMISOS
+
+Implementar la interfaz y arquitectura para los siguientes perfiles:
+
+* Superadministrador.
+* Administrador general.
+* Líder de ministerio.
+* Jefe de equipo.
+* Servidor.
+
+Los permisos deben ser acumulables y estar asociados a ámbitos específicos.
+
+Una persona puede ser líder de Adoración y servidor de Producción simultáneamente.
+
+No utilizar un único campo global de rol como única fuente de autorización.
+
+Crear funciones centralizadas de autorización, por ejemplo:
+
+* canManageOrganization
+* canCreateMinistry
+* canManageMinistry
+* canManageTeam
+* canCreateEvent
+* canAssignServer
+* canPublishPlanning
+* canViewChurchCalendar
+* canManageUsers
+
+Administrador general
+
+Puede:
+
+* Crear ministerios.
+* Designar líderes.
+* Validar cuentas.
+* Crear eventos.
+* Generar eventos recurrentes.
+* Gestionar permisos.
+* Consultar todas las planificaciones.
+* Administrar la organización.
+
+Líder de ministerio
+
+Puede:
+
+* Gestionar exclusivamente los ministerios que tiene asignados.
+* Crear subáreas.
+* Crear equipos.
+* Crear funciones.
+* Incorporar servidores.
+* Aprobar solicitudes de incorporación.
+* Habilitar funciones.
+* Asignar turnos.
+* Publicar sus planificaciones.
+* Gestionar reemplazos.
+
+No puede crear ministerios nuevos ni eventos generales.
+
+Jefe de equipo
+
+Puede coordinar únicamente sus equipos según los permisos delegados.
+
+Por defecto puede preparar asignaciones, pero no publicar sin autorización específica.
+
+Servidor
+
+Puede:
+
+* Consultar sus propios turnos.
+* Consultar el calendario general publicado.
+* Confirmar o rechazar turnos.
+* Registrar indisponibilidad.
+* Solicitar reemplazos.
+* Solicitar incorporación a ministerios.
+* Gestionar su perfil.
+
+Las protecciones del frontend son únicamente una primera capa de experiencia de usuario.
+
+La autorización real deberá implementarse posteriormente mediante Row Level Security, funciones PostgreSQL y validaciones de servidor en Supabase.
+
+7. REGISTRO E INICIO DE SESIÓN
+
+Implementar las interfaces funcionales de:
+
+* Inicio de sesión.
+* Registro.
+* Recuperación de contraseña.
+* Restablecimiento de contraseña.
+* Verificación de correo.
+* Configuración inicial del perfil.
+* Cuenta pendiente de validación.
+* Cuenta suspendida.
+* Acceso no autorizado.
+
+El registro será libre.
+
+El acceso a la información interna requiere que un administrador valide la pertenencia del usuario a la iglesia.
+
+Preparar autenticación futura mediante:
+
+* Correo electrónico y contraseña.
+* Google OAuth a través de Supabase Auth.
+
+En modo demostración, permitir seleccionar perfiles de prueba sin utilizar contraseñas reales.
+
+Crear perfiles de demostración para:
+
+1. Administrador general.
+2. Líder de ministerio.
+3. Jefe de equipo.
+4. Servidor.
+5. Usuario pendiente de validación.
+6. Usuario que simultáneamente sea líder y servidor en distintos ministerios.
+
+El selector de perfiles de demostración debe existir únicamente en modo demo.
+
+No simular que Google OAuth funciona realmente mientras no esté configurado.
+
+8. NAVEGACIÓN Y RUTAS
+
+Implementar navegación real mediante rutas.
+
+Utilizar una estructura equivalente a:
+
+/login
+/register
+/forgot-password
+/reset-password
+/pending-validation
+/unauthorized
+/inicio
+/calendario
+/mi-calendario
+/disponibilidad
+/mis-turnos
+/notificaciones
+/perfil
+/ministerios
+/ministerios/nuevo
+/ministerios/:id
+/ministerios/:id/servidores
+/ministerios/:id/subareas
+/ministerios/:id/equipos
+/ministerios/:id/funciones
+/planificacion
+/planificacion/:eventId
+/reemplazos
+/eventos
+/eventos/nuevo
+/eventos/recurrentes
+/eventos/:id
+/admin
+/admin/usuarios
+/admin/usuarios/:id
+/admin/validaciones
+/admin/permisos
+/admin/configuracion
+/admin/auditoria
+
+Adaptar estas rutas a las pantallas importadas desde Stitch.
+
+Crear rutas protegidas por autenticación y permisos.
+
+La navegación debe funcionar al actualizar el navegador o ingresar directamente mediante una URL.
+
+No utilizar enlaces sin funcionalidad.
+
+No dejar botones decorativos que aparenten realizar operaciones.
+
+9. MINISTERIOS DINÁMICOS
+
+Implementar creación, edición, consulta y archivado de ministerios.
+
+La plataforma debe poder funcionar con cero ministerios.
+
+Solamente los administradores generales pueden crear ministerios.
+
+Incluir plantillas opcionales:
+
+* Equipo musical.
+* Producción técnica.
+* Bienvenida.
+* Comunicaciones.
+* Equipo general.
+* Crear desde cero.
+
+Las plantillas son datos iniciales sugeridos, no estructuras obligatorias.
+
+Permitir cambiar los nombres, agregar funciones, eliminar sugerencias y modificar la estructura antes de crear el ministerio.
+
+Cada líder puede gestionar sus propias subáreas, equipos y funciones.
+
+Los equipos y subáreas son opcionales.
+
+Una persona puede pertenecer a múltiples ministerios.
+
+Permitir incorporar personas mediante asignación directa o solicitudes aprobadas por el líder.
+
+No implementar un módulo específico de niños.
+
+10. GESTIÓN DE EVENTOS
+
+Solamente los administradores generales pueden crear eventos.
+
+Implementar creación, edición, consulta y cancelación de eventos.
+
+Cada evento debe permitir configurar:
+
+* Nombre.
+* Tipo.
+* Fecha.
+* Hora de inicio.
+* Hora de término.
+* Ubicación.
+* Descripción.
+* Instrucciones.
+* Ministerios participantes.
+* Horarios de llegada.
+* Horarios de ensayo.
+* Horarios de preparación.
+
+Los horarios pueden variar según ministerio y asignación.
+
+Permitir que un evento requiera múltiples servidores para una misma función.
+
+Ejemplo: un evento puede necesitar tres vocalistas y dos operadores de cámara.
+
+Cada cupo debe poder asignarse independientemente.
+
+11. CREACIÓN MASIVA DE EVENTOS RECURRENTES
+
+Implementar un asistente de generación masiva.
+
+Permitir seleccionar:
+
+* Fecha inicial.
+* Fecha final.
+* Frecuencia.
+* Días de la semana.
+* Intervalos de repetición.
+* Uno o varios horarios por día.
+* Duración de reuniones.
+* Ministerios participantes.
+* Excepciones de fechas.
+
+Soportar:
+
+* Repetición semanal.
+* Repetición quincenal.
+* Repetición mensual.
+* Intervalos personalizados.
+
+Antes de crear eventos, mostrar una vista previa de las fechas y cantidad total de reuniones.
+
+Ejemplo:
+
+Todos los domingos de 2027, a las 09:30 y 12:30.
+
+El sistema debe generar 52 domingos y 104 reuniones independientes.
+
+Implementar controles para evitar duplicaciones accidentales al repetir una operación.
+
+Cada evento generado tendrá identidad independiente.
+
+La recurrencia de reuniones no implica recurrencia automática de servidores.
+
+Permitir editar:
+
+* Solo este evento.
+* Este evento y los siguientes.
+* Toda la serie futura.
+
+No modificar automáticamente eventos pasados.
+
+Si se modifican eventos futuros que tienen turnos publicados, identificar las asignaciones afectadas y solicitar nuevamente confirmación cuando corresponda.
+
+12. PLANIFICADOR DE TURNOS
+
+Implementar completamente el planificador importado desde Stitch.
+
+Permitir trabajar por:
+
+* Evento.
+* Día.
+* Semana.
+* Mes.
+* Rango de fechas personalizado.
+
+En escritorio utilizar matrices de planificación.
+
+En teléfonos utilizar tarjetas por reunión con funciones individuales.
+
+Cada función debe permitir uno o varios cupos.
+
+Los líderes asignarán servidores manualmente.
+
+No generar turnos automáticamente.
+
+Implementar:
+
+* Selección individual de servidores.
+* Búsqueda por nombre.
+* Filtros por ministerio, equipo y función.
+* Asignaciones múltiples.
+* Copiar asignaciones anteriores.
+* Reutilizar equipos o selecciones de personas.
+* Quitar asignaciones.
+* Guardar borradores.
+* Guardado automático.
+* Visualizar funciones vacantes.
+* Editar planificaciones.
+* Exportar planificación a PDF y Excel.
+
+Las reuniones del domingo deben poder tener equipos diferentes.
+
+Los músicos se asignan individualmente, aunque se puedan reutilizar agrupaciones de servidores.
+
+Al realizar operaciones masivas, mostrar los resultados de validación antes de guardar.
+
+No permitir que una operación masiva ignore conflictos o sobrescriba silenciosamente otras asignaciones.
+
+13. MOTOR DE VALIDACIÓN DE CONFLICTOS
+
+Crear un servicio centralizado de validación de asignaciones.
+
+No duplicar esta lógica dentro de cada pantalla.
+
+El motor debe comprobar:
+
+* Que el usuario está activo y validado.
+* Que pertenece al ministerio correspondiente.
+* Que está habilitado para la función.
+* Que no tiene indisponibilidad registrada.
+* Que no tiene otra asignación incompatible durante el mismo intervalo.
+* Que no existen conflictos con ensayos, preparación u horarios de llegada.
+* Que las funciones simultáneas son compatibles cuando existe solapamiento.
+
+Utilizar intervalos horarios reales.
+
+Dos intervalos consecutivos sin solapamiento deben ser válidos.
+
+Una persona puede servir en ambas reuniones del domingo sin advertencia específica, siempre que sus intervalos reales no sean incompatibles.
+
+Las funciones simultáneas deben considerarse incompatibles por defecto, excepto cuando exista una autorización explícita.
+
+Ejemplos:
+
+* Batería y audio simultáneamente: bloquear.
+* Bajo y teclado simultáneamente: bloquear.
+* Streaming y control de cámaras: permitir únicamente cuando se configure su compatibilidad.
+* Dirección musical y teclado: permitir cuando se configure su compatibilidad.
+
+Comprobar conflictos entre todos los ministerios.
+
+Considerar las asignaciones publicadas y las reservas existentes en borradores vigentes.
+
+En el selector de servidores, mostrar una explicación breve del conflicto sin revelar información privada innecesaria.
+
+En una futura implementación con Supabase, estas validaciones deberán repetirse de forma transaccional en la base de datos para evitar conflictos cuando dos líderes asignen simultáneamente a una persona.
+
+14. CONTROL DE SOBRECARGA
+
+Implementar advertencias configurables por:
+
+* Cantidad de turnos mensuales.
+* Cantidad de semanas consecutivas de servicio.
+* Frecuencia general de servicio.
+
+Considerar todos los ministerios de una persona.
+
+Las advertencias no bloquean las asignaciones.
+
+No advertir específicamente por servir en ambas reuniones de un domingo.
+
+Contabilizar ambos servicios en las estadísticas cuando corresponda.
+
+Mostrar al líder:
+
+* Último servicio.
+* Cantidad de turnos del período.
+* Semanas consecutivas.
+* Advertencias configuradas.
+
+Diferenciar claramente conflictos bloqueantes de advertencias informativas.
+
+15. DISPONIBILIDAD PERSONAL
+
+Implementar un calendario de indisponibilidad.
+
+Permitir:
+
+* Seleccionar fechas individuales.
+* Seleccionar múltiples fechas.
+* Seleccionar rangos.
+* Marcar días completos.
+* Indicar horarios específicos.
+* Configurar recurrencias.
+* Editar registros.
+* Eliminar registros.
+
+La indisponibilidad se aplica a todos los ministerios de una persona.
+
+No exigir motivos personales.
+
+Implementar una fecha límite mensual configurable por el administrador.
+
+Permitir registrar cambios después de la fecha límite.
+
+Si una indisponibilidad afecta un turno existente, informar al usuario y generar una notificación para el líder.
+
+No eliminar automáticamente el turno existente.
+
+Permitir iniciar una solicitud de reemplazo.
+
+16. PUBLICACIÓN DE PLANIFICACIONES
+
+Separar la planificación de su publicación.
+
+Cada líder publica exclusivamente los turnos de sus ministerios autorizados.
+
+Permitir publicar:
+
+* Una reunión.
+* Un día.
+* Una semana.
+* Un mes.
+* Un período personalizado.
+* Una selección de eventos.
+* Todos los borradores pendientes autorizados.
+
+Antes de publicar mostrar:
+
+* Eventos seleccionados.
+* Asignaciones.
+* Funciones vacantes.
+* Conflictos bloqueantes.
+* Advertencias.
+* Personas que recibirán notificaciones.
+
+No publicar asignaciones que tengan conflictos bloqueantes.
+
+Permitir publicar planificaciones con vacantes, mostrando una advertencia.
+
+Una planificación publicada debe quedar disponible en el calendario general para miembros validados.
+
+Las modificaciones en borrador no deben alterar la versión publicada hasta que el líder publique los cambios.
+
+Mantener estados separados para:
+
+Planificación
+
+* Sin planificar.
+* Borrador.
+* Publicada.
+* Borrador con cambios pendientes.
+
+Confirmación de asignación
+
+* Pendiente.
+* Confirmada.
+* Rechazada.
+* Reemplazo solicitado.
+* Cancelada.
+
+Registrar quién publica y cuándo.
+
+Evitar publicaciones duplicadas y notificaciones repetidas.
+
+17. CONFIRMACIÓN DE TURNOS
+
+Implementar:
+
+* Confirmación individual.
+* Confirmación de múltiples turnos.
+* Confirmación de todos los pendientes.
+* Rechazo individual.
+* Consulta del detalle de cada turno.
+
+Cuando una persona rechace un turno, notificar al líder y dejar identificado el cupo como pendiente de cobertura.
+
+Conservar el historial de la asignación rechazada.
+
+Cuando exista un cambio relevante en una asignación confirmada, invalidar su confirmación anterior y solicitar una nueva.
+
+Cambios relevantes:
+
+* Fecha.
+* Hora de llegada.
+* Hora de inicio.
+* Hora de término.
+* Función.
+* Ubicación cuando afecte materialmente el servicio.
+
+No invalidar confirmaciones por modificaciones puramente visuales o descriptivas que no cambien las responsabilidades de la persona.
+
+Utilizar versiones de asignación para evitar que un usuario confirme accidentalmente una versión antigua.
+
+18. REEMPLAZOS
+
+Implementar dos modalidades:
+
+1. El servidor propone a otra persona.
+2. El líder asigna directamente un reemplazo.
+
+Permitir solicitudes sin reemplazante propuesto.
+
+Validar que la persona propuesta:
+
+* Está activa.
+* Pertenece al ministerio.
+* Puede desempeñar la función.
+* Está disponible.
+* No tiene conflictos.
+
+Toda propuesta requiere aprobación del líder.
+
+La persona reemplazante debe confirmar su nuevo turno.
+
+Mantener trazabilidad del servidor original y del reemplazante.
+
+Evitar que dos personas ocupen accidentalmente el mismo cupo.
+
+No eliminar silenciosamente una asignación existente durante una solicitud de reemplazo.
+
+19. CALENDARIO GENERAL Y PERSONAL
+
+Implementar calendarios funcionales con vistas:
+
+* Mensual.
+* Semanal.
+* Diaria.
+* Agenda.
+
+El calendario general muestra eventos y planificaciones publicadas.
+
+Todos los miembros validados pueden consultar los nombres de los servidores asignados.
+
+Los usuarios no validados no pueden acceder al calendario interno.
+
+No mostrar correos privados, motivos de ausencia ni información administrativa sensible.
+
+El calendario personal muestra todos los turnos propios, independientemente del ministerio.
+
+Implementar filtros y navegación entre fechas.
+
+Permitir seleccionar cualquier evento para consultar sus detalles.
+
+20. INTEGRACIÓN CON CALENDARIOS EXTERNOS
+
+Implementar inicialmente funcionalidades que no requieran acceso a la cuenta privada de Google del usuario.
+
+* Generar enlaces para agregar eventos a Google Calendar.
+* Generar archivos ICS compatibles con Apple Calendar, Outlook y otros calendarios.
+* Exportar turnos personales seleccionados.
+
+Utilizar identificadores estables para los eventos exportados.
+
+Incluir fecha, horarios, ubicación y función.
+
+No incluir información privada de otros servidores.
+
+No afirmar que existe sincronización automática bidireccional.
+
+Dejar preparada una futura integración con Google Calendar API mediante OAuth.
+
+No solicitar permisos adicionales de Google Calendar en esta etapa.
+
+21. NOTIFICACIONES
+
+Implementar un centro de notificaciones interno.
+
+Generar notificaciones de demostración cuando ocurra:
+
+* Publicación de turnos.
+* Cambio de turnos.
+* Rechazo.
+* Solicitud de reemplazo.
+* Aprobación de reemplazo.
+* Cancelación de eventos.
+* Solicitud de incorporación a ministerios.
+* Aprobación de incorporación.
+* Indisponibilidad que afecta un turno.
+* Recordatorio de servicio.
+
+Permitir:
+
+* Marcar como leída.
+* Marcar todas como leídas.
+* Acceder al contenido relacionado.
+* Consultar historial.
+
+Preparar un servicio de correo electrónico que posteriormente será conectado a Resend mediante funciones seguras de servidor.
+
+No enviar correos reales en esta etapa.
+
+No guardar claves de Resend en el frontend.
+
+Los recordatorios deben programarse para 48 horas antes del horario de llegada.
+
+Preparar la lógica y los tipos de datos necesarios para tareas programadas mediante Supabase.
+
+Las tareas programadas reales deberán ejecutarse en el backend, incluso cuando ningún usuario tenga abierta la plataforma.
+
+No utilizar temporizadores del navegador como mecanismo definitivo de recordatorios.
+
+Agrupar notificaciones por usuario al publicar múltiples turnos.
+
+22. DASHBOARDS
+
+Dashboard del servidor
+
+Mostrar:
+
+* Próximo turno.
+* Horario de llegada.
+* Estado.
+* Confirmaciones pendientes.
+* Próximos servicios.
+* Disponibilidad.
+* Notificaciones.
+
+Dashboard del líder
+
+Mostrar:
+
+* Próximas reuniones.
+* Funciones vacantes.
+* Confirmaciones pendientes.
+* Reemplazos.
+* Conflictos.
+* Estado de planificación.
+* Acceso al planificador.
+
+Dashboard del administrador
+
+Mostrar:
+
+* Ministerios activos.
+* Servidores activos.
+* Usuarios pendientes de validación.
+* Próximos eventos.
+* Cobertura por ministerio.
+* Estado de publicaciones.
+* Conflictos relevantes.
+
+Todos los indicadores deben calcularse utilizando los datos del repositorio.
+
+No escribir números fijos dentro de los componentes.
+
+23. ADMINISTRACIÓN DE USUARIOS
+
+Implementar:
+
+* Búsqueda.
+* Filtros.
+* Validación de cuentas.
+* Suspensión de cuentas.
+* Asignación de ministerios.
+* Habilitación de funciones.
+* Delegación de permisos.
+* Consulta de historial.
+
+Un usuario pendiente de validación no debe visualizar información interna.
+
+Un usuario suspendido no debe recibir nuevas asignaciones.
+
+No permitir que un usuario normal modifique sus propios permisos.
+
+Las acciones destructivas o administrativas sensibles deben solicitar confirmación.
+
+24. CONFIGURACIÓN GENERAL
+
+Implementar configuraciones persistentes para:
+
+* Identidad de la iglesia.
+* Nombre.
+* Logotipo.
+* Colores.
+* Zona horaria.
+* Fecha límite de disponibilidad.
+* Advertencias por frecuencia.
+* Compatibilidad entre funciones.
+* Preferencias de notificaciones.
+* Apariencia.
+
+Permitir cambiar la apariencia entre:
+
+* Claro.
+* Oscuro.
+* Automático.
+
+Mantener esta preferencia al recargar la aplicación.
+
+25. ZONA HORARIA Y FECHAS
+
+La zona horaria principal es America/Santiago.
+
+La aplicación debe considerar los cambios de horario de verano e invierno en Chile.
+
+No utilizar un desplazamiento UTC fijo.
+
+Representar las reuniones recurrentes según la hora local de la iglesia.
+
+Ejemplo: una reunión programada para las 09:30 debe continuar apareciendo a las 09:30 local después de un cambio de horario.
+
+Preparar las fechas de eventos para almacenamiento futuro mediante timestamptz en PostgreSQL.
+
+Diferenciar fechas sin hora, horarios locales e instantes absolutos.
+
+Toda la interfaz debe estar en español de Chile.
+
+Utilizar formato horario de 24 horas.
+
+26. DISEÑO RESPONSIVE Y PWA
+
+Conservar el diseño de Stitch.
+
+Verificar el funcionamiento en:
+
+* 360 px.
+* 390 px.
+* 768 px.
+* 1280 px.
+* 1440 px.
+
+Evitar desplazamientos horizontales innecesarios.
+
+En dispositivos móviles, transformar matrices complejas en tarjetas y listas.
+
+Preparar:
+
+* Manifest de aplicación web.
+* Nombre Viña Connect.
+* Iconos provisionales.
+* Colores institucionales.
+* Configuración instalable como PWA.
+
+No almacenar información personal sensible mediante cachés públicas del service worker.
+
+No implementar operaciones de planificación offline sin un mecanismo real de resolución de conflictos.
+
+27. EXPERIENCIA DE USUARIO
+
+Todos los formularios deben tener validaciones.
+
+Implementar:
+
+* Estados de carga.
+* Estados vacíos.
+* Mensajes de error.
+* Notificaciones de éxito.
+* Confirmaciones.
+* Prevención de envíos duplicados.
+* Indicadores de guardado.
+* Mensajes claros cuando no existen permisos.
+
+No dejar botones sin funcionalidad.
+
+No mostrar mensajes de éxito cuando una operación realmente ha fallado.
+
+No utilizar alert() como sistema principal de notificaciones.
+
+No utilizar texto genérico en inglés.
+
+Las operaciones frecuentes deben requerir pocos pasos.
+
+28. DATOS DE DEMOSTRACIÓN
+
+Crear datos ficticios que permitan probar todas las funcionalidades.
+
+Incluir:
+
+* Una iglesia.
+* Cuatro ministerios.
+* Subáreas.
+* Equipos opcionales.
+* Diferentes funciones.
+* Al menos 20 servidores ficticios.
+* Líderes.
+* Administradores.
+* Usuarios pendientes de validación.
+* Usuarios multifuncionales.
+* Eventos recurrentes.
+* Turnos confirmados.
+* Turnos pendientes.
+* Turnos rechazados.
+* Vacantes.
+* Indisponibilidades.
+* Conflictos de horarios.
+* Solicitudes de reemplazo.
+
+Utilizar ejemplos de reuniones a las 09:30 y 12:30.
+
+Los datos de demostración no deben confundirse con los datos reales de la iglesia.
+
+Permitir probar también una organización completamente vacía.
+
+No incluir automáticamente los datos ficticios en la futura base de datos de producción.
+
+29. SEGURIDAD
+
+Preparar el proyecto para una futura implementación segura con Supabase.
+
+Considerar:
+
+* Row Level Security.
+* Permisos limitados por organización y ministerio.
+* Validaciones del lado del servidor.
+* Separación de datos públicos y privados.
+* Protección de rutas.
+* Prevención de escalamiento de privilegios.
+* Validación de entradas.
+* Prevención de conflictos concurrentes.
+* Registro de acciones administrativas.
+
+No confiar únicamente en controles visuales para garantizar seguridad.
+
+No utilizar localStorage como fuente definitiva de autenticación o autorización en producción.
+
+No almacenar contraseñas reales en localStorage.
+
+No incluir credenciales administrativas en el código.
+
+No enviar información sensible a Gemini ni servicios de inteligencia artificial.
+
+La seguridad definitiva será implementada y comprobada posteriormente en Supabase.
+
+30. RENDIMIENTO
+
+La aplicación debe estar preparada para un objetivo de 100 usuarios simultáneos.
+
+Implementar:
+
+* Carga diferida de módulos cuando corresponda.
+* Componentes reutilizables.
+* Consultas optimizadas.
+* Paginación.
+* Filtros eficientes.
+* Prevención de renderizados innecesarios.
+* Carga de eventos por períodos visibles.
+* Evitar cargar todo el historial simultáneamente.
+
+No incorporar dependencias innecesariamente pesadas.
+
+No realizar consultas repetidas sin motivo.
+
+No afirmar que el rendimiento está garantizado hasta realizar pruebas reales con Supabase y el hosting definitivo.
+
+31. PRUEBAS
+
+Crear pruebas unitarias para las reglas de negocio principales.
+
+Comprobar como mínimo:
+
+1. Una persona puede pertenecer a varios ministerios.
+2. Un líder no puede administrar otro ministerio.
+3. Un servidor pendiente de validación no accede al calendario interno.
+4. Una persona indisponible no puede recibir un nuevo turno.
+5. Una persona no puede ocupar funciones incompatibles simultáneamente.
+6. Una persona puede servir en dos reuniones sin solapamiento.
+7. Una función compatible puede compartir horario bajo autorización.
+8. Una advertencia de sobrecarga no bloquea una asignación.
+9. Los borradores no aparecen en calendarios de servidores normales.
+10. Las ediciones en borrador conservan la versión publicada.
+11. Un turno confirmado vuelve a pendiente ante un cambio relevante.
+12. Un rechazo genera una vacante y notificación.
+13. La publicación múltiple no duplica asignaciones.
+14. Las reuniones recurrentes mantienen la hora local de Chile.
+15. La creación de 52 domingos con dos horarios genera 104 eventos.
+16. La repetición de una operación masiva no crea eventos duplicados.
+17. La confirmación múltiple afecta exclusivamente turnos propios.
+18. Los reemplazos respetan disponibilidad, permisos y conflictos.
+
+Verificar que la aplicación compila correctamente.
+
+Ejecutar las pruebas disponibles y corregir errores detectados.
+
+32. DOCUMENTACIÓN
+
+Crear y mantener los siguientes archivos:
+
+* README.md
+* ARCHITECTURE.md
+* DATA_MODEL.md
+* PERMISSIONS.md
+* IMPLEMENTATION_STATUS.md
+* .env.example
+
+README.md debe explicar cómo instalar, ejecutar y compilar el proyecto.
+
+ARCHITECTURE.md debe documentar las decisiones técnicas.
+
+DATA_MODEL.md debe describir las entidades, relaciones y campos necesarios para la futura base de datos Supabase.
+
+PERMISSIONS.md debe contener la matriz de permisos.
+
+IMPLEMENTATION_STATUS.md debe indicar las funcionalidades implementadas, pendientes, simuladas y verificadas.
+
+Estos documentos servirán como referencia para la siguiente etapa de conexión a Supabase.
+
+33. ORDEN DE IMPLEMENTACIÓN
+
+Trabaja de forma progresiva dentro del proyecto existente.
+
+Fase 1
+
+* Revisar archivos importados.
+* Preservar el diseño.
+* Organizar arquitectura.
+* Configurar navegación.
+* Implementar tipos.
+* Crear repositorios de demostración.
+* Implementar perfiles y permisos de prueba.
+
+Fase 2
+
+* Gestión de ministerios.
+* Subáreas.
+* Equipos.
+* Funciones.
+* Usuarios.
+
+Fase 3
+
+* Eventos.
+* Eventos recurrentes.
+* Calendarios.
+* Disponibilidad.
+
+Fase 4
+
+* Planificador.
+* Asignaciones.
+* Motor de conflictos.
+* Advertencias de sobrecarga.
+
+Fase 5
+
+* Publicación.
+* Confirmaciones.
+* Rechazos.
+* Reemplazos.
+
+Fase 6
+
+* Notificaciones.
+* Dashboards.
+* Exportaciones.
+* Perfil.
+* Configuración.
+* PWA.
+
+Fase 7
+
+* Pruebas.
+* Corrección de errores.
+* Documentación.
+* Revisión responsive.
+
+No te limites a explicar cómo desarrollar la aplicación.
+
+Debes modificar y crear los archivos necesarios dentro del proyecto actual.
+
+Prioriza implementar correctamente cada fase antes de pasar a la siguiente.
+
+Si no puedes completar todas las fases en una sola ejecución, conserva una aplicación compilable y registra en IMPLEMENTATION_STATUS.md exactamente dónde quedaste.
+
+No elimines funcionalidades existentes que ya funcionan correctamente.
+
+34. REPORTE FINAL
+
+Al finalizar esta ejecución, entrega un reporte concreto que indique:
+
+1. Archivos creados.
+2. Archivos modificados.
+3. Funcionalidades implementadas.
+4. Funcionalidades pendientes.
+5. Funcionalidades simuladas.
+6. Dependencias instaladas.
+7. Pruebas ejecutadas y resultados reales.
+8. Errores encontrados y corregidos.
+9. Rutas disponibles.
+10. Modelo de datos requerido para Supabase.
+11. Relaciones entre entidades.
+12. Permisos que deberán implementarse mediante RLS.
+13. Servicios externos pendientes.
+14. Instrucciones para ejecutar y probar la aplicación.
+15. Siguiente fase recomendada.
+
+No afirmes que una funcionalidad está implementada si solamente existe su interfaz visual.
+
+No afirmes que las pruebas pasaron si no fueron ejecutadas.
+
+No configures todavía credenciales reales de Supabase, Google OAuth ni Resend.
+
+No publiques todavía la aplicación.
+
+Comienza ahora a programar Viña Connect respetando el diseño existente importado desde Google Stitch.
+
+La aplicación debe quedar modular, funcional, visualmente coherente y preparada para conectarse posteriormente a Supabase.

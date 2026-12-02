@@ -1,0 +1,534 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getEnvConfig, type EnvConfig } from '../lib/env';
+import { getSupabaseClient } from '../lib/supabaseClient';
+import { createUuid } from '../lib/uuid';
+import { demoRepository } from '../services/repositories/demoRepository';
+import { supabaseRepository } from '../services/repositories/supabase/supabaseRepository';
+import {
+  loadAuthenticatedUserState,
+  sendSupabasePasswordReset,
+  signInWithSupabasePassword,
+  signOutSupabase,
+  signUpWithSupabase,
+  updateOwnSupabasePrivatePreferences,
+  updateOwnSupabaseProfile,
+  updateSupabasePassword,
+  type SupabaseAuthSessionPayload,
+} from '../services/supabase/supabaseAuthService';
+import type {
+  AppDatabaseState,
+  MembershipCheckStatus,
+  NotificationPreferences,
+  PermissionAssignment,
+  Profile,
+  ThemePreference,
+  UUID,
+} from '../types/domain';
+import { DEMO_IDS } from '../services/mock/seedData';
+
+const SESSION_PROFILE_KEY = 'vc_demo_active_profile_id';
+
+interface PlatformContextValue {
+  env: EnvConfig;
+  isDemoMode: boolean;
+  isSupabaseAuth: boolean;
+  db: AppDatabaseState | undefined;
+  isLoading: boolean;
+  isAuthLoading: boolean;
+  loadError: Error | null;
+  authError: string | null;
+  currentUser: Profile | null;
+  currentPermissions: PermissionAssignment[];
+  membershipStatus: MembershipCheckStatus | null;
+  isPasswordRecovery: boolean;
+  unreadNotificationsCount: number;
+  isSaving: boolean;
+  lastSavedAt: string | null;
+  switchDemoPersona: (profileId: UUID) => void;
+  loginWithDemoEmail: (email: string) => { ok: boolean; error?: string };
+  registerDemoAccount: (input: { fullName: string; email: string }) => Promise<Profile>;
+  loginWithSupabase: (input: {
+    email: string;
+    password: string;
+  }) => Promise<SupabaseAuthSessionPayload>;
+  registerWithSupabase: (input: {
+    fullName: string;
+    email: string;
+    password: string;
+  }) => Promise<{ needsEmailConfirmation: boolean }>;
+  refreshAuthSession: () => Promise<SupabaseAuthSessionPayload | null>;
+  sendSupabasePasswordReset: (email: string) => Promise<void>;
+  updateSupabasePassword: (newPassword: string) => Promise<void>;
+  updateSupabaseProfile: (input: { fullName: string; avatarUrl: string }) => Promise<void>;
+  updateSupabasePreferences: (input: {
+    themePreference?: ThemePreference;
+    notificationPreferences?: NotificationPreferences;
+  }) => Promise<void>;
+  logout: () => Promise<void>;
+  updateDatabase: (updater: (prev: AppDatabaseState) => AppDatabaseState) => Promise<AppDatabaseState>;
+  resetDemoData: () => Promise<void>;
+  loadEmptyOrganization: () => Promise<void>;
+}
+
+const PlatformContext = createContext<PlatformContextValue | null>(null);
+
+export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const env = useMemo(() => getEnvConfig(), []);
+  const isDemoMode = env.mode === 'demo';
+  const isSupabaseAuth = env.authMode === 'supabase';
+  const repository = isDemoMode ? demoRepository : supabaseRepository;
+  const queryClient = useQueryClient();
+
+  const [sessionProfileId, setSessionProfileId] = useState<UUID | null>(() => {
+    if (isSupabaseAuth || !isDemoMode) return null;
+    try {
+      return localStorage.getItem(SESSION_PROFILE_KEY) ?? DEMO_IDS.USER_MATIAS;
+    } catch {
+      return DEMO_IDS.USER_MATIAS;
+    }
+  });
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+
+  // Estado real de autenticación Supabase (nunca mezclado con permisos ficticios)
+  const [supabaseSessionPayload, setSupabaseSessionPayload] =
+    useState<SupabaseAuthSessionPayload | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(
+    isSupabaseAuth && env.isSupabaseConfigured
+  );
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
+  const authRequestSeqRef = useRef(0);
+
+  const syncSupabaseUser = useCallback(async () => {
+    if (!isSupabaseAuth || !env.isSupabaseConfigured) return null;
+    const reqId = ++authRequestSeqRef.current;
+    setIsAuthLoading(true);
+    setAuthError(null);
+    try {
+      const client = getSupabaseClient();
+      const {
+        data: { session },
+        error,
+      } = await client.auth.getSession();
+
+      if (reqId !== authRequestSeqRef.current) return null;
+
+      if (error) {
+        setSupabaseSessionPayload(null);
+        setAuthError(error.message);
+        return null;
+      }
+
+      if (!session?.user) {
+        setSupabaseSessionPayload(null);
+        return null;
+      }
+
+      const payload = await loadAuthenticatedUserState(session.user);
+      if (reqId !== authRequestSeqRef.current) return null;
+
+      setSupabaseSessionPayload(payload);
+      return payload;
+    } catch (err) {
+      if (reqId !== authRequestSeqRef.current) return null;
+      setSupabaseSessionPayload(null);
+      setAuthError(
+        err instanceof Error ? err.message : 'Error al restaurar la sesión de Supabase.'
+      );
+      return null;
+    } finally {
+      if (reqId === authRequestSeqRef.current) {
+        setIsAuthLoading(false);
+      }
+    }
+  }, [env.isSupabaseConfigured, isSupabaseAuth]);
+
+  useEffect(() => {
+    if (!isSupabaseAuth || !env.isSupabaseConfigured) {
+      setIsAuthLoading(false);
+      return;
+    }
+
+    let mounted = true;
+    void syncSupabaseUser();
+
+    const client = getSupabaseClient();
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((event, session) => {
+      if (!mounted) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      }
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        authRequestSeqRef.current += 1;
+        setSupabaseSessionPayload(null);
+        setAuthError(null);
+        setIsAuthLoading(false);
+        return;
+      }
+      if (
+        event === 'SIGNED_IN' ||
+        event === 'TOKEN_REFRESHED' ||
+        event === 'USER_UPDATED' ||
+        event === 'PASSWORD_RECOVERY'
+      ) {
+        // Diferir consulta async fuera del callback síncrono de onAuthStateChange
+        setTimeout(() => {
+          if (mounted) {
+            void syncSupabaseUser();
+          }
+        }, 0);
+      }
+    });
+
+    const handlePageShow = (pageEvent: PageTransitionEvent) => {
+      if (pageEvent.persisted && mounted) {
+        void syncSupabaseUser();
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+
+    return () => {
+      mounted = false;
+      window.removeEventListener('pageshow', handlePageShow);
+      subscription.unsubscribe();
+    };
+  }, [env.isSupabaseConfigured, isSupabaseAuth, syncSupabaseUser]);
+
+  const {
+    data: db,
+    isLoading,
+    error,
+  } = useQuery<AppDatabaseState, Error>({
+    queryKey: ['platform-state', env.mode],
+    queryFn: () => repository.loadState(),
+    enabled: env.mode === 'demo' || env.isSupabaseConfigured,
+    retry: false,
+  });
+
+  // Aplicar color primario institucional al documento
+  useEffect(() => {
+    if (db?.organization.settings.primary_color) {
+      document.documentElement.style.setProperty(
+        '--vc-primary',
+        db.organization.settings.primary_color
+      );
+    }
+  }, [db?.organization.settings.primary_color]);
+
+  const mutation = useMutation({
+    mutationFn: (next: AppDatabaseState) => repository.saveState(next),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(['platform-state', env.mode], saved);
+      setLastSavedAt(new Date().toISOString());
+    },
+  });
+
+  const updateDatabase = useCallback(
+    async (updater: (prev: AppDatabaseState) => AppDatabaseState) => {
+      const current =
+        queryClient.getQueryData<AppDatabaseState>(['platform-state', env.mode]) ?? db;
+      if (!current) {
+        throw new Error('Los datos de la plataforma aún no están cargados.');
+      }
+      const next = updater(current);
+      return mutation.mutateAsync(next);
+    },
+    [db, env.mode, mutation, queryClient]
+  );
+
+  const currentUser = useMemo(() => {
+    if (isSupabaseAuth) {
+      return supabaseSessionPayload?.profile ?? null;
+    }
+    if (!db || !sessionProfileId) return null;
+    return db.profiles.find((p) => p.id === sessionProfileId) ?? null;
+  }, [db, isSupabaseAuth, sessionProfileId, supabaseSessionPayload]);
+
+  const currentPermissions = useMemo(() => {
+    if (isSupabaseAuth) {
+      return supabaseSessionPayload?.permissions ?? [];
+    }
+    return db?.permissionAssignments ?? [];
+  }, [db?.permissionAssignments, isSupabaseAuth, supabaseSessionPayload]);
+
+  const membershipStatus: MembershipCheckStatus | null = useMemo(() => {
+    if (isSupabaseAuth) {
+      return supabaseSessionPayload?.membershipStatus ?? null;
+    }
+    return currentUser ? currentUser.account_status : null;
+  }, [currentUser, isSupabaseAuth, supabaseSessionPayload]);
+
+  const unreadNotificationsCount = useMemo(() => {
+    if (!db || !currentUser) return 0;
+    return db.notifications.filter(
+      (n) => n.recipient_profile_id === currentUser.id && !n.read_at
+    ).length;
+  }, [db, currentUser]);
+
+  const switchDemoPersona = useCallback(
+    (profileId: UUID) => {
+      if (isSupabaseAuth || !isDemoMode) return;
+      setSessionProfileId(profileId);
+      try {
+        localStorage.setItem(SESSION_PROFILE_KEY, profileId);
+      } catch {
+        // ignore
+      }
+    },
+    [isDemoMode, isSupabaseAuth]
+  );
+
+  const loginWithDemoEmail = useCallback(
+    (email: string): { ok: boolean; error?: string } => {
+      if (isSupabaseAuth || !isDemoMode) {
+        return {
+          ok: false,
+          error: 'El inicio de sesión de demostración está deshabilitado cuando VITE_AUTH_MODE=supabase.',
+        };
+      }
+      if (!db) return { ok: false, error: 'Cargando datos...' };
+      const normalized = email.trim().toLowerCase();
+      const found = db.profiles.find((p) => p.email.toLowerCase() === normalized);
+      if (!found) {
+        return {
+          ok: false,
+          error:
+            'No encontramos un perfil con ese correo en los datos de demostración. Usa el selector de perfiles o regístrate.',
+        };
+      }
+      switchDemoPersona(found.id);
+      return { ok: true };
+    },
+    [db, isDemoMode, isSupabaseAuth, switchDemoPersona]
+  );
+
+  const registerDemoAccount = useCallback(
+    async (input: { fullName: string; email: string }): Promise<Profile> => {
+      if (isSupabaseAuth || !isDemoMode) {
+        throw new Error('El registro debe realizarse mediante Supabase Auth.');
+      }
+      const nowIso = new Date().toISOString();
+      const newProfile: Profile = {
+        id: createUuid(),
+        full_name: input.fullName.trim(),
+        email: input.email.trim().toLowerCase(),
+        account_status: 'pending',
+        theme_preference: 'light',
+        notification_preferences: {
+          in_app: true,
+          email_summary: true,
+          reminder_48h: true,
+        },
+        onboarding_completed: false,
+        email_verified: false,
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+
+      await updateDatabase((prev) => ({
+        ...prev,
+        profiles: [newProfile, ...prev.profiles],
+        organizationMemberships: [
+          {
+            id: createUuid(),
+            organization_id: prev.organization.id,
+            profile_id: newProfile.id,
+            status: 'pending',
+            created_at: nowIso,
+            updated_at: nowIso,
+          },
+          ...prev.organizationMemberships,
+        ],
+        permissionAssignments: [
+          ...prev.permissionAssignments,
+          {
+            id: createUuid(),
+            organization_id: prev.organization.id,
+            profile_id: newProfile.id,
+            role: 'server',
+            created_at: nowIso,
+          },
+        ],
+      }));
+
+      switchDemoPersona(newProfile.id);
+      return newProfile;
+    },
+    [isDemoMode, isSupabaseAuth, switchDemoPersona, updateDatabase]
+  );
+
+  const loginWithSupabase = useCallback(
+    async (input: { email: string; password: string }) => {
+      setAuthError(null);
+      const payload = await signInWithSupabasePassword(input);
+      setSupabaseSessionPayload(payload);
+      setIsPasswordRecovery(false);
+      return payload;
+    },
+    []
+  );
+
+  const registerWithSupabase = useCallback(
+    async (input: { fullName: string; email: string; password: string }) => {
+      return signUpWithSupabase(input);
+    },
+    []
+  );
+
+  const updateSupabaseProfile = useCallback(
+    async (input: { fullName: string; avatarUrl: string }) => {
+      if (!supabaseSessionPayload) {
+        throw new Error('No hay una sesión autenticada activa.');
+      }
+      const updated = await updateOwnSupabaseProfile({
+        userId: supabaseSessionPayload.profile.id,
+        fullName: input.fullName,
+        avatarUrl: input.avatarUrl,
+      });
+      setSupabaseSessionPayload((prev) =>
+        prev
+          ? {
+              ...prev,
+              profile: {
+                ...prev.profile,
+                full_name: updated.full_name,
+                avatar_url: updated.avatar_url ?? undefined,
+                updated_at: updated.updated_at,
+              },
+            }
+          : prev
+      );
+      setLastSavedAt(updated.updated_at);
+    },
+    [supabaseSessionPayload]
+  );
+
+  const updateSupabasePreferences = useCallback(
+    async (input: {
+      themePreference?: ThemePreference;
+      notificationPreferences?: NotificationPreferences;
+    }) => {
+      if (!supabaseSessionPayload) {
+        throw new Error('No hay una sesión autenticada activa.');
+      }
+      await updateOwnSupabasePrivatePreferences({
+        userId: supabaseSessionPayload.profile.id,
+        themePreference: input.themePreference,
+        notificationPreferences: input.notificationPreferences,
+      });
+      const nowIso = new Date().toISOString();
+      setSupabaseSessionPayload((prev) =>
+        prev
+          ? {
+              ...prev,
+              profile: {
+                ...prev.profile,
+                theme_preference: input.themePreference ?? prev.profile.theme_preference,
+                notification_preferences:
+                  input.notificationPreferences ?? prev.profile.notification_preferences,
+                updated_at: nowIso,
+              },
+            }
+          : prev
+      );
+      setLastSavedAt(nowIso);
+    },
+    [supabaseSessionPayload]
+  );
+
+  const handleUpdateSupabasePassword = useCallback(async (newPassword: string) => {
+    await updateSupabasePassword(newPassword);
+    setIsPasswordRecovery(false);
+  }, []);
+
+  const logout = useCallback(async () => {
+    authRequestSeqRef.current += 1;
+    if (isSupabaseAuth) {
+      await signOutSupabase();
+      setSupabaseSessionPayload(null);
+      setAuthError(null);
+      setIsPasswordRecovery(false);
+      setIsAuthLoading(false);
+      return;
+    }
+    setSessionProfileId(null);
+    try {
+      localStorage.removeItem(SESSION_PROFILE_KEY);
+    } catch {
+      // ignore
+    }
+  }, [isSupabaseAuth]);
+
+  const resetDemoData = useCallback(async () => {
+    if (!isDemoMode) return;
+    const fresh = await repository.resetToDemoSeed();
+    queryClient.setQueryData(['platform-state', env.mode], fresh);
+    if (!isSupabaseAuth) {
+      switchDemoPersona(DEMO_IDS.USER_MATIAS);
+    }
+  }, [env.mode, isDemoMode, isSupabaseAuth, queryClient, repository, switchDemoPersona]);
+
+  const loadEmptyOrganization = useCallback(async () => {
+    if (!isDemoMode) return;
+    const empty = await repository.resetToEmptyOrganization();
+    queryClient.setQueryData(['platform-state', env.mode], empty);
+    if (!isSupabaseAuth) {
+      switchDemoPersona(DEMO_IDS.USER_ADMIN);
+    }
+  }, [env.mode, isDemoMode, isSupabaseAuth, queryClient, repository, switchDemoPersona]);
+
+  return (
+    <PlatformContext.Provider
+      value={{
+        env,
+        isDemoMode,
+        isSupabaseAuth,
+        db,
+        isLoading,
+        isAuthLoading,
+        loadError: error ?? null,
+        authError,
+        currentUser,
+        currentPermissions,
+        membershipStatus,
+        isPasswordRecovery,
+        unreadNotificationsCount,
+        isSaving: mutation.isPending,
+        lastSavedAt,
+        switchDemoPersona,
+        loginWithDemoEmail,
+        registerDemoAccount,
+        loginWithSupabase,
+        registerWithSupabase,
+        refreshAuthSession: syncSupabaseUser,
+        sendSupabasePasswordReset,
+        updateSupabasePassword: handleUpdateSupabasePassword,
+        updateSupabaseProfile,
+        updateSupabasePreferences,
+        logout,
+        updateDatabase,
+        resetDemoData,
+        loadEmptyOrganization,
+      }}
+    >
+      {children}
+    </PlatformContext.Provider>
+  );
+};
+
+export function usePlatform(): PlatformContextValue {
+  const ctx = useContext(PlatformContext);
+  if (!ctx) throw new Error('usePlatform debe usarse dentro de PlatformProvider');
+  return ctx;
+}

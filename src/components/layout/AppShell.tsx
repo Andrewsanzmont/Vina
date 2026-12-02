@@ -1,0 +1,847 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Bell,
+  Calendar,
+  CalendarCheck,
+  CalendarHeart,
+  CalendarOff,
+  ChevronDown,
+  Home,
+  Layers,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Repeat,
+  Settings,
+  Shield,
+  SlidersHorizontal,
+  SunMoon,
+  User,
+  Users,
+  X,
+} from 'lucide-react';
+import { usePlatform } from '../../contexts/PlatformContext';
+import { useTheme } from '../../contexts/ThemeContext';
+import { useToast } from '../../contexts/ToastContext';
+import { DEMO_PERSONAS } from '../../services/mock/seedData';
+import {
+  canManageUsers,
+  getManageableMinistryIds,
+  getUserRoleSummaryLabels,
+  isGeneralAdmin,
+} from '../../services/permissions';
+import { isValidHttpUrlOrEmpty } from '../../services/supabase/supabaseAuthService';
+import type { Profile, ThemePreference } from '../../types/domain';
+import { PWAInstallButton } from '../ui/PWAInstallButton';
+
+interface AppShellProps {
+  title: string;
+  subtitle?: string;
+  headerActions?: React.ReactNode;
+  children: React.ReactNode;
+  maxWidthClass?: string;
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'VC';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+}
+
+const THEME_LABELS: Record<ThemePreference, string> = {
+  light: 'Claro',
+  dark: 'Oscuro',
+  system: 'Automático',
+};
+
+const UserAvatarCircle: React.FC<{
+  user: Profile;
+  sizeClass?: string;
+  textClass?: string;
+}> = ({ user, sizeClass = 'w-8 h-8', textClass = 'text-label-sm' }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const rawAvatar = user.avatar_url?.trim() ?? '';
+  const safeAvatar =
+    !imgFailed && rawAvatar && isValidHttpUrlOrEmpty(rawAvatar) ? rawAvatar : null;
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [rawAvatar]);
+
+  if (safeAvatar) {
+    return (
+      <img
+        src={safeAvatar}
+        alt={user.full_name}
+        onError={() => setImgFailed(true)}
+        className={`${sizeClass} rounded-full object-cover border border-light-outline dark:border-dark-outline shrink-0`}
+      />
+    );
+  }
+
+  return (
+    <span
+      className={`${sizeClass} rounded-full bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container flex items-center justify-center font-label ${textClass} shrink-0`}
+    >
+      {getInitials(user.full_name)}
+    </span>
+  );
+};
+
+interface UserMenuPanelProps {
+  user: Profile;
+  roleLabels: string[];
+  theme: ThemePreference;
+  signingOut: boolean;
+  onNavigateProfile: () => void;
+  onNavigatePreferences: () => void;
+  onSelectTheme: (next: ThemePreference) => Promise<void>;
+  onLogout: () => Promise<void>;
+  positionClass: string;
+}
+
+const UserMenuPanel: React.FC<UserMenuPanelProps> = ({
+  user,
+  roleLabels,
+  theme,
+  signingOut,
+  onNavigateProfile,
+  onNavigatePreferences,
+  onSelectTheme,
+  onLogout,
+  positionClass,
+}) => {
+  const [appearanceExpanded, setAppearanceExpanded] = useState(false);
+
+  return (
+    <div
+      role="menu"
+      aria-label="Menú de usuario"
+      className={`absolute z-40 w-64 rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated shadow-[0_10px_30px_rgba(32,32,32,0.14)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] overflow-hidden ${positionClass}`}
+    >
+      <div className="px-gutter-md py-gutter-sm border-b border-light-outline dark:border-dark-outline bg-light-surface-subtle/60 dark:bg-dark-surface/60">
+        <p className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface truncate">
+          {user.full_name}
+        </p>
+        {user.email && (
+          <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted truncate">
+            {user.email}
+          </p>
+        )}
+        <p className="text-label-sm text-light-primary font-label mt-0.5 truncate">
+          {roleLabels.slice(0, 2).join(' · ')}
+        </p>
+      </div>
+
+      <div className="p-gutter-xs flex flex-col gap-0.5">
+        <button
+          type="button"
+          role="menuitem"
+          onClick={onNavigateProfile}
+          className="w-full flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded-lg text-left font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-subtle dark:hover:bg-dark-surface transition-colors"
+        >
+          <User className="w-4 h-4 text-light-on-surface-muted dark:text-dark-on-surface-muted shrink-0" />
+          <span>Mi perfil</span>
+        </button>
+
+        <button
+          type="button"
+          role="menuitem"
+          onClick={onNavigatePreferences}
+          className="w-full flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded-lg text-left font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-subtle dark:hover:bg-dark-surface transition-colors"
+        >
+          <SlidersHorizontal className="w-4 h-4 text-light-on-surface-muted dark:text-dark-on-surface-muted shrink-0" />
+          <span>Preferencias</span>
+        </button>
+
+        <div className="flex flex-col">
+          <button
+            type="button"
+            role="menuitem"
+            aria-expanded={appearanceExpanded}
+            onClick={() => setAppearanceExpanded((prev) => !prev)}
+            className="w-full flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-xs rounded-lg text-left font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-subtle dark:hover:bg-dark-surface transition-colors"
+          >
+            <span className="flex items-center gap-gutter-sm">
+              <SunMoon className="w-4 h-4 text-light-on-surface-muted dark:text-dark-on-surface-muted shrink-0" />
+              <span>Apariencia</span>
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-light-surface-subtle dark:bg-dark-surface text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+              {THEME_LABELS[theme]}
+            </span>
+          </button>
+
+          {appearanceExpanded && (
+            <div className="grid grid-cols-3 gap-1 px-gutter-xs pt-1 pb-1.5">
+              {(
+                [
+                  { key: 'light', label: 'Claro' },
+                  { key: 'dark', label: 'Oscuro' },
+                  { key: 'system', label: 'Auto' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => void onSelectTheme(opt.key)}
+                  className={`px-1.5 py-1 rounded border text-center font-label text-label-sm transition-colors ${
+                    theme === opt.key
+                      ? 'border-light-primary bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container'
+                      : 'border-light-outline dark:border-dark-outline text-light-on-surface-muted dark:text-dark-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="p-gutter-xs border-t border-light-outline dark:border-dark-outline">
+        <button
+          type="button"
+          role="menuitem"
+          disabled={signingOut}
+          onClick={() => void onLogout()}
+          className="w-full flex items-center gap-gutter-sm px-gutter-sm py-gutter-xs rounded-lg text-left font-label text-label-md text-light-error dark:text-dark-error hover:bg-light-error-container/20 dark:hover:bg-dark-error-container/20 transition-colors disabled:opacity-50"
+        >
+          <LogOut className="w-4 h-4 shrink-0" />
+          <span>{signingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const AppShell: React.FC<AppShellProps> = ({
+  title,
+  subtitle,
+  headerActions,
+  children,
+  maxWidthClass = 'max-w-7xl',
+}) => {
+  const {
+    db,
+    currentUser,
+    currentPermissions,
+    isDemoMode,
+    isSupabaseAuth,
+    switchDemoPersona,
+    updateSupabasePreferences,
+    updateDatabase,
+    logout,
+    unreadNotificationsCount,
+  } = usePlatform();
+  const { theme, resolvedTheme, setTheme } = useTheme();
+  const { showToast } = useToast();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
+  const [sidebarMenuOpen, setSidebarMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
+  const sidebarMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setHeaderMenuOpen(false);
+    setSidebarMenuOpen(false);
+    setMobileDrawerOpen(false);
+  }, [location.pathname, location.hash]);
+
+  useEffect(() => {
+    if (!headerMenuOpen && !sidebarMenuOpen) return;
+
+    const handlePointerDown = (event: MouseEvent | TouchEvent) => {
+      const target = event.target as Node | null;
+      if (headerMenuOpen && headerMenuRef.current && !headerMenuRef.current.contains(target)) {
+        setHeaderMenuOpen(false);
+      }
+      if (sidebarMenuOpen && sidebarMenuRef.current && !sidebarMenuRef.current.contains(target)) {
+        setSidebarMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setHeaderMenuOpen(false);
+        setSidebarMenuOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [headerMenuOpen, sidebarMenuOpen]);
+
+  const permissions = currentPermissions;
+  const allMinistryIds = (db?.ministries ?? []).map((m) => m.id);
+  const manageableMinistryIds = getManageableMinistryIds(
+    currentUser,
+    permissions,
+    allMinistryIds
+  );
+  const isAdmin = isGeneralAdmin(currentUser, permissions);
+  const isLeaderOrTeamLead = manageableMinistryIds.length > 0;
+  const canSeeUsers = canManageUsers(currentUser, permissions);
+  const roleLabels = getUserRoleSummaryLabels(currentUser, permissions);
+  const pendingValidationsCount =
+    db?.profiles.filter((p) => p.account_status === 'pending').length ?? 0;
+
+  const navItems = [
+    { to: '/inicio', label: 'Inicio', icon: Home, visible: true },
+    { to: '/calendario', label: 'Calendario', icon: Calendar, visible: true },
+    { to: '/mi-calendario', label: 'Mi calendario', icon: CalendarHeart, visible: true },
+    { to: '/disponibilidad', label: 'Mi disponibilidad', icon: CalendarOff, visible: true },
+    { to: '/reemplazos', label: 'Reemplazos', icon: Repeat, visible: true },
+    {
+      to: '/notificaciones',
+      label: 'Notificaciones',
+      icon: Bell,
+      badge: unreadNotificationsCount,
+      visible: true,
+    },
+    { to: '/ministerios', label: 'Ministerios', icon: Users, visible: true },
+    {
+      to: '/planificacion',
+      label: 'Planificación',
+      icon: CalendarCheck,
+      visible: isLeaderOrTeamLead || isAdmin,
+    },
+    {
+      to: '/lider',
+      label: 'Panel de líder',
+      icon: Layers,
+      visible: isLeaderOrTeamLead && !isAdmin,
+    },
+    {
+      to: '/admin',
+      label: 'Administración',
+      icon: LayoutDashboard,
+      visible: isAdmin,
+    },
+    {
+      to: '/admin/usuarios',
+      label: 'Usuarios',
+      icon: Shield,
+      badge: pendingValidationsCount > 0 ? pendingValidationsCount : undefined,
+      visible: canSeeUsers,
+    },
+    {
+      to: '/admin/configuracion',
+      label: 'Configuración',
+      icon: Settings,
+      visible: isAdmin,
+    },
+  ].filter((item) => item.visible);
+
+  const isRouteActive = (to: string) => {
+    if (to === '/admin') return location.pathname === '/admin';
+    return location.pathname === to || location.pathname.startsWith(`${to}/`);
+  };
+
+  const handlePersonaChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const targetId = e.target.value;
+    switchDemoPersona(targetId);
+    const chosen = db?.profiles.find((p) => p.id === targetId);
+    if (chosen?.account_status === 'pending') {
+      navigate('/pending-validation');
+    } else if (chosen?.account_status === 'suspended') {
+      navigate('/suspended');
+    } else {
+      navigate('/inicio');
+    }
+  };
+
+  const handleSelectTheme = async (nextTheme: ThemePreference) => {
+    setTheme(nextTheme);
+    if (!currentUser) return;
+    if (isSupabaseAuth) {
+      try {
+        await updateSupabasePreferences({ themePreference: nextTheme });
+      } catch (err) {
+        showToast({
+          variant: 'error',
+          title: 'No se pudo guardar la apariencia',
+          description: err instanceof Error ? err.message : 'Intenta nuevamente.',
+        });
+      }
+      return;
+    }
+    try {
+      await updateDatabase((prev) => ({
+        ...prev,
+        profiles: prev.profiles.map((p) =>
+          p.id === currentUser.id ? { ...p, theme_preference: nextTheme } : p
+        ),
+      }));
+    } catch {
+      // ignore demo storage issues
+    }
+  };
+
+  const handleQuickToggleTheme = () => {
+    const nextTheme: ThemePreference = resolvedTheme === 'dark' ? 'light' : 'dark';
+    void handleSelectTheme(nextTheme);
+  };
+
+  const handleLogout = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    setHeaderMenuOpen(false);
+    setSidebarMenuOpen(false);
+    setMobileDrawerOpen(false);
+    try {
+      await logout();
+      navigate('/login', { replace: true });
+    } catch (err) {
+      showToast({
+        variant: 'error',
+        title: 'No se pudo cerrar sesión',
+        description:
+          err instanceof Error
+            ? err.message
+            : 'Ocurrió un error al cerrar la sesión. Intenta nuevamente.',
+      });
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
+  const mobileBottomLinks = [
+    { to: '/inicio', label: 'Inicio', icon: Home },
+    { to: '/calendario', label: 'Calendario', icon: Calendar },
+    isLeaderOrTeamLead || isAdmin
+      ? { to: '/planificacion', label: 'Planificar', icon: CalendarCheck }
+      : { to: '/mi-calendario', label: 'Mis turnos', icon: CalendarHeart },
+    { to: '/disponibilidad', label: 'Ausencias', icon: CalendarOff },
+  ];
+
+  return (
+    <div className="min-h-screen flex flex-col bg-light-surface-subtle text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
+      {/* Banner explícito de entorno activo */}
+      {isDemoMode && (
+        <div className="no-print bg-light-secondary dark:bg-dark-surface-elevated text-light-on-secondary dark:text-dark-on-surface border-b border-light-outline dark:border-dark-outline px-gutter-md py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm text-label-sm">
+          <div className="flex flex-wrap items-center gap-gutter-sm">
+            {isSupabaseAuth && (
+              <span className="px-gutter-sm py-0.5 rounded bg-light-success text-white font-label font-semibold">
+                Supabase Auth conectado
+              </span>
+            )}
+            <span className="px-gutter-sm py-0.5 rounded bg-light-primary text-light-on-primary font-label font-semibold">
+              {isSupabaseAuth ? 'Módulos en demostración' : 'Modo demostración'}
+            </span>
+            <span className="text-light-on-secondary/80 dark:text-dark-on-surface-muted hidden sm:inline">
+              {isSupabaseAuth
+                ? 'Sesión y perfil reales en Supabase; ministerios, eventos y turnos usan datos locales temporales.'
+                : 'Datos locales temporales en tu navegador (sin conexión a Supabase).'}
+            </span>
+          </div>
+          {!isSupabaseAuth && db && (
+            <label className="flex items-center gap-gutter-xs">
+              <span className="text-light-on-secondary/80 dark:text-dark-on-surface-muted">
+                Perfil de prueba:
+              </span>
+              <select
+                aria-label="Cambiar perfil de demostración"
+                value={currentUser?.id ?? ''}
+                onChange={handlePersonaChange}
+                className="rounded border border-light-outline-strong/40 bg-negro-institucional dark:bg-dark-surface text-white dark:text-dark-on-surface px-gutter-sm py-0.5 text-label-sm focus:border-light-primary focus:ring-0"
+              >
+                {DEMO_PERSONAS.map((persona) => {
+                  const prof = db.profiles.find((p) => p.id === persona.profileId);
+                  if (!prof) return null;
+                  return (
+                    <option key={persona.profileId} value={persona.profileId}>
+                      {prof.full_name} — {persona.badge}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+
+      <div className="flex-1 flex flex-col lg:flex-row min-w-0">
+        {/* Desktop Collapsible Sidebar (240px expanded / 64px collapsed) */}
+        <aside
+          className={`hidden lg:flex lg:flex-col shrink-0 bg-light-surface dark:bg-dark-surface-elevated border-r border-light-outline dark:border-dark-outline transition-all duration-150 ${
+            sidebarCollapsed ? 'w-16' : 'w-60'
+          }`}
+        >
+          <div className="p-gutter-md flex items-center justify-between border-b border-light-outline dark:border-dark-outline">
+            <Link to="/inicio" className="flex items-center gap-gutter-sm overflow-hidden">
+              <div className="w-8 h-8 rounded bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary flex items-center justify-center shrink-0">
+                <Layers className="w-4 h-4 text-light-primary" />
+              </div>
+              {!sidebarCollapsed && (
+                <div className="flex flex-col min-w-0">
+                  <span className="font-title text-title-md truncate">Viña Connect</span>
+                  <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted truncate">
+                    {db?.organization.name ?? 'Iglesia Viña Los Ángeles'}
+                  </span>
+                </div>
+              )}
+            </Link>
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              aria-label={sidebarCollapsed ? 'Expandir barra lateral' : 'Contraer barra lateral'}
+              className="p-gutter-xs rounded text-light-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+
+          <nav
+            aria-label="Menú principal"
+            className="flex-1 p-gutter-sm flex flex-col gap-gutter-xs overflow-y-auto"
+          >
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = isRouteActive(item.to);
+              return (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  title={sidebarCollapsed ? item.label : undefined}
+                  className={`flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-sm rounded font-label text-label-lg transition-colors ${
+                    active
+                      ? 'bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container'
+                      : 'text-light-on-surface-muted dark:text-dark-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface hover:text-light-on-surface dark:hover:text-dark-on-surface'
+                  }`}
+                >
+                  <div className="flex items-center gap-gutter-sm min-w-0">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
+                  </div>
+                  {!sidebarCollapsed && item.badge !== undefined && item.badge > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-light-primary text-light-on-primary text-label-sm tabular-nums">
+                      {item.badge}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <div className="p-gutter-sm border-t border-light-outline dark:border-dark-outline flex flex-col gap-gutter-xs">
+            {!sidebarCollapsed && (
+              <div className="px-gutter-xs pb-gutter-xs">
+                <PWAInstallButton />
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={handleQuickToggleTheme}
+              title={sidebarCollapsed ? 'Apariencia' : undefined}
+              className="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-muted dark:text-dark-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface font-label text-label-md"
+            >
+              <SunMoon className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && <span>Apariencia</span>}
+            </button>
+
+            {currentUser && (
+              <div ref={sidebarMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setSidebarMenuOpen((open) => !open)}
+                  aria-haspopup="menu"
+                  aria-expanded={sidebarMenuOpen}
+                  aria-label="Menú de cuenta de usuario"
+                  title={sidebarCollapsed ? currentUser.full_name : undefined}
+                  className="w-full flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-subtle dark:hover:bg-dark-surface text-left transition-colors"
+                >
+                  <div className="flex items-center gap-gutter-sm min-w-0">
+                    <UserAvatarCircle user={currentUser} sizeClass="w-7 h-7" />
+                    {!sidebarCollapsed && (
+                      <div className="flex flex-col overflow-hidden min-w-0">
+                        <span className="font-label text-label-md truncate text-light-on-surface dark:text-dark-on-surface">
+                          {currentUser.full_name}
+                        </span>
+                        <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted truncate">
+                          {roleLabels.slice(0, 2).join(' · ')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  {!sidebarCollapsed && (
+                    <ChevronDown
+                      className={`w-4 h-4 shrink-0 text-light-on-surface-muted transition-transform ${
+                        sidebarMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  )}
+                </button>
+
+                {sidebarMenuOpen && (
+                  <UserMenuPanel
+                    user={currentUser}
+                    roleLabels={roleLabels}
+                    theme={theme}
+                    signingOut={signingOut}
+                    onNavigateProfile={() => {
+                      setSidebarMenuOpen(false);
+                      navigate('/perfil');
+                    }}
+                    onNavigatePreferences={() => {
+                      setSidebarMenuOpen(false);
+                      navigate('/perfil#preferencias');
+                    }}
+                    onSelectTheme={handleSelectTheme}
+                    onLogout={handleLogout}
+                    positionClass={
+                      sidebarCollapsed ? 'left-full bottom-0 ml-2' : 'left-0 bottom-full mb-2'
+                    }
+                  />
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={signingOut}
+              onClick={() => void handleLogout()}
+              title={sidebarCollapsed ? 'Cerrar sesión' : undefined}
+              aria-label="Cerrar sesión"
+              className="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-error dark:text-dark-error hover:bg-light-error-container/20 dark:hover:bg-dark-error-container/20 font-label text-label-md transition-colors disabled:opacity-50"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              {!sidebarCollapsed && (
+                <span>{signingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}</span>
+              )}
+            </button>
+          </div>
+        </aside>
+
+        {/* Main Content Column */}
+        <div className="flex-1 flex flex-col min-w-0 pb-16 lg:pb-0">
+          {/* Compact Mobile Header + Desktop Page Header */}
+          <header className="sticky top-0 z-20 bg-light-surface dark:bg-dark-surface-elevated border-b border-light-outline dark:border-dark-outline px-gutter-md lg:px-gutter-lg py-gutter-sm lg:py-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div className="flex items-center gap-gutter-sm min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(true)}
+                aria-label="Abrir menú"
+                className="lg:hidden p-gutter-xs rounded border border-light-outline dark:border-dark-outline text-light-on-surface-muted"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <div className="min-w-0">
+                <h1 className="font-headline text-headline-md lg:text-headline-lg truncate">
+                  {title}
+                </h1>
+                {subtitle && (
+                  <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted truncate">
+                    {subtitle}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-gutter-sm">
+              {headerActions}
+              <Link
+                to="/notificaciones"
+                aria-label={`Notificaciones (${unreadNotificationsCount} sin leer)`}
+                className="lg:hidden relative inline-flex items-center justify-center w-9 h-9 rounded border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface text-light-on-surface-muted"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadNotificationsCount > 0 && (
+                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-light-primary" />
+                )}
+              </Link>
+              {currentUser && (
+                <div ref={headerMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setHeaderMenuOpen((open) => !open)}
+                    aria-haspopup="menu"
+                    aria-expanded={headerMenuOpen}
+                    aria-label="Menú de usuario"
+                    className="inline-flex items-center gap-gutter-xs rounded-full lg:rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface lg:px-gutter-sm lg:py-1 p-0.5 hover:border-light-primary transition-colors"
+                  >
+                    <UserAvatarCircle user={currentUser} sizeClass="w-8 h-8" textClass="text-label-md" />
+                    <span className="hidden md:inline font-label text-label-md text-light-on-surface dark:text-dark-on-surface max-w-36 truncate">
+                      {currentUser.full_name}
+                    </span>
+                    <ChevronDown
+                      className={`hidden md:inline w-4 h-4 text-light-on-surface-muted transition-transform ${
+                        headerMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {headerMenuOpen && (
+                    <UserMenuPanel
+                      user={currentUser}
+                      roleLabels={roleLabels}
+                      theme={theme}
+                      signingOut={signingOut}
+                      onNavigateProfile={() => {
+                        setHeaderMenuOpen(false);
+                        navigate('/perfil');
+                      }}
+                      onNavigatePreferences={() => {
+                        setHeaderMenuOpen(false);
+                        navigate('/perfil#preferencias');
+                      }}
+                      onSelectTheme={handleSelectTheme}
+                      onLogout={handleLogout}
+                      positionClass="right-0 top-full mt-2"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          </header>
+
+          <main className={`flex-1 p-gutter-md lg:p-gutter-lg w-full mx-auto ${maxWidthClass}`}>
+            {children}
+          </main>
+        </div>
+      </div>
+
+      {/* Mobile Bottom Navigation (Max 5 options) */}
+      <nav
+        aria-label="Navegación móvil"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-20 bg-light-surface dark:bg-dark-surface-elevated border-t border-light-outline dark:border-dark-outline grid grid-cols-5 px-gutter-xs py-gutter-xs"
+      >
+        {mobileBottomLinks.map((item) => {
+          const Icon = item.icon;
+          const active = isRouteActive(item.to);
+          return (
+            <Link
+              key={item.to}
+              to={item.to}
+              className={`flex flex-col items-center justify-center gap-0.5 py-gutter-xs rounded font-label text-label-sm ${
+                active
+                  ? 'bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container'
+                  : 'text-light-on-surface-muted dark:text-dark-on-surface-muted'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="truncate max-w-full px-1">{item.label}</span>
+            </Link>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMobileDrawerOpen(true)}
+          className="flex flex-col items-center justify-center gap-0.5 py-gutter-xs rounded text-light-on-surface-muted dark:text-dark-on-surface-muted font-label text-label-sm"
+        >
+          <Menu className="w-5 h-5" />
+          <span>Más</span>
+        </button>
+      </nav>
+
+      {/* Mobile Full Drawer */}
+      {mobileDrawerOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 bg-negro-institucional/50 flex">
+          <div className="w-72 max-w-[85vw] bg-light-surface dark:bg-dark-surface-elevated h-full flex flex-col border-r border-light-outline dark:border-dark-outline">
+            <div className="p-gutter-md flex items-center justify-between border-b border-light-outline dark:border-dark-outline">
+              <div className="flex items-center gap-gutter-sm">
+                <div className="w-8 h-8 rounded bg-light-secondary text-light-on-secondary flex items-center justify-center">
+                  <Layers className="w-4 h-4 text-light-primary" />
+                </div>
+                <span className="font-title text-title-md">Viña Connect</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                aria-label="Cerrar menú"
+                className="p-gutter-xs rounded hover:bg-light-surface-subtle dark:hover:bg-dark-surface"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-gutter-sm flex flex-col gap-gutter-xs">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = isRouteActive(item.to);
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    onClick={() => setMobileDrawerOpen(false)}
+                    className={`flex items-center justify-between px-gutter-sm py-gutter-sm rounded font-label text-label-lg ${
+                      active
+                        ? 'bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container'
+                        : 'text-light-on-surface-muted dark:text-dark-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface'
+                    }`}
+                  >
+                    <div className="flex items-center gap-gutter-sm">
+                      <Icon className="w-4 h-4" />
+                      <span>{item.label}</span>
+                    </div>
+                    {item.badge !== undefined && item.badge > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-light-primary text-light-on-primary text-label-sm tabular-nums">
+                        {item.badge}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+            <div className="p-gutter-sm border-t border-light-outline dark:border-dark-outline flex flex-col gap-gutter-xs">
+              <PWAInstallButton />
+              <button
+                type="button"
+                onClick={handleQuickToggleTheme}
+                className="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-on-surface-muted dark:text-dark-on-surface-muted hover:bg-light-surface-subtle dark:hover:bg-dark-surface font-label text-label-md"
+              >
+                <SunMoon className="w-4 h-4" />
+                <span>Cambiar apariencia</span>
+              </button>
+              {currentUser && (
+                <Link
+                  to="/perfil"
+                  onClick={() => setMobileDrawerOpen(false)}
+                  className="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded hover:bg-light-surface-subtle dark:hover:bg-dark-surface"
+                >
+                  <UserAvatarCircle user={currentUser} sizeClass="w-7 h-7" />
+                  <div className="flex flex-col min-w-0">
+                    <span className="font-label text-label-md truncate text-light-on-surface dark:text-dark-on-surface">
+                      {currentUser.full_name}
+                    </span>
+                    <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted truncate">
+                      Mi perfil y preferencias
+                    </span>
+                  </div>
+                </Link>
+              )}
+              <button
+                type="button"
+                disabled={signingOut}
+                onClick={() => void handleLogout()}
+                className="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded text-light-error dark:text-dark-error hover:bg-light-error-container/20 dark:hover:bg-dark-error-container/20 font-label text-label-md disabled:opacity-50"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>{signingOut ? 'Cerrando sesión...' : 'Cerrar sesión'}</span>
+              </button>
+            </div>
+          </div>
+          <div className="flex-1" onClick={() => setMobileDrawerOpen(false)} />
+        </div>
+      )}
+    </div>
+  );
+};
