@@ -1,6 +1,10 @@
 export type AppMode = 'demo' | 'supabase';
 export type AuthMode = 'demo' | 'supabase';
 export type UsersMode = 'demo' | 'supabase';
+export type MinistriesMode = 'demo' | 'supabase';
+export type EventsMode = 'demo' | 'supabase';
+export type PlanningMode = 'demo' | 'supabase';
+export type ServicesMode = 'demo' | 'supabase';
 
 export const MAIN_ORGANIZATION_ID = 'd305a995-0e4b-4b09-a095-7d02a2a17f01';
 export const MAIN_ORGANIZATION_NAME = 'Iglesia Viña Los Ángeles';
@@ -9,6 +13,10 @@ export interface EnvConfig {
   mode: AppMode;
   authMode: AuthMode;
   usersMode: UsersMode;
+  ministriesMode: MinistriesMode;
+  eventsMode: EventsMode;
+  planningMode: PlanningMode;
+  servicesMode: ServicesMode;
   supabaseUrl: string;
   supabasePublishableKey: string;
   isSupabaseConfigured: boolean;
@@ -25,13 +33,47 @@ export function getEnvConfig(): EnvConfig {
   const rawUsersMode = (import.meta.env.VITE_USERS_MODE ?? mode).toString().trim().toLowerCase();
   const usersMode: UsersMode = rawUsersMode === 'supabase' ? 'supabase' : 'demo';
 
+  const rawMinistriesMode = (import.meta.env.VITE_MINISTRIES_MODE ?? mode)
+    .toString()
+    .trim()
+    .toLowerCase();
+  const ministriesMode: MinistriesMode =
+    rawMinistriesMode === 'supabase' ? 'supabase' : 'demo';
+
+  const rawEventsMode = (import.meta.env.VITE_EVENTS_MODE ?? mode)
+    .toString()
+    .trim()
+    .toLowerCase();
+  const eventsMode: EventsMode =
+    rawEventsMode === 'supabase' ? 'supabase' : 'demo';
+
+  const rawPlanningMode = (import.meta.env.VITE_PLANNING_MODE ?? mode)
+    .toString()
+    .trim()
+    .toLowerCase();
+  const planningMode: PlanningMode =
+    rawPlanningMode === 'supabase' ? 'supabase' : 'demo';
+
+  const rawServicesMode = (import.meta.env.VITE_SERVICES_MODE ?? mode)
+    .toString()
+    .trim()
+    .toLowerCase();
+  const servicesMode: ServicesMode =
+    rawServicesMode === 'supabase' ? 'supabase' : 'demo';
+
   const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL ?? '').toString().trim();
   const supabasePublishableKey = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '')
     .toString()
     .trim();
 
   const requiresSupabase =
-    mode === 'supabase' || authMode === 'supabase' || usersMode === 'supabase';
+    mode === 'supabase' ||
+    authMode === 'supabase' ||
+    usersMode === 'supabase' ||
+    ministriesMode === 'supabase' ||
+    eventsMode === 'supabase' ||
+    planningMode === 'supabase' ||
+    servicesMode === 'supabase';
 
   if (requiresSupabase) {
     if (!supabaseUrl || !supabasePublishableKey) {
@@ -39,11 +81,15 @@ export function getEnvConfig(): EnvConfig {
         mode,
         authMode,
         usersMode,
+        ministriesMode,
+        eventsMode,
+        planningMode,
+        servicesMode,
         supabaseUrl,
         supabasePublishableKey,
         isSupabaseConfigured: false,
         configError:
-          'Supabase está habilitado en el entorno (VITE_AUTH_MODE, VITE_USERS_MODE o VITE_APP_MODE), pero faltan VITE_SUPABASE_URL o VITE_SUPABASE_PUBLISHABLE_KEY.',
+          'Supabase está habilitado en el entorno (VITE_AUTH_MODE, VITE_USERS_MODE, VITE_MINISTRIES_MODE, VITE_EVENTS_MODE, VITE_PLANNING_MODE, VITE_SERVICES_MODE o VITE_APP_MODE), pero faltan VITE_SUPABASE_URL o VITE_SUPABASE_PUBLISHABLE_KEY.',
       };
     }
     try {
@@ -56,6 +102,10 @@ export function getEnvConfig(): EnvConfig {
         mode,
         authMode,
         usersMode,
+        ministriesMode,
+        eventsMode,
+        planningMode,
+        servicesMode,
         supabaseUrl,
         supabasePublishableKey,
         isSupabaseConfigured: false,
@@ -66,6 +116,10 @@ export function getEnvConfig(): EnvConfig {
       mode,
       authMode,
       usersMode,
+      ministriesMode,
+      eventsMode,
+      planningMode,
+      servicesMode,
       supabaseUrl,
       supabasePublishableKey,
       isSupabaseConfigured: true,
@@ -77,6 +131,10 @@ export function getEnvConfig(): EnvConfig {
     mode: 'demo',
     authMode: 'demo',
     usersMode: 'demo',
+    ministriesMode: 'demo',
+    eventsMode: 'demo',
+    planningMode: 'demo',
+    servicesMode: 'demo',
     supabaseUrl,
     supabasePublishableKey,
     isSupabaseConfigured: false,

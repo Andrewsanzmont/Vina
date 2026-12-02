@@ -6,6 +6,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
+import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
 import { getUserRoleSummaryLabels } from '../../services/permissions';
 import { isValidHttpUrlOrEmpty } from '../../services/supabase/supabaseAuthService';
 import type { ThemePreference } from '../../types/domain';
@@ -17,6 +18,7 @@ export const ProfilePage: React.FC = () => {
     currentPermissions,
     isDemoMode,
     isSupabaseAuth,
+    isSupabaseMinistries,
     logout,
     updateDatabase,
     updateSupabaseProfile,
@@ -24,6 +26,14 @@ export const ProfilePage: React.FC = () => {
     resetDemoData,
     loadEmptyOrganization,
   } = usePlatform();
+  const {
+    ministries: sbMinistries,
+    serviceRoles: sbRoles,
+    ministryMemberships: sbMemberships,
+    userServiceRoles: sbUserRoles,
+    isLoading: sbMinistriesLoading,
+    error: sbMinistriesError,
+  } = useSupabaseMinistries();
   const { theme, setTheme } = useTheme();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -54,14 +64,30 @@ export const ProfilePage: React.FC = () => {
     }
   }, [location.hash]);
 
-  if (!db || !currentUser) return null;
+  if (!currentUser || (!isSupabaseAuth && !db)) return null;
 
   const roleLabels = getUserRoleSummaryLabels(currentUser, currentPermissions);
 
-  const myMinistries = db.ministryMemberships
-    .filter((mm) => mm.profile_id === currentUser.id && mm.status === 'active')
-    .map((mm) => db.ministries.find((m) => m.id === mm.ministry_id))
-    .filter((m): m is NonNullable<typeof m> => Boolean(m));
+  const myDemoMinistries =
+    !isSupabaseMinistries && db
+      ? db.ministryMemberships
+          .filter((mm) => mm.profile_id === currentUser.id && mm.status === 'active')
+          .map((mm) => db.ministries.find((m) => m.id === mm.ministry_id))
+          .filter((m): m is NonNullable<typeof m> => Boolean(m))
+      : [];
+
+  const mySupabaseMinistries = isSupabaseMinistries
+    ? sbMinistries.filter(
+        (m) =>
+          m.status === 'active' &&
+          sbMemberships.some(
+            (mm) =>
+              mm.ministry_id === m.id &&
+              mm.user_id === currentUser.id &&
+              mm.status === 'active'
+          )
+      )
+    : [];
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -304,28 +330,77 @@ export const ProfilePage: React.FC = () => {
         <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-title text-title-md">Mis ministerios y funciones habilitadas</h2>
-            {isDemoMode && (
-              <span className="px-gutter-sm py-0.5 rounded bg-light-surface-subtle dark:bg-dark-surface text-label-sm font-label text-light-on-surface-muted">
-                Módulo en demostración
+            {isSupabaseMinistries ? (
+              <span className="px-gutter-sm py-0.5 rounded bg-light-success-container dark:bg-dark-success-container text-label-sm font-label text-light-on-success-container dark:text-dark-on-success-container">
+                Supabase
               </span>
+            ) : (
+              isDemoMode && (
+                <span className="px-gutter-sm py-0.5 rounded bg-light-surface-subtle dark:bg-dark-surface text-label-sm font-label text-light-on-surface-muted">
+                  Módulo en demostración
+                </span>
+              )
             )}
           </div>
           <p className="text-label-md text-light-on-surface-muted">
             Las funciones habilitadas son configuradas por el líder de cada ministerio.
           </p>
-          {myMinistries.length === 0 ? (
+          {isSupabaseMinistries ? (
+            sbMinistriesLoading ? (
+              <p className="text-body-md text-light-on-surface-muted">
+                Consultando tus ministerios y funciones en Supabase...
+              </p>
+            ) : sbMinistriesError ? (
+              <p className="text-body-md text-light-error dark:text-dark-error">
+                {sbMinistriesError.message}
+              </p>
+            ) : mySupabaseMinistries.length === 0 ? (
+              <p className="text-body-md text-light-on-surface-muted">
+                Aún no participas en un ministerio activo.
+              </p>
+            ) : (
+              <div className="divide-y divide-light-outline dark:divide-dark-outline text-body-md">
+                {mySupabaseMinistries.map((m) => {
+                  const enabledRoles = sbUserRoles
+                    .filter(
+                      (u) =>
+                        u.user_id === currentUser.id &&
+                        u.ministry_id === m.id &&
+                        u.status === 'active'
+                    )
+                    .map(
+                      (u) =>
+                        sbRoles.find(
+                          (r) => r.id === u.service_role_id && r.status === 'active'
+                        )?.name
+                    )
+                    .filter(Boolean);
+                  return (
+                    <div key={m.id} className="py-gutter-xs flex flex-wrap justify-between gap-2">
+                      <span className="font-medium">{m.name}</span>
+                      <span className="text-light-on-surface-muted">
+                        {enabledRoles.length > 0
+                          ? enabledRoles.join(', ')
+                          : 'Sin funciones habilitadas'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          ) : myDemoMinistries.length === 0 ? (
             <p className="text-body-md text-light-on-surface-muted">
               Aún no participas en un ministerio activo.
             </p>
           ) : (
             <div className="divide-y divide-light-outline dark:divide-dark-outline text-body-md">
-              {myMinistries.map((m) => {
-                const enabledRoles = db.userServiceRoles
+              {myDemoMinistries.map((m) => {
+                const enabledRoles = (db?.userServiceRoles ?? [])
                   .filter(
                     (u) =>
                       u.profile_id === currentUser.id && u.ministry_id === m.id && u.enabled
                   )
-                  .map((u) => db.serviceRoles.find((r) => r.id === u.service_role_id)?.name)
+                  .map((u) => db?.serviceRoles.find((r) => r.id === u.service_role_id)?.name)
                   .filter(Boolean);
                 return (
                   <div key={m.id} className="py-gutter-xs flex flex-wrap justify-between gap-2">
@@ -406,7 +481,7 @@ export const ProfilePage: React.FC = () => {
         </section>
 
         {/* Controles exclusivos del modo demostración */}
-        {isDemoMode && (
+        {isDemoMode && !isSupabaseAuth && (
           <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-sm">
             <h2 className="font-title text-title-md">Opciones de entorno de demostración</h2>
             <p className="text-body-md text-light-on-surface-muted">

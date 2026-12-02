@@ -2,11 +2,40 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Save, ShieldCheck, Trash2 } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
+import { ModuleNotEnabledNotice } from '../../components/ui/ModuleNotEnabledNotice';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { createUuid } from '../../lib/uuid';
 
 export const GeneralSettingsPage: React.FC = () => {
+  const { isSupabaseAuth, currentUser } = usePlatform();
+  if (isSupabaseAuth) {
+    if (!currentUser) return null;
+    return (
+      <AppShell
+        title="Configuración general"
+        subtitle="Parámetros institucionales de Iglesia Viña Los Ángeles"
+        headerActions={
+          <Link
+            to="/admin/auditoria"
+            className="px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md"
+          >
+            Ver auditoría
+          </Link>
+        }
+        maxWidthClass="max-w-4xl"
+      >
+        <ModuleNotEnabledNotice
+          title="Configuración operativa aún no conectada a Supabase"
+          description="Los parámetros institucionales de planificación, plazos y compatibilidades simultáneas todavía no están conectados a Supabase en esta etapa."
+        />
+      </AppShell>
+    );
+  }
+  return <DemoGeneralSettingsPage />;
+};
+
+const DemoGeneralSettingsPage: React.FC = () => {
   const { db, currentUser, updateDatabase } = usePlatform();
   const { showToast } = useToast();
 

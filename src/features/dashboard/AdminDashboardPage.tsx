@@ -1,18 +1,42 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, CalendarPlus, Plus, RefreshCw, Repeat, ShieldAlert, Users } from 'lucide-react';
+import {
+  AlertCircle,
+  CalendarPlus,
+  Plus,
+  RefreshCw,
+  Repeat,
+  ShieldAlert,
+  Users,
+} from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { ModuleNotEnabledNotice } from '../../components/ui/ModuleNotEnabledNotice';
 import { PlanningStatusBadge } from '../../components/ui/StatusBadge';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseAdminUsers } from '../../hooks/useSupabaseAdminUsers';
+import { useSupabaseEvents } from '../../hooks/useSupabaseEvents';
+import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
+import { useSupabaseLeaderOperationalSnapshot } from '../../hooks/useSupabaseReplacements';
+import { MAIN_ORGANIZATION_NAME } from '../../lib/env';
 import { doesAvailabilityBlockInterval } from '../../services/conflictEngine';
-import { formatDateShortEs, getTodayLocalSantiago } from '../../utils/datetime';
+import { formatSupabaseEventLocalTimes } from '../../services/supabase/supabaseEventsService';
 import type { PlanningStatus } from '../../types/domain';
+import { formatDateShortEs, getTodayLocalSantiago } from '../../utils/datetime';
 
 export const AdminDashboardPage: React.FC = () => {
-  const { db, currentUser, isSupabaseUsers, updateDatabase } = usePlatform();
+  const {
+    db,
+    currentUser,
+    isSupabaseAuth,
+    isSupabaseUsers,
+    isSupabaseMinistries,
+    isSupabaseEvents,
+    isSupabasePlanning,
+    isSupabaseServices,
+    updateDatabase,
+  } = usePlatform();
   const { showToast } = useToast();
   const {
     users: supabaseUsers,
@@ -23,58 +47,102 @@ export const AdminDashboardPage: React.FC = () => {
     validateUserStatus,
     isValidating,
   } = useSupabaseAdminUsers();
+  const {
+    ministries: sbMinistries,
+    isLoading: sbMinistriesLoading,
+  } = useSupabaseMinistries();
+  const {
+    events: sbEvents,
+    eventMinistries: sbEventMinistries,
+    isLoading: sbEventsLoading,
+    error: sbEventsError,
+  } = useSupabaseEvents();
+  const { snapshot: sbLeaderOps, isLoading: sbLeaderOpsLoading } =
+    useSupabaseLeaderOperationalSnapshot();
   const [validatingUserId, setValidatingUserId] = useState<string | null>(null);
 
-  if (!db || !currentUser) return null;
+  if (!currentUser || (!isSupabaseAuth && !db)) return null;
 
   const todayLocal = getTodayLocalSantiago();
-  const activeMinistries = db.ministries.filter((m) => m.status === 'active');
-  const demoActiveServers = db.profiles.filter((p) => p.account_status === 'active');
-  const demoPendingAccounts = db.profiles.filter((p) => p.account_status === 'pending');
+  const organizationName = isSupabaseAuth
+    ? MAIN_ORGANIZATION_NAME
+    : db?.organization.name ?? MAIN_ORGANIZATION_NAME;
+
+  const activeMinistries = isSupabaseMinistries
+    ? sbMinistries.filter((m) => m.status === 'active')
+    : !isSupabaseAuth && db
+    ? db.ministries.filter((m) => m.status === 'active')
+    : [];
+
+  const demoActiveServers = !isSupabaseAuth && db
+    ? db.profiles.filter((p) => p.account_status === 'active')
+    : [];
+  const demoPendingAccounts = !isSupabaseAuth && db
+    ? db.profiles.filter((p) => p.account_status === 'pending')
+    : [];
 
   const activeUsersCount = isSupabaseUsers ? supabaseCounts.active : demoActiveServers.length;
   const pendingUsersCount = isSupabaseUsers ? supabaseCounts.pending : demoPendingAccounts.length;
   const supabasePendingUsers = supabaseUsers.filter((u) => u.status === 'pending');
 
-  const upcomingEvents = db.events
-    .filter((e) => e.status === 'scheduled' && e.date_local >= todayLocal)
-    .sort((a, b) => a.starts_at_utc.localeCompare(b.starts_at_utc));
+  const sbUpcomingEvents = isSupabaseEvents
+    ? sbEvents
+        .map((ev) => ({ raw: ev, local: formatSupabaseEventLocalTimes(ev) }))
+        .filter(({ raw, local }) => raw.status === 'scheduled' && local.dateLocal >= todayLocal)
+    : [];
 
-  // Vacantes globales en eventos próximos
+  const upcomingEvents =
+    !isSupabaseAuth && !isSupabaseEvents && db
+      ? db.events
+          .filter((e) => e.status === 'scheduled' && e.date_local >= todayLocal)
+          .sort((a, b) => a.starts_at_utc.localeCompare(b.starts_at_utc))
+      : [];
+
+  // Vacantes globales en eventos próximos (solo en modo demo completo)
   let totalVacancies = 0;
-  for (const ev of upcomingEvents) {
-    for (const req of db.eventRequirements) {
-      if (req.event_id !== ev.id) continue;
-      const filled = db.assignments.filter(
-        (a) =>
-          a.event_id === ev.id &&
-          a.ministry_id === req.ministry_id &&
-          a.service_role_id === req.service_role_id &&
-          a.profile_id !== null &&
-          a.confirmation_status !== 'cancelled' &&
-          a.confirmation_status !== 'rejected'
-      ).length;
-      if (filled < req.required_count) {
-        totalVacancies += req.required_count - filled;
+  if (!isSupabaseAuth && db) {
+    for (const ev of upcomingEvents) {
+      for (const req of db.eventRequirements) {
+        if (req.event_id !== ev.id) continue;
+        const filled = db.assignments.filter(
+          (a) =>
+            a.event_id === ev.id &&
+            a.ministry_id === req.ministry_id &&
+            a.service_role_id === req.service_role_id &&
+            a.profile_id !== null &&
+            a.confirmation_status !== 'cancelled' &&
+            a.confirmation_status !== 'rejected'
+        ).length;
+        if (filled < req.required_count) {
+          totalVacancies += req.required_count - filled;
+        }
       }
     }
   }
 
-  // Conflictos globales por indisponibilidad
-  const globalConflicts = db.assignments.filter((a) => {
-    if (!a.profile_id || a.confirmation_status === 'cancelled' || a.confirmation_status === 'rejected') {
-      return false;
-    }
-    const ev = upcomingEvents.find((e) => e.id === a.event_id);
-    if (!ev) return false;
-    return db.availabilities
-      .filter((av) => av.profile_id === a.profile_id)
-      .some((av) =>
-        doesAvailabilityBlockInterval(av, ev.date_local, a.arrival_at_utc, a.ends_at_utc)
-      );
-  }).length;
+  // Conflictos globales por indisponibilidad (solo en modo demo completo)
+  const globalConflicts =
+    !isSupabaseAuth && db
+      ? db.assignments.filter((a) => {
+          if (
+            !a.profile_id ||
+            a.confirmation_status === 'cancelled' ||
+            a.confirmation_status === 'rejected'
+          ) {
+            return false;
+          }
+          const ev = upcomingEvents.find((e) => e.id === a.event_id);
+          if (!ev) return false;
+          return db.availabilities
+            .filter((av) => av.profile_id === a.profile_id)
+            .some((av) =>
+              doesAvailabilityBlockInterval(av, ev.date_local, a.arrival_at_utc, a.ends_at_utc)
+            );
+        }).length
+      : 0;
 
   const getCellStatus = (eventId: string, ministryId: string): PlanningStatus => {
+    if (!db) return 'unplanned';
     const rev = db.planningRevisions.find(
       (r) => r.event_id === eventId && r.ministry_id === ministryId
     );
@@ -135,7 +203,9 @@ export const AdminDashboardPage: React.FC = () => {
           action: 'VALIDATE_ACCOUNT',
           entity_type: 'profile',
           entity_id: profileId,
-          summary: `Validó el acceso de ${prev.profiles.find((p) => p.id === profileId)?.full_name ?? 'usuario'}.`,
+          summary: `Validó el acceso de ${
+            prev.profiles.find((p) => p.id === profileId)?.full_name ?? 'usuario'
+          }.`,
           created_at: nowIso,
         },
         ...prev.auditLogs,
@@ -147,7 +217,7 @@ export const AdminDashboardPage: React.FC = () => {
   return (
     <AppShell
       title="Panel general"
-      subtitle={`${db.organization.name} · Estado operativo consolidado`}
+      subtitle={`${organizationName} · Estado operativo consolidado`}
       headerActions={
         <div className="flex flex-wrap items-center gap-gutter-sm">
           <Link
@@ -175,16 +245,19 @@ export const AdminDashboardPage: React.FC = () => {
       }
     >
       <div className="flex flex-col gap-gutter-lg">
-        {/* KPI Strip (calculado dinámicamente) */}
+        {/* KPI Strip */}
         <section className="grid grid-cols-2 lg:grid-cols-5 gap-gutter-md">
           <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
               Ministerios activos
             </span>
             <span className="font-headline text-headline-lg tabular-nums">
-              {activeMinistries.length}
+              {isSupabaseMinistries && sbMinistriesLoading ? '—' : activeMinistries.length}
             </span>
-            <Link to="/ministerios" className="font-label text-label-sm text-light-primary hover:underline">
+            <Link
+              to="/ministerios"
+              className="font-label text-label-sm text-light-primary hover:underline"
+            >
               Ver listado
             </Link>
           </article>
@@ -196,7 +269,10 @@ export const AdminDashboardPage: React.FC = () => {
             <span className="font-headline text-headline-lg tabular-nums">
               {isSupabaseUsers && supabaseUsersLoading ? '—' : activeUsersCount}
             </span>
-            <Link to="/admin/usuarios" className="font-label text-label-sm text-light-primary hover:underline">
+            <Link
+              to="/admin/usuarios"
+              className="font-label text-label-sm text-light-primary hover:underline"
+            >
               Directorio
             </Link>
           </article>
@@ -224,51 +300,160 @@ export const AdminDashboardPage: React.FC = () => {
             <span className="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
               Vacantes abiertas
             </span>
-            <span className="font-headline text-headline-lg tabular-nums text-light-warning dark:text-dark-warning">
-              {totalVacancies}
+            <span
+              className={`font-headline text-headline-lg tabular-nums ${
+                isSupabaseServices || !isSupabaseAuth
+                  ? 'text-light-warning dark:text-dark-warning'
+                  : 'text-light-on-surface-muted dark:text-dark-on-surface-muted'
+              }`}
+            >
+              {isSupabaseServices
+                ? sbLeaderOpsLoading
+                  ? '—'
+                  : sbLeaderOps?.vacanciesCount ?? 0
+                : isSupabaseAuth
+                ? '—'
+                : totalVacancies}
             </span>
-            <Link to="/planificacion" className="font-label text-label-sm text-light-primary hover:underline">
-              Planificador
+            <Link
+              to="/planificacion"
+              className="font-label text-label-sm text-light-primary hover:underline"
+            >
+              {isSupabaseAuth && !isSupabasePlanning ? 'Módulo pendiente' : 'Planificador'}
             </Link>
           </article>
 
           <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs col-span-2 lg:col-span-1">
             <span className="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-              Conflictos globales
+              {isSupabaseServices ? 'Reemplazos pendientes' : 'Conflictos globales'}
             </span>
             <span
               className={`font-headline text-headline-lg tabular-nums ${
-                globalConflicts > 0
+                isSupabaseServices
+                  ? (sbLeaderOps?.pendingReplacementRequestsCount ?? 0) > 0
+                    ? 'text-light-warning dark:text-dark-warning'
+                    : 'text-light-success dark:text-dark-success'
+                  : isSupabaseAuth
+                  ? 'text-light-on-surface-muted dark:text-dark-on-surface-muted'
+                  : globalConflicts > 0
                   ? 'text-light-error dark:text-dark-error'
                   : 'text-light-success dark:text-dark-success'
               }`}
             >
-              {globalConflicts}
+              {isSupabaseServices
+                ? sbLeaderOpsLoading
+                  ? '—'
+                  : sbLeaderOps?.pendingReplacementRequestsCount ?? 0
+                : isSupabaseAuth
+                ? '—'
+                : globalConflicts}
             </span>
-            <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-              Solapamientos e indisponibilidad
-            </span>
+            {isSupabaseServices ? (
+              <Link
+                to="/reemplazos"
+                className="font-label text-label-sm text-light-primary hover:underline"
+              >
+                Gestionar reemplazos
+              </Link>
+            ) : (
+              <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                {isSupabaseAuth ? 'Módulo no habilitado aún' : 'Solapamientos e indisponibilidad'}
+              </span>
+            )}
           </article>
         </section>
 
-        {/* Matriz de cobertura Eventos × Ministerios */}
+        {/* Matriz de cobertura / Próximas reuniones */}
         <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
           <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
             <div>
-              <h2 className="font-title text-title-lg">Estado de cobertura por reunión</h2>
+              <h2 className="font-title text-title-lg">
+                {isSupabaseEvents
+                  ? 'Próximas reuniones de la iglesia'
+                  : 'Estado de cobertura por reunión'}
+              </h2>
               <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                Próximas reuniones × ministerios activos
+                {isSupabaseEvents
+                  ? isSupabasePlanning
+                    ? 'Reuniones programadas en Supabase · Abre el planificador o un evento para gestionar turnos'
+                    : 'Reuniones programadas en Supabase (la matriz de cupos se conectará junto al planificador)'
+                  : 'Próximas reuniones × ministerios activos'}
               </p>
             </div>
-            <Link
-              to="/eventos"
-              className="font-label text-label-md text-light-primary hover:underline"
-            >
-              Ver todos los eventos ({upcomingEvents.length})
-            </Link>
+            {(isSupabaseEvents || !isSupabaseAuth) && (
+              <Link
+                to="/eventos"
+                className="font-label text-label-md text-light-primary hover:underline"
+              >
+                Ver todos los eventos (
+                {isSupabaseEvents ? sbUpcomingEvents.length : upcomingEvents.length})
+              </Link>
+            )}
           </div>
 
-          {activeMinistries.length === 0 ? (
+          {isSupabaseEvents ? (
+            sbEventsLoading ? (
+              <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                Consultando reuniones reales en Supabase...
+              </p>
+            ) : sbEventsError ? (
+              <p className="text-body-md text-light-error">{sbEventsError.message}</p>
+            ) : sbUpcomingEvents.length === 0 ? (
+              <EmptyState
+                title="No hay eventos futuros programados"
+                description="Crea una reunión puntual o una serie recurrente para comenzar a organizar el calendario de la iglesia."
+                action={
+                  <div className="flex flex-wrap justify-center gap-gutter-sm">
+                    <Link
+                      to="/eventos/nuevo"
+                      className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded border border-light-outline-strong font-label text-label-md"
+                    >
+                      Crear evento
+                    </Link>
+                    <Link
+                      to="/eventos/recurrentes"
+                      className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md"
+                    >
+                      Crear reuniones recurrentes
+                    </Link>
+                  </div>
+                }
+              />
+            ) : (
+              <div className="divide-y divide-light-outline dark:divide-dark-outline">
+                {sbUpcomingEvents.slice(0, 6).map(({ raw, local }) => {
+                  const minCount = sbEventMinistries.filter(
+                    (em) => em.event_id === raw.id
+                  ).length;
+                  return (
+                    <Link
+                      key={raw.id}
+                      to={`/eventos/${raw.id}`}
+                      className="py-gutter-sm flex flex-wrap items-center justify-between gap-2 hover:bg-light-surface-subtle/50 dark:hover:bg-dark-surface/50 px-gutter-xs rounded"
+                    >
+                      <div>
+                        <p className="font-title text-title-md">{raw.name}</p>
+                        <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums">
+                          {formatDateShortEs(local.dateLocal)} · {local.startTimeLocal} –{' '}
+                          {local.endTimeLocal}
+                          {raw.location ? ` · ${raw.location}` : ''}
+                        </p>
+                      </div>
+                      <span className="px-gutter-sm py-0.5 rounded bg-light-surface-subtle dark:bg-dark-surface border border-light-outline dark:border-dark-outline font-label text-label-sm tabular-nums">
+                        {minCount} ministerio(s)
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )
+          ) : isSupabaseAuth ? (
+            <ModuleNotEnabledNotice
+              compact
+              title="Reuniones y cobertura aún no conectadas a Supabase"
+              description="Los eventos, cupos y matriz de cobertura se conectarán en la próxima etapa. En sesiones reales no se muestran reuniones ni equipos de demostración."
+            />
+          ) : activeMinistries.length === 0 ? (
             <EmptyState
               title="Aún no hay ministerios configurados"
               description="La organización está en cero ministerios. Crea el primer ministerio para comenzar a planificar equipos y turnos."
@@ -345,7 +530,7 @@ export const AdminDashboardPage: React.FC = () => {
           )}
         </section>
 
-        {/* Pendientes de validación + accesos rápidos */}
+        {/* Pendientes de validación + Gobierno */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg items-start">
           <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
             <div className="flex items-center justify-between gap-2">
@@ -466,7 +651,9 @@ export const AdminDashboardPage: React.FC = () => {
               >
                 <p className="font-title text-title-md">Reglas y compatibilidad</p>
                 <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                  Día límite, sobrecarga y funciones compatibles
+                  {isSupabaseAuth
+                    ? 'Módulo aún no conectado a Supabase'
+                    : 'Día límite, sobrecarga y funciones compatibles'}
                 </p>
               </Link>
               <Link
@@ -476,7 +663,9 @@ export const AdminDashboardPage: React.FC = () => {
                 <div>
                   <p className="font-title text-title-md">Registro de auditoría</p>
                   <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                    {db.auditLogs.length} eventos registrados recientemente
+                    {isSupabaseAuth
+                      ? 'Módulo aún no conectado a Supabase'
+                      : `${db?.auditLogs.length ?? 0} eventos registrados recientemente`}
                   </p>
                 </div>
                 <ShieldAlert className="w-4 h-4 text-light-on-surface-muted" />

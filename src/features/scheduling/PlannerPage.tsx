@@ -14,6 +14,8 @@ import {
 import { AppShell } from '../../components/layout/AppShell';
 import { ConfirmationBadge, PlanningStatusBadge } from '../../components/ui/StatusBadge';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { ModuleNotEnabledNotice } from '../../components/ui/ModuleNotEnabledNotice';
+import { SupabasePlannerView } from './SupabasePlannerView';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { validateAssignmentCandidate } from '../../services/conflictEngine';
@@ -44,6 +46,29 @@ interface SlotTarget {
 }
 
 export const PlannerPage: React.FC = () => {
+  const { isSupabaseAuth, isSupabasePlanning, currentUser } = usePlatform();
+  if (isSupabasePlanning) {
+    if (!currentUser) return null;
+    return <SupabasePlannerView />;
+  }
+  if (isSupabaseAuth) {
+    if (!currentUser) return null;
+    return (
+      <AppShell
+        title="Planificador de turnos"
+        subtitle="Asignación manual asistida y publicación de equipos de servicio"
+      >
+        <ModuleNotEnabledNotice
+          title="Planificador aún no conectado a Supabase"
+          description="La planificación de turnos sobre los ministerios reales de Supabase se habilitará cuando se conecte el módulo de eventos y asignaciones. No se muestran turnos ni personas ficticias."
+        />
+      </AppShell>
+    );
+  }
+  return <DemoPlannerPage />;
+};
+
+const DemoPlannerPage: React.FC = () => {
   const { eventId } = useParams<{ eventId: string }>();
   const [searchParams] = useSearchParams();
   const { db, currentUser, currentPermissions, updateDatabase, isSaving, lastSavedAt } = usePlatform();

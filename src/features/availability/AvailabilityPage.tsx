@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import { AlertTriangle, CalendarOff, Plus, Repeat, Trash2 } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { ModuleNotEnabledNotice } from '../../components/ui/ModuleNotEnabledNotice';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { doesAvailabilityBlockInterval } from '../../services/conflictEngine';
 import { formatDateShortEs, getTodayLocalSantiago } from '../../utils/datetime';
 import { createUuid } from '../../lib/uuid';
 import type { Availability, AvailabilityType } from '../../types/domain';
+import { SupabaseAvailabilityView } from './SupabaseAvailabilityView';
 
 const WEEKDAYS = [
   { value: 0, label: 'Dom' },
@@ -21,6 +23,30 @@ const WEEKDAYS = [
 ];
 
 export const AvailabilityPage: React.FC = () => {
+  const { isSupabaseAuth, isSupabaseServices, currentUser } = usePlatform();
+  if (isSupabaseServices) {
+    if (!currentUser) return null;
+    return <SupabaseAvailabilityView />;
+  }
+  if (isSupabaseAuth) {
+    if (!currentUser) return null;
+    return (
+      <AppShell
+        title="Mi disponibilidad"
+        subtitle="Bloqueos de fechas y horarios en los que no puedes servir"
+        maxWidthClass="max-w-5xl"
+      >
+        <ModuleNotEnabledNotice
+          title="Disponibilidad aún no conectada a Supabase"
+          description="El registro de bloqueos e indisponibilidades personales todavía no está conectado a Supabase en esta etapa. No se muestran registros ni alertas ficticias."
+        />
+      </AppShell>
+    );
+  }
+  return <DemoAvailabilityPage />;
+};
+
+const DemoAvailabilityPage: React.FC = () => {
   const { db, currentUser, updateDatabase } = usePlatform();
   const { showToast } = useToast();
 

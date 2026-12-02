@@ -1,6 +1,7 @@
 import React from 'react';
 import { Navigate, Outlet, useParams } from 'react-router-dom';
 import { usePlatform } from '../contexts/PlatformContext';
+import { useSupabaseMinistries } from '../hooks/useSupabaseMinistries';
 import {
   canCreateEvent,
   canCreateMinistry,
@@ -76,8 +77,20 @@ export const CreateEventRoute: React.FC = () => {
 };
 
 export const LeaderOrAdminRoute: React.FC = () => {
-  const { currentUser, currentPermissions, db } = usePlatform();
-  const allMinistryIds = (db?.ministries ?? []).map((m) => m.id);
+  const { currentUser, currentPermissions, db, isSupabaseMinistries } = usePlatform();
+  const { ministries: supabaseMinistries, isLoading: ministriesLoading } = useSupabaseMinistries();
+
+  if (isSupabaseMinistries && ministriesLoading && !isGeneralAdmin(currentUser, currentPermissions)) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-light-surface-subtle dark:bg-dark-surface text-body-md text-light-on-surface-muted">
+        Cargando Viña Connect...
+      </div>
+    );
+  }
+
+  const allMinistryIds = isSupabaseMinistries
+    ? supabaseMinistries.filter((m) => m.status === 'active').map((m) => m.id)
+    : (db?.ministries ?? []).map((m) => m.id);
   const manageable = getManageableMinistryIds(currentUser, currentPermissions, allMinistryIds);
   if (!isGeneralAdmin(currentUser, currentPermissions) && manageable.length === 0) {
     return <Navigate to="/unauthorized" replace />;

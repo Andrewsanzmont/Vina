@@ -2,10 +2,14 @@
 
 Todas las entidades definidas en `src/types/domain.ts` utilizan identificadores `uuid`, campos en `snake_case` y marcas temporales `timestamptz` en PostgreSQL.
 
-> **Estado actual (Integración progresiva híbrida):**
+> **Estado actual (Integración progresiva híbrida — Etapa 6):**
 > - `VITE_AUTH_MODE=supabase`: Las tablas reales de autenticación, perfil, membresía y permisos (`profiles`, `profile_private`, `organization_memberships`, `permission_assignments`) se consultan y actualizan directamente en **Supabase**.
 > - `VITE_USERS_MODE=supabase`: La administración real de usuarios, validaciones (`vc_validate_user`) y consulta de permisos (`/admin/usuarios`, `/admin/validaciones`, `/admin/permisos` y KPIs del panel) operan exclusivamente contra **Supabase**, sin datos ficticios.
-> - `VITE_APP_MODE=demo`: Los demás módulos operativos (ministerios, eventos, planificación, disponibilidad, reemplazos, notificaciones y auditoría) permanecen en el repositorio de demostración local (`localStorage`).
+> - `VITE_MINISTRIES_MODE=supabase`: Toda la estructura ministerial (`ministries`, `ministry_areas`, `teams`, `service_roles`, `ministry_memberships`, `team_memberships`, `user_service_roles`, `ministry_join_requests` y asignaciones de liderazgo vía RPCs `vc_*`) opera directamente contra **Supabase**, sin datos ficticios.
+> - `VITE_EVENTS_MODE=supabase`: El calendario general (`/calendario`), administración de reuniones (`/eventos`, `/eventos/nuevo`, `/eventos/recurrentes`, `/eventos/:id`) y próximas reuniones en dashboards operan directamente contra **Supabase** vía funciones RPC `vc_*`, mostrando en lectura solo equipos pertenecientes a `planning_revisions.status = 'published'` y sin consultar columnas privadas como `assignments.notes`.
+> - `VITE_PLANNING_MODE=supabase`: El planificador de turnos (`/planificacion`, `/planificacion/:eventId`), borradores, requerimientos por reunión, asignación manual cupo por cupo, advertencias de sobrecarga y publicación de lotes operan directamente contra **Supabase** vía las 8 funciones RPC `vc_*`, protegiendo estrictamente `assignments.notes`.
+> - `VITE_SERVICES_MODE=supabase`: La experiencia completa del servidor (`/mi-calendario`, `/mis-turnos`, `/disponibilidad`, `/reemplazos` y resúmenes en `/inicio`, `/lider`, `/admin`) opera directamente contra **Supabase** vía 10 funciones RPC `vc_*`, sin exponer `assignments.notes`, indisponibilidad privada de terceros ni motivos privados de reemplazo a usuarios no autorizados.
+> - `VITE_APP_MODE=demo`: Cuando `VITE_AUTH_MODE=supabase`, los módulos aún no conectados (notificaciones, configuración operativa editable y auditoría) **nunca** muestran datos de demostración y presentan avisos limpios de módulo pendiente. En sesiones pure-demo (`VITE_AUTH_MODE=demo`), continúan operando con `localStorage`.
 
 ---
 
@@ -57,25 +61,73 @@ Todas las entidades definidas en `src/types/domain.ts` utilizan identificadores 
 | `user_id` | `uuid` | Consultado **únicamente** cuando `organization_memberships.status === 'active'`. |
 | `ministry_id` | `uuid` (nullable) | Alcance de ministerio (para `ministry_leader` o `team_leader`). |
 | `team_id` | `uuid` (nullable) | Alcance de equipo (para `team_leader`). |
-| `permission` | `text` (`organization_admin` \| `ministry_leader` \| `team_leader`) | Permiso real. Un servidor común validado puede no tener filas aquí. |
+| `permission` | `text` (`organization_admin` \| `ministry_leader` \| `team_leader`) | Permiso real. Se administra exclusivamente mediante funciones RPC (`vc_set_ministry_leader`, `vc_set_team_leader`). |
 | `created_at` | `timestamptz` | Fecha de asignación. |
 
 ---
 
-## 3. Convenciones Temporales (Módulos Operativos)
+## 3. Tablas Reales Conectadas a Supabase (Estructura Ministerial — Etapa 3)
 
-- **Instantes absolutos (`timestamptz`):** `starts_at_utc`, `ends_at_utc`, `arrival_at_utc`, `rehearsal_at_utc`, `preparation_at_utc`, `published_at`, `confirmed_at`, `rejected_at`, `scheduled_for_utc`, `created_at`, `updated_at`.
-- **Fecha calendario local (`date`):** `date_local`, `start_date_local`, `end_date_local` en formato `YYYY-MM-DD` (sin desplazamiento UTC).
-- **Hora local institucional (`time` / `text` `HH:mm`):** `start_time_local`, `end_time_local`, `arrival_time_local`, garantizando que una reunión recurrente mantenga su hora local en `America/Santiago` tras cambios de horario de verano/invierno.
+En escrituras directas (`INSERT` / `UPDATE`) sobre estas tablas, PostgreSQL administra `created_at` y `updated_at` automáticamente (el frontend **nunca** envía timestamps manuales).
+
+- **`ministries`**: `id`, `organization_id`, `name`, `description`, `icon`, `color`, `status` (`active` | `archived`), `created_at`, `updated_at`.
+- **`ministry_areas`**: `id`, `ministry_id`, `parent_area_id` (jerarquía recursiva multi-nivel validada contra ciclos), `name`, `description`, `status` (`active` | `archived`), `created_at`.
+- **`teams`**: `id`, `ministry_id`, `area_id` (opcional), `name`, `description`, `status` (`active` | `archived`), `created_at`.
+- **`service_roles`**: `id`, `ministry_id`, `area_id` (opcional), `name`, `description`, `status` (`active` | `archived`), `created_at` (sin columnas `team_id` ni `default_arrival_minutes_before`).
+- **`ministry_memberships`**: `ministry_id`, `organization_id`, `user_id`, `status` (`active` | `archived`), `created_at`.
+- **`team_memberships`**: `team_id`, `ministry_id`, `user_id`, `status` (`active` | `archived`), `created_at`.
+- **`user_service_roles`**: `service_role_id`, `ministry_id`, `user_id`, `status` (`active` | `archived`), `created_at`.
+- **`ministry_join_requests`**: `id`, `organization_id`, `ministry_id`, `user_id`, `status` (`pending` | `approved` | `rejected` | `cancelled`), `created_at`, `resolved_at`, `resolved_by`.
 
 ---
 
-## 4. Entidades Aún en Modo Demostración (`VITE_APP_MODE=demo`)
+## 4. Tablas Reales Conectadas a Supabase (Eventos, Calendario y Lectura Publicada — Etapa 4)
 
-Las siguientes entidades siguen operando en memoria/localStorage dentro de `demoRepository.ts` hasta su fase de conexión dedicada (la base de datos Supabase ya contiene las 26 tablas correspondientes):
+Todas las escrituras sobre eventos se realizan exclusivamente mediante funciones RPC (`vc_create_event`, `vc_create_recurring_events`, `vc_update_event`, `vc_manage_recurring_events`, `vc_cancel_event`) sin `INSERT`/`UPDATE`/`DELETE` directos desde frontend:
 
-- **Organización y administración operativa:** `organizations`, `audit_logs`.
-- **Ministerios y equipos:** `ministries`, `ministry_areas`, `teams`, `service_roles`, `ministry_memberships`, `team_memberships`, `user_service_roles`, `ministry_join_requests`.
-- **Eventos y recurrencia:** `event_series`, `events`, `event_ministries`, `event_requirements`.
-- **Planificación, disponibilidad y reemplazos:** `assignments`, `planning_revisions`, `publication_batches`, `availabilities`, `role_compatibilities`, `replacement_requests`.
+- **`events`**: `id`, `organization_id`, `series_id`, `recurrence_key`, `name`, `event_type` (texto libre), `description`, `location`, `instructions`, `starts_at`, `ends_at`, `arrival_at`, `rehearsal_starts_at`, `rehearsal_ends_at`, `status` (`scheduled` | `cancelled` | `completed`), `created_by`, `created_at`, `updated_at`.
+- **`event_series`**: `id`, `organization_id`, `name`, `description`, `start_date`, `end_date`, `timezone`, `recurrence_rule`, `meeting_times`, `exceptions`, `duration_minutes`, `location`, `instructions`, `status` (`active` | `archived`), `created_by`, `created_at`, `updated_at`.
+- **`event_ministries`**: `id`, `organization_id`, `event_id`, `ministry_id`, `arrival_at`, `preparation_starts_at`, `rehearsal_starts_at`, `rehearsal_ends_at`, `instructions`, `status` (`active` | `cancelled`), `created_at`, `updated_at`.
+- **Lectura pública de equipos publicados (solo lectura):**
+  - `planning_revisions` filtrado por `status = 'published'` (nunca borradores).
+  - `assignments` proyectado explícitamente sin `select('*')` ni columna privada `notes` (`id, planning_revision_id, event_requirement_id, event_id, ministry_id, service_role_id, user_id, slot_number, arrival_at, starts_at, ends_at, status, version`) y filtrado por `status IN ('pending', 'confirmed', 'replacement_requested')`.
+  - `event_requirements`: `id`, `event_id`, `ministry_id`, `service_role_id`, `team_id`, `required_count` (solo lectura para resolver equipo en detalle).
+
+---
+
+## 5. Tablas Reales Conectadas a Supabase (Planificador de Turnos — Etapa 5)
+
+Todas las operaciones de creación, edición, asignación, descarte y publicación pasan exclusivamente por funciones RPC (`vc_create_planning_draft`, `vc_save_event_requirement`, `vc_get_available_servers`, `vc_get_assignment_warnings`, `vc_assign_server`, `vc_remove_assignment`, `vc_discard_planning_draft`, `vc_publish_planning`):
+
+- **`planning_revisions`**: `id`, `organization_id`, `event_id`, `ministry_id`, `version`, `status` (`draft` | `published` | `superseded` | `cancelled`), `publication_batch_id`, `created_by`, `published_by`, `published_at`, `created_at`, `updated_at`.
+- **`event_requirements`**: `id`, `planning_revision_id`, `event_id`, `ministry_id`, `service_role_id`, `team_id`, `required_count`, `arrival_at`, `starts_at`, `ends_at`, `instructions`, `created_at`, `updated_at`.
+- **`assignments`** (proyección segura sin `select('*')` ni `notes`): `id`, `organization_id`, `planning_revision_id`, `event_requirement_id`, `event_id`, `ministry_id`, `service_role_id`, `user_id`, `slot_number`, `arrival_at`, `starts_at`, `ends_at`, `status`, `responded_at`, `response_note`, `version`, `published_at`, `created_at`, `updated_at`.
+- **`publication_batches`**: `id`, `organization_id`, `ministry_id`, `period_start`, `period_end`, `published_by`, `published_at`, `status`.
+
+---
+
+## 6. Tablas Reales Conectadas a Supabase (Experiencia del Servidor — Etapa 6)
+
+Todas las operaciones de respuesta a turnos, ausencias y reemplazos se ejecutan exclusivamente mediante funciones RPC (`vc_get_my_calendar`, `vc_respond_assignment`, `vc_respond_assignments`, `vc_save_availability`, `vc_cancel_availability`, `vc_save_recurring_availability`, `vc_cancel_recurring_availability`, `vc_request_replacement`, `vc_resolve_replacement`, `vc_replace_assignment`):
+
+- **`availability`** (nombre singular en Supabase): `id`, `organization_id`, `user_id`, `starts_at`, `ends_at`, `all_day`, `timezone`, `is_recurring`, `recurrence_rule`, `recurrence_until`, `recurrence_group_id`, `recurrence_pattern`, `status` (`active` | `cancelled`), `created_at`, `updated_at`. Representa períodos de **indisponibilidad** propios del servidor autenticado.
+- **`organizations` (lectura de parámetros):** `id`, `settings` (`availability_deadline_day` usado únicamente como referencia visual orientativa).
+- **`replacement_requests`**: `id`, `assignment_id`, `requested_by`, `proposed_user_id`, `replacement_assignment_id`, `reason` (visible solo al solicitante y líderes/admins autorizados), `status` (`pending` | `approved` | `rejected` | `cancelled` | `completed`), `resolved_by`, `resolution_notes`, `created_at`, `resolved_at`, `updated_at`.
+
+---
+
+## 7. Convenciones Temporales
+
+- **Instantes absolutos (`timestamptz`):** `starts_at`, `ends_at`, `arrival_at`, `rehearsal_starts_at`, `rehearsal_ends_at` convertidos entre UTC y `America/Santiago` respetando cambios de horario de verano (`UTC-3`) e invierno (`UTC-4`).
+- **Ausencias de día completo:** se almacenan con inicio a las `00:00:00` local de `America/Santiago` del primer día y término exclusivo a las `00:00:00` local del día posterior al último día.
+- **Recurrencias de ausencia (`vc_save_recurring_availability`):** `p_local_start` / `p_local_end` en formato local `YYYY-MM-DDTHH:mm:ss` sin offset UTC ni sufijo `Z`.
+- **Fechas y horarios de series de eventos:** `start_date`, `end_date`, `exceptions` (`YYYY-MM-DD`) y `meeting_times` (`HH:mm:ss`).
+
+---
+
+## 8. Entidades Pendientes de Conexión (Aún en Modo Demostración)
+
+Las siguientes entidades aún no están conectadas para escritura o gestión operativa en Supabase (cuando `VITE_AUTH_MODE=supabase`, sus pantallas permanecen aisladas sin datos ficticios):
+
+- **Configuración operativa editable y auditoría:** edición avanzada de `organizations.settings`, `role_compatibilities`, `audit_logs`.
 - **Notificaciones y correos:** `notifications`, `scheduled_reminder_jobs`, `email_queue_items`.

@@ -42,6 +42,10 @@ interface PlatformContextValue {
   isDemoMode: boolean;
   isSupabaseAuth: boolean;
   isSupabaseUsers: boolean;
+  isSupabaseMinistries: boolean;
+  isSupabaseEvents: boolean;
+  isSupabasePlanning: boolean;
+  isSupabaseServices: boolean;
   db: AppDatabaseState | undefined;
   isLoading: boolean;
   isAuthLoading: boolean;
@@ -87,6 +91,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const isDemoMode = env.mode === 'demo';
   const isSupabaseAuth = env.authMode === 'supabase';
   const isSupabaseUsers = env.usersMode === 'supabase';
+  const isSupabaseMinistries = env.ministriesMode === 'supabase';
+  const isSupabaseEvents = env.eventsMode === 'supabase';
+  const isSupabasePlanning = env.planningMode === 'supabase';
+  const isSupabaseServices = env.servicesMode === 'supabase';
   const repository = isDemoMode ? demoRepository : supabaseRepository;
   const queryClient = useQueryClient();
 
@@ -289,11 +297,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [currentUser, isSupabaseAuth, supabaseSessionPayload]);
 
   const unreadNotificationsCount = useMemo(() => {
+    if (isSupabaseAuth) return 0;
     if (!db || !currentUser) return 0;
     return db.notifications.filter(
       (n) => n.recipient_profile_id === currentUser.id && !n.read_at
     ).length;
-  }, [db, currentUser]);
+  }, [db, currentUser, isSupabaseAuth]);
 
   const switchDemoPersona = useCallback(
     (profileId: UUID) => {
@@ -473,16 +482,28 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const logout = useCallback(async () => {
     authRequestSeqRef.current += 1;
+    const clearSupabaseCaches = () => {
+      queryClient.removeQueries({ queryKey: ['supabase-admin-users'] });
+      queryClient.removeQueries({ queryKey: ['supabase-ministries'] });
+      queryClient.removeQueries({ queryKey: ['supabase-events'] });
+      queryClient.removeQueries({ queryKey: ['supabase-event-detail'] });
+      queryClient.removeQueries({ queryKey: ['supabase-planning'] });
+      queryClient.removeQueries({ queryKey: ['supabase-my-calendar'] });
+      queryClient.removeQueries({ queryKey: ['supabase-availability'] });
+      queryClient.removeQueries({ queryKey: ['supabase-replacements'] });
+      queryClient.removeQueries({ queryKey: ['supabase-org-settings'] });
+      queryClient.removeQueries({ queryKey: ['supabase-leader-ops'] });
+    };
     if (isSupabaseAuth) {
       await signOutSupabase();
-      queryClient.removeQueries({ queryKey: ['supabase-admin-users'] });
+      clearSupabaseCaches();
       setSupabaseSessionPayload(null);
       setAuthError(null);
       setIsPasswordRecovery(false);
       setIsAuthLoading(false);
       return;
     }
-    queryClient.removeQueries({ queryKey: ['supabase-admin-users'] });
+    clearSupabaseCaches();
     setSessionProfileId(null);
     try {
       localStorage.removeItem(SESSION_PROFILE_KEY);
@@ -516,6 +537,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         isDemoMode,
         isSupabaseAuth,
         isSupabaseUsers,
+        isSupabaseMinistries,
+        isSupabaseEvents,
+        isSupabasePlanning,
+        isSupabaseServices,
         db,
         isLoading,
         isAuthLoading,

@@ -94,6 +94,80 @@ export function buildPersonalShiftsIcs(params: {
   return lines.join('\r\n');
 }
 
+export interface SupabaseCalendarExportItem {
+  assignmentId: string;
+  eventName: string;
+  ministryName: string;
+  roleName: string;
+  location: string | null;
+  arrivalAtUtc: string;
+  startsAtUtc: string;
+  endsAtUtc: string;
+  arrivalTimeLocal: string;
+  startTimeLocal: string;
+  endTimeLocal: string;
+}
+
+export function buildSupabaseGoogleCalendarEventUrl(
+  item: SupabaseCalendarExportItem
+): string {
+  const title = `Servicio ${item.ministryName} — ${item.roleName}`;
+  const details = [
+    `Evento: ${item.eventName}`,
+    `Ministerio: ${item.ministryName}`,
+    `Función: ${item.roleName}`,
+    `Hora de llegada: ${item.arrivalTimeLocal} (${CHURCH_TIMEZONE})`,
+    `Horario de reunión: ${item.startTimeLocal} – ${item.endTimeLocal}`,
+  ].join('\n');
+
+  const query = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: title,
+    dates: `${toGoogleCalendarTimestamp(item.arrivalAtUtc)}/${toGoogleCalendarTimestamp(item.endsAtUtc)}`,
+    location: item.location ?? '',
+    details,
+    ctz: CHURCH_TIMEZONE,
+  });
+  return `https://calendar.google.com/calendar/render?${query.toString()}`;
+}
+
+export function buildSupabasePersonalShiftsIcs(
+  items: SupabaseCalendarExportItem[]
+): string {
+  const lines: string[] = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Vina Connect//Iglesia Vina Los Angeles//ES',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'X-WR-CALNAME:Viña Connect — Mis Turnos',
+    `X-WR-TIMEZONE:${CHURCH_TIMEZONE}`,
+  ];
+
+  const nowStamp = toGoogleCalendarTimestamp(new Date().toISOString());
+
+  for (const item of items) {
+    const uid = `vc-shift-${item.assignmentId}@vinalosangeles.cl`;
+    const summary = `${item.ministryName} · ${item.roleName} (${item.eventName})`;
+    const description = `Llegada: ${item.arrivalTimeLocal} | Reunión: ${item.startTimeLocal}–${item.endTimeLocal} | Ministerio: ${item.ministryName}`;
+
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:${uid}`,
+      `DTSTAMP:${nowStamp}`,
+      `DTSTART:${toGoogleCalendarTimestamp(item.arrivalAtUtc)}`,
+      `DTEND:${toGoogleCalendarTimestamp(item.endsAtUtc)}`,
+      `SUMMARY:${escapeIcsText(summary)}`,
+      `LOCATION:${escapeIcsText(item.location ?? '')}`,
+      `DESCRIPTION:${escapeIcsText(description)}`,
+      'END:VEVENT'
+    );
+  }
+
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n');
+}
+
 export function downloadTextFile(filename: string, content: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
@@ -151,6 +225,90 @@ export function exportPlannerToExcel(params: {
             : slotAssignments
                 .map((a) => (a.profile_id ? profileMap.get(a.profile_id) ?? 'Servidor' : 'Vacante'))
                 .join(', ');
+        return `<Cell><Data ss:Type="String">${escapeXml(text)}</Data></Cell>`;
+      });
+      return `<Row><Cell><Data ss:Type="String">${escapeXml(role.name)}</Data></Cell>${cells.join('')}</Row>`;
+    })
+    .join('');
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
+  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+  <Worksheet ss:Name="${escapeXml(ministryName.slice(0, 30))}">
+    <Table>
+      <Row>${headerCells}</Row>
+      ${rowsXml}
+    </Table>
+  </Worksheet>
+</Workbook>`;
+
+  const safeName = ministryName.toLowerCase().replace(/[^a-z0-9]+/gi, '-');
+  downloadTextFile(`planificacion-${safeName}.xls`, xml, 'application/vnd.ms-excel;charset=utf-8');
+}
+
+export function exportSupabasePlannerToExcel(params: {
+  ministryName: string;
+  events: Array<{ id: string; dateLocal: string; startTimeLocal: string; name: string }>;
+  roles: Array<{ id: string; name: string }>;
+  requirements: Array<{
+    event_id: string;
+    service_role_id: string;
+    required_count: number;
+  }>;
+  assignments: Array<{
+    event_id: string;
+    service_role_id: string;
+    user_id: string | null;
+    slot_number: number;
+    status: string;
+  }>;
+  profilesById: Record<string, { full_name: string }>;
+}): void {
+  const { ministryName, events, roles, requirements, assignments, profilesById } = params;
+
+  const headerCells = [
+    '<Cell><Data ss:Type="String">Función</Data></Cell>',
+    ...events.map(
+      (e) =>
+        `<Cell><Data ss:Type="String">${escapeXml(
+          `${formatDateShortEs(e.dateLocal)} ${e.startTimeLocal} — ${e.name}`
+        )}</Data></Cell>`
+    ),
+  ].join('');
+
+  const rowsXml = roles
+    .map((role) => {
+      const cells = events.map((ev) => {
+        const reqsForRole = requirements.filter(
+          (r) => r.event_id === ev.id && r.service_role_id === role.id
+        );
+        const slotAssignments = assignments.filter(
+          (a) =>
+            a.event_id === ev.id &&
+            a.service_role_id === role.id &&
+            a.status !== 'cancelled' &&
+            a.status !== 'rejected'
+        );
+
+        let text = 'No requerida';
+        if (reqsForRole.length > 0 || slotAssignments.length > 0) {
+          const totalReq = reqsForRole.reduce((sum, r) => sum + r.required_count, 0);
+          const names = slotAssignments
+            .filter((a) => a.user_id)
+            .sort((a, b) => a.slot_number - b.slot_number)
+            .map((a) =>
+              a.user_id ? profilesById[a.user_id]?.full_name ?? 'Servidor' : 'Vacante'
+            );
+          const vacantCount = Math.max(0, totalReq - names.length);
+          if (names.length === 0) {
+            text = `Vacante (${totalReq})`;
+          } else if (vacantCount > 0) {
+            text = `${names.join(', ')} (+${vacantCount} vacante${vacantCount > 1 ? 's' : ''})`;
+          } else {
+            text = names.join(', ');
+          }
+        }
         return `<Cell><Data ss:Type="String">${escapeXml(text)}</Data></Cell>`;
       });
       return `<Row><Cell><Data ss:Type="String">${escapeXml(role.name)}</Data></Cell>${cells.join('')}</Row>`;

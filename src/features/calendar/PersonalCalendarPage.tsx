@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, CheckSquare, Download, ExternalLink, Repeat, X } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
+import { ModuleNotEnabledNotice } from '../../components/ui/ModuleNotEnabledNotice';
 import { ConfirmationBadge } from '../../components/ui/StatusBadge';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -18,8 +19,33 @@ import {
   downloadTextFile,
 } from '../../utils/exportUtils';
 import type { Assignment, AssignmentConfirmationStatus } from '../../types/domain';
+import { SupabasePersonalCalendarView } from './SupabasePersonalCalendarView';
 
 export const PersonalCalendarPage: React.FC = () => {
+  const { isSupabaseAuth, isSupabaseServices, currentUser } = usePlatform();
+  if (isSupabaseServices) {
+    if (!currentUser) return null;
+    return <SupabasePersonalCalendarView />;
+  }
+  if (isSupabaseAuth) {
+    if (!currentUser) return null;
+    return (
+      <AppShell
+        title="Mi calendario y confirmación de turnos"
+        subtitle="Turnos asignados y confirmación personal de servicio"
+        maxWidthClass="max-w-5xl"
+      >
+        <ModuleNotEnabledNotice
+          title="Mis turnos aún no están conectados a Supabase"
+          description="El módulo de turnos y confirmaciones todavía no está conectado a Supabase en esta etapa. No tienes turnos registrados en el sistema real."
+        />
+      </AppShell>
+    );
+  }
+  return <DemoPersonalCalendarPage />;
+};
+
+const DemoPersonalCalendarPage: React.FC = () => {
   const { db, currentUser, updateDatabase } = usePlatform();
   const { showToast } = useToast();
 

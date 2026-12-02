@@ -141,6 +141,327 @@ export interface SupabasePermissionAssignmentRow {
   created_at: string;
 }
 
+export type SupabaseMinistryStatus = 'active' | 'archived';
+export type SupabaseJoinRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+export interface SupabaseMinistryRow {
+  id: UUID;
+  organization_id: UUID;
+  name: string;
+  description: string | null;
+  icon: string | null;
+  color: string | null;
+  status: SupabaseMinistryStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabaseMinistryAreaRow {
+  id: UUID;
+  ministry_id: UUID;
+  parent_area_id: UUID | null;
+  name: string;
+  description: string | null;
+  status: SupabaseMinistryStatus;
+  created_at: string;
+}
+
+export interface SupabaseTeamRow {
+  id: UUID;
+  ministry_id: UUID;
+  area_id: UUID | null;
+  name: string;
+  description: string | null;
+  status: SupabaseMinistryStatus;
+  created_at: string;
+}
+
+export interface SupabaseServiceRoleRow {
+  id: UUID;
+  ministry_id: UUID;
+  area_id: UUID | null;
+  name: string;
+  description: string | null;
+  status: SupabaseMinistryStatus;
+  created_at: string;
+}
+
+export interface SupabaseMinistryMembershipRow {
+  ministry_id: UUID;
+  organization_id: UUID;
+  user_id: UUID;
+  status: SupabaseMinistryStatus;
+  created_at: string;
+}
+
+export interface SupabaseTeamMembershipRow {
+  team_id: UUID;
+  ministry_id: UUID;
+  user_id: UUID;
+  status: SupabaseMinistryStatus;
+  created_at: string;
+}
+
+export interface SupabaseUserServiceRoleRow {
+  service_role_id: UUID;
+  ministry_id: UUID;
+  user_id: UUID;
+  status: SupabaseMinistryStatus;
+  created_at: string;
+}
+
+export interface SupabaseMinistryJoinRequestRow {
+  id: UUID;
+  organization_id: UUID;
+  ministry_id: UUID;
+  user_id: UUID;
+  status: SupabaseJoinRequestStatus;
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by: UUID | null;
+}
+
+export type SupabaseEventStatus = 'scheduled' | 'cancelled' | 'completed';
+export type SupabaseEventSeriesStatus = 'active' | 'archived';
+export type SupabaseEventMinistryStatus = 'active' | 'cancelled';
+export type SupabaseRecurringFrequency = 'daily' | 'weekly' | 'monthly';
+export type SupabaseRecurringScope = 'single' | 'next' | 'following' | 'future';
+export type SupabasePlanningRevisionStatus = 'draft' | 'published' | 'superseded' | 'cancelled';
+export type SupabasePublicationBatchStatus = 'published' | 'cancelled';
+export type SupabaseAssignmentStatus =
+  | 'pending'
+  | 'confirmed'
+  | 'rejected'
+  | 'replacement_requested'
+  | 'cancelled';
+export type SupabasePublishedAssignmentStatus = SupabaseAssignmentStatus;
+
+export interface SupabaseEventRow {
+  id: UUID;
+  organization_id: UUID;
+  series_id: UUID | null;
+  recurrence_key: string | null;
+  name: string;
+  event_type: string | null;
+  description: string | null;
+  location: string | null;
+  instructions: string | null;
+  starts_at: string;
+  ends_at: string;
+  arrival_at: string | null;
+  rehearsal_starts_at: string | null;
+  rehearsal_ends_at: string | null;
+  status: SupabaseEventStatus;
+  created_by: UUID;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabaseEventSeriesRow {
+  id: UUID;
+  organization_id: UUID;
+  name: string;
+  description: string | null;
+  start_date: string;
+  end_date: string;
+  timezone: string;
+  recurrence_rule: string | null;
+  meeting_times: string[];
+  exceptions: string[];
+  duration_minutes: number;
+  location: string | null;
+  instructions: string | null;
+  status: SupabaseEventSeriesStatus;
+  created_by: UUID;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabaseEventMinistryRow {
+  id: UUID;
+  organization_id: UUID;
+  event_id: UUID;
+  ministry_id: UUID;
+  arrival_at: string | null;
+  preparation_starts_at: string | null;
+  rehearsal_starts_at: string | null;
+  rehearsal_ends_at: string | null;
+  instructions: string | null;
+  status: SupabaseEventMinistryStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabasePlanningRevisionRow {
+  id: UUID;
+  organization_id: UUID;
+  event_id: UUID;
+  ministry_id: UUID;
+  version: number;
+  status: SupabasePlanningRevisionStatus;
+  publication_batch_id: UUID | null;
+  created_by: UUID;
+  published_by: UUID | null;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabaseEventRequirementRow {
+  id: UUID;
+  planning_revision_id: UUID;
+  event_id: UUID;
+  ministry_id: UUID;
+  service_role_id: UUID;
+  team_id: UUID | null;
+  required_count: number;
+  arrival_at: string | null;
+  starts_at: string | null;
+  ends_at: string | null;
+  instructions: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabasePublicAssignmentRow {
+  id: UUID;
+  logical_assignment_id: UUID | null;
+  planning_revision_id: UUID;
+  event_requirement_id: UUID | null;
+  event_id: UUID;
+  ministry_id: UUID;
+  service_role_id: UUID;
+  user_id: UUID | null;
+  slot_number: number;
+  arrival_at: string | null;
+  starts_at: string;
+  ends_at: string;
+  status: SupabaseAssignmentStatus;
+  version: number;
+  assigned_by: UUID | null;
+  published_at: string | null;
+  confirmed_at: string | null;
+  responded_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabasePublicationBatchRow {
+  id: UUID;
+  organization_id: UUID;
+  ministry_id: UUID;
+  period_start: string;
+  period_end: string;
+  published_by: UUID;
+  published_at: string;
+  status: SupabasePublicationBatchStatus;
+}
+
+export interface SupabaseAvailableServerRow {
+  user_id: UUID;
+  full_name: string;
+  avatar_url: string | null;
+}
+
+export type SupabaseAssignmentWarningCode =
+  | 'monthly_overload'
+  | 'consecutive_weeks'
+  | 'multiple_meetings'
+  | string;
+
+export interface SupabaseAssignmentWarningsResult {
+  user_id: UUID;
+  event_id: UUID;
+  monthly_turns: number;
+  consecutive_weeks: number;
+  same_day_meetings: number;
+  warnings: SupabaseAssignmentWarningCode[];
+}
+
+export interface SupabaseMyCalendarRow {
+  assignment_id: UUID;
+  assignment_version: number;
+  event_id: UUID;
+  event_name: string;
+  event_type: string | null;
+  event_status: SupabaseEventStatus;
+  event_date: string;
+  ministry_id: UUID;
+  ministry_name: string;
+  ministry_color: string | null;
+  role_id: UUID;
+  role_name: string;
+  team_id: UUID | null;
+  team_name: string | null;
+  location: string | null;
+  event_instructions: string | null;
+  role_instructions: string | null;
+  arrival_at: string | null;
+  starts_at: string;
+  ends_at: string;
+  assignment_status: SupabaseAssignmentStatus;
+  confirmed_at: string | null;
+  responded_at: string | null;
+}
+
+export type SupabaseAvailabilityStatus = 'active' | 'cancelled';
+
+export interface SupabaseAvailabilityRow {
+  id: UUID;
+  organization_id: UUID;
+  user_id: UUID;
+  starts_at: string;
+  ends_at: string;
+  all_day: boolean;
+  timezone: string;
+  is_recurring: boolean;
+  recurrence_rule: string | null;
+  recurrence_until: string | null;
+  recurrence_group_id: UUID | null;
+  recurrence_pattern: string | null;
+  status: SupabaseAvailabilityStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabaseRecurringAvailabilityResult {
+  success: boolean;
+  group_id: UUID;
+  occurrences_created: number;
+  pattern: string | null;
+}
+
+export interface SupabaseOrganizationSettings {
+  availability_deadline_day?: number;
+  monthly_turn_warning?: number;
+  consecutive_weeks_warning?: number;
+  reminder_hours?: number;
+  warn_double_meeting?: boolean;
+  [key: string]: unknown;
+}
+
+export type SupabaseReplacementStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'cancelled'
+  | 'completed';
+
+export interface SupabaseReplacementRequestRow {
+  id: UUID;
+  assignment_id: UUID;
+  requested_by: UUID;
+  proposed_user_id: UUID | null;
+  replacement_assignment_id: UUID | null;
+  reason: string | null;
+  status: SupabaseReplacementStatus;
+  resolved_by: UUID | null;
+  resolution_notes: string | null;
+  created_at: string;
+  resolved_at: string | null;
+  updated_at: string;
+}
+
 export interface OrganizationMembership {
   id: UUID;
   organization_id: UUID;

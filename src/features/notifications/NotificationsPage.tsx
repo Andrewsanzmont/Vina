@@ -3,11 +3,32 @@ import { Link } from 'react-router-dom';
 import { Bell, CheckCheck, Clock, Mail } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { ModuleNotEnabledNotice } from '../../components/ui/ModuleNotEnabledNotice';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { utcIsoToLocalSantiago } from '../../utils/datetime';
 
 export const NotificationsPage: React.FC = () => {
+  const { isSupabaseAuth, currentUser } = usePlatform();
+  if (isSupabaseAuth) {
+    if (!currentUser) return null;
+    return (
+      <AppShell
+        title="Centro de notificaciones"
+        subtitle="0 sin leer · Avisos en aplicación y recordatorios"
+        maxWidthClass="max-w-4xl"
+      >
+        <ModuleNotEnabledNotice
+          title="Centro de notificaciones aún no conectado a Supabase"
+          description="Las notificaciones en aplicación y recordatorios automáticos todavía no están conectados a Supabase en esta etapa. No tienes notificaciones reales registradas."
+        />
+      </AppShell>
+    );
+  }
+  return <DemoNotificationsPage />;
+};
+
+const DemoNotificationsPage: React.FC = () => {
   const { db, currentUser, updateDatabase } = usePlatform();
   const { showToast } = useToast();
 

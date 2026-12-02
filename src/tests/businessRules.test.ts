@@ -29,6 +29,75 @@ import {
   translateValidateUserRpcError,
   type SupabaseAdminUserRecord,
 } from '../services/supabase/supabaseUsersService';
+import {
+  buildMinistryAreaTree,
+  getDescendantAreaIds,
+  translateSupabaseMinistryError,
+} from '../services/supabase/supabaseMinistriesService';
+import {
+  buildCreateEventRpcParams,
+  buildCreateRecurringEventsRpcParams,
+  buildManageRecurringEventsRpcParams,
+  buildRecurringPreviewOccurrences,
+  buildUpdateEventRpcParams,
+  formatSupabaseEventLocalTimes,
+  PUBLIC_ASSIGNMENT_SELECT_COLUMNS,
+  translateSupabaseEventError,
+} from '../services/supabase/supabaseEventsService';
+import {
+  ASSIGNMENT_SAFE_SELECT_COLUMNS,
+  buildAssignServerRpcParams,
+  buildCreatePlanningDraftRpcParams,
+  buildDiscardPlanningDraftRpcParams,
+  buildGetAssignmentWarningsRpcParams,
+  buildGetAvailableServersRpcParams,
+  buildPublishPlanningRpcParams,
+  buildRemoveAssignmentRpcParams,
+  buildSaveEventRequirementRpcParams,
+  computeCopiedRequirementTimes,
+  computePublishPreviewSummary,
+  derivePlanningStatus,
+  formatAssignmentStatusLabel,
+  formatAssignmentWarningLabel,
+  translateSupabasePlanningError,
+} from '../services/supabase/supabasePlanningService';
+import {
+  buildGetMyCalendarRpcParams,
+  buildRespondAssignmentRpcParams,
+  buildRespondAssignmentsRpcParams,
+  isStaleAssignmentVersionError,
+  translateSupabaseServiceError,
+} from '../services/supabase/supabasePersonalCalendarService';
+import {
+  buildCancelAvailabilityRpcParams,
+  buildCancelRecurringAvailabilityRpcParams,
+  buildFullDayUtcBoundsSantiago,
+  buildLocalTimestampNoOffset,
+  buildSaveAvailabilityRpcParams,
+  buildSaveRecurringAvailabilityRpcParams,
+  doSupabaseAvailabilityAndShiftOverlap,
+  groupSupabaseAvailabilities,
+} from '../services/supabase/supabaseAvailabilityService';
+import {
+  buildReplaceAssignmentRpcParams,
+  buildRequestReplacementRpcParams,
+  buildResolveReplacementRpcParams,
+  formatSupabaseReplacementStatusLabel,
+  getEligibleReplacementCandidates,
+  REPLACEMENT_REQUEST_SELECT_COLUMNS,
+} from '../services/supabase/supabaseReplacementsService';
+import type {
+  SupabaseAvailabilityRow,
+  SupabaseEventRequirementRow,
+  SupabaseEventRow,
+  SupabaseMinistryAreaRow,
+  SupabaseMinistryMembershipRow,
+  SupabasePlanningRevisionRow,
+  SupabaseProfileRow,
+  SupabasePublicAssignmentRow,
+  SupabaseTeamMembershipRow,
+  SupabaseUserServiceRoleRow,
+} from '../types/domain';
 import { localSantiagoToUtcIso, utcIsoToLocalSantiago } from '../utils/datetime';
 import { createUuid } from '../lib/uuid';
 
@@ -787,5 +856,733 @@ describe('Viña Connect — Reglas de negocio críticas', () => {
     expect(translateValidateUserRpcError('permission denied for function vc_validate_user')).toContain(
       'administrador general'
     );
+  });
+
+  it('23. Estructura jerárquica de subáreas reales (buildMinistryAreaTree y getDescendantAreaIds) ordena niveles y evita ciclos', () => {
+    const sampleAreas: SupabaseMinistryAreaRow[] = [
+      {
+        id: 'area-cuerdas',
+        ministry_id: 'min-1',
+        parent_area_id: 'area-instrumentos',
+        name: 'Cuerdas',
+        description: null,
+        status: 'active',
+        created_at: '2026-12-01T10:00:00Z',
+      },
+      {
+        id: 'area-voces',
+        ministry_id: 'min-1',
+        parent_area_id: null,
+        name: 'Voces',
+        description: null,
+        status: 'active',
+        created_at: '2026-12-01T10:00:00Z',
+      },
+      {
+        id: 'area-instrumentos',
+        ministry_id: 'min-1',
+        parent_area_id: null,
+        name: 'Instrumentos',
+        description: null,
+        status: 'active',
+        created_at: '2026-12-01T10:00:00Z',
+      },
+      {
+        id: 'area-antigua',
+        ministry_id: 'min-1',
+        parent_area_id: 'area-instrumentos',
+        name: 'Archivo antiguo',
+        description: null,
+        status: 'archived',
+        created_at: '2026-12-01T10:00:00Z',
+      },
+    ];
+
+    const fullTree = buildMinistryAreaTree(sampleAreas);
+    expect(fullTree.map((n) => `${n.depth}:${n.area.name}`)).toEqual([
+      '0:Instrumentos',
+      '1:Archivo antiguo',
+      '1:Cuerdas',
+      '0:Voces',
+    ]);
+
+    const activeOnlyTree = buildMinistryAreaTree(sampleAreas, { includeArchived: false });
+    expect(activeOnlyTree).toHaveLength(3);
+    expect(activeOnlyTree.some((n) => n.area.status === 'archived')).toBe(false);
+
+    const descendants = getDescendantAreaIds(sampleAreas, 'area-instrumentos');
+    expect(descendants.has('area-cuerdas')).toBe(true);
+    expect(descendants.has('area-antigua')).toBe(true);
+    expect(descendants.has('area-instrumentos')).toBe(false);
+    expect(descendants.has('area-voces')).toBe(false);
+  });
+
+  it('24. Traduce errores de Supabase/RPC del módulo de ministerios a mensajes claros en español', () => {
+    expect(translateSupabaseMinistryError('Circular reference detected on parent_area_id')).toContain(
+      'jerarquía circular'
+    );
+    expect(translateSupabaseMinistryError('duplicate key value violates unique constraint (23505)')).toContain(
+      'Ya existe'
+    );
+    expect(translateSupabaseMinistryError('new row violates row-level security policy (42501)')).toContain(
+      'permisos suficientes'
+    );
+    expect(translateSupabaseMinistryError('User must be an active member of organization')).toContain(
+      'usuarios activos'
+    );
+    expect(translateSupabaseMinistryError('Failed to fetch')).toContain('No se pudo conectar con Supabase');
+  });
+
+  it('25. Vista previa recurrente Etapa 4 (Supabase): 52 domingos 2027 (104 reuniones), DST Chile, quincenal, mensual día 31, diaria, excepciones y límite 731 días', () => {
+    const annualSundays = buildRecurringPreviewOccurrences({
+      startDateLocal: '2027-01-03',
+      endDateLocal: '2027-12-26',
+      frequency: 'weekly',
+      interval: 1,
+      weekdays: [0],
+      meetingTimesLocal: ['09:30', '12:30'],
+      durationMinutes: 105,
+      exceptionDatesLocal: [],
+    });
+    expect(annualSundays.isValid).toBe(true);
+    expect(annualSundays.totalDatesCount).toBe(52);
+    expect(annualSundays.totalMeetingsCount).toBe(104);
+    expect(annualSundays.meetingTimesRpc).toEqual(['09:30:00', '12:30:00']);
+    // Verificar DST en preview: enero 2027 (UTC-3) y julio 2027 (UTC-4)
+    const janOcc = annualSundays.occurrences.find(
+      (o) => o.dateLocal === '2027-01-03' && o.startTimeLocal === '09:30'
+    )!;
+    const julOcc = annualSundays.occurrences.find(
+      (o) => o.dateLocal === '2027-07-04' && o.startTimeLocal === '09:30'
+    )!;
+    expect(janOcc.startsAtUtc).toBe('2027-01-03T12:30:00.000Z');
+    expect(julOcc.startsAtUtc).toBe('2027-07-04T13:30:00.000Z');
+
+    // Con excepción aplicada
+    const withException = buildRecurringPreviewOccurrences({
+      startDateLocal: '2027-01-03',
+      endDateLocal: '2027-01-24',
+      frequency: 'weekly',
+      interval: 1,
+      weekdays: [0],
+      meetingTimesLocal: ['09:30'],
+      durationMinutes: 105,
+      exceptionDatesLocal: ['2027-01-10'],
+    });
+    expect(withException.selectedDates).toEqual(['2027-01-03', '2027-01-17', '2027-01-24']);
+    expect(withException.excludedDatesUsed).toEqual(['2027-01-10']);
+
+    // Quincenal mapea a weekly con interval 2
+    const biweekly = buildRecurringPreviewOccurrences({
+      startDateLocal: '2027-01-03',
+      endDateLocal: '2027-01-31',
+      frequency: 'biweekly',
+      interval: 1,
+      weekdays: [0],
+      meetingTimesLocal: ['10:00'],
+      durationMinutes: 90,
+      exceptionDatesLocal: [],
+    });
+    expect(biweekly.rpcFrequency).toBe('weekly');
+    expect(biweekly.rpcInterval).toBe(2);
+    expect(biweekly.selectedDates).toEqual(['2027-01-03', '2027-01-17', '2027-01-31']);
+
+    // Mensual día 31 omite febrero y abril (nunca ajusta a 28/30)
+    const monthly31 = buildRecurringPreviewOccurrences({
+      startDateLocal: '2027-01-31',
+      endDateLocal: '2027-05-31',
+      frequency: 'monthly',
+      interval: 1,
+      weekdays: [],
+      meetingTimesLocal: ['19:30'],
+      durationMinutes: 120,
+      exceptionDatesLocal: [],
+    });
+    expect(monthly31.selectedDates).toEqual(['2027-01-31', '2027-03-31', '2027-05-31']);
+
+    // Diaria
+    const daily = buildRecurringPreviewOccurrences({
+      startDateLocal: '2027-02-01',
+      endDateLocal: '2027-02-05',
+      frequency: 'daily',
+      interval: 2,
+      weekdays: [],
+      meetingTimesLocal: ['20:00'],
+      durationMinutes: 60,
+      exceptionDatesLocal: [],
+    });
+    expect(daily.selectedDates).toEqual(['2027-02-01', '2027-02-03', '2027-02-05']);
+
+    // Límite estricto de 731 días
+    const overLimit = buildRecurringPreviewOccurrences({
+      startDateLocal: '2027-01-01',
+      endDateLocal: '2029-01-05',
+      frequency: 'weekly',
+      interval: 1,
+      weekdays: [0],
+      meetingTimesLocal: ['09:30'],
+      durationMinutes: 105,
+      exceptionDatesLocal: [],
+    });
+    expect(overLimit.isValid).toBe(false);
+    expect(overLimit.validationError).toContain('731 días');
+  });
+
+  it('26. Parámetros exactos de RPCs de eventos, conversión Chile local y proyección segura sin columna privada notes', () => {
+    // Nunca consultar select('*') ni `notes` en assignments
+    expect(PUBLIC_ASSIGNMENT_SELECT_COLUMNS).not.toContain('*');
+    expect(PUBLIC_ASSIGNMENT_SELECT_COLUMNS).not.toMatch(/\bnotes\b/);
+
+    const createPayload = buildCreateEventRpcParams({
+      name: 'Noche de Oración',
+      startsAtIso: localSantiagoToUtcIso('2026-07-10', '19:30'),
+      endsAtIso: localSantiagoToUtcIso('2026-07-10', '21:30'),
+      eventType: 'Reunión especial',
+      ministryIds: ['min-1'],
+    });
+    expect(createPayload.p_organization_id).toBe('d305a995-0e4b-4b09-a095-7d02a2a17f01');
+    expect(createPayload.p_starts_at).toBe('2026-07-10T23:30:00.000Z'); // invierno UTC-4
+
+    const recPayload = buildCreateRecurringEventsRpcParams({
+      seriesId: 'series-123',
+      name: 'Culto Dominical',
+      startDateLocal: '2027-01-03',
+      endDateLocal: '2027-12-26',
+      meetingTimesLocal: ['12:30', '09:30'],
+      frequency: 'weekly',
+      interval: 1,
+      weekdays: [0],
+      durationMinutes: 105,
+      ministryIds: ['min-1'],
+      exceptionDatesLocal: ['2027-09-19'],
+      arrivalMinutes: 75,
+    });
+    expect(recPayload.p_meeting_times).toEqual(['09:30:00', '12:30:00']);
+    expect(recPayload.p_series_id).toBe('series-123');
+    expect(recPayload.p_weekdays).toEqual([0]);
+
+    const updatePayload = buildUpdateEventRpcParams({
+      eventId: 'ev-1',
+      name: 'Culto Editado',
+      startsAtIso: '2026-01-11T12:30:00.000Z',
+      endsAtIso: '2026-01-11T14:15:00.000Z',
+    });
+    expect(updatePayload.p_event_id).toBe('ev-1');
+    expect(updatePayload.p_arrival_at).toBeNull();
+
+    const managePayload = buildManageRecurringEventsRpcParams({
+      eventId: 'ev-2',
+      scope: 'following',
+      action: 'edit',
+      sameSlot: true,
+      shiftMinutes: 30,
+      newDurationMinutes: 120,
+      newName: 'Culto Matinal',
+    });
+    expect(managePayload).toEqual({
+      p_event_id: 'ev-2',
+      p_scope: 'following',
+      p_action: 'edit',
+      p_same_slot: true,
+      p_shift_minutes: 30,
+      p_new_duration_minutes: 120,
+      p_new_name: 'Culto Matinal',
+      p_new_location: null,
+      p_new_instructions: null,
+    });
+
+    const local = formatSupabaseEventLocalTimes({
+      starts_at: '2026-01-11T12:30:00.000Z',
+      ends_at: '2026-01-11T14:15:00.000Z',
+      arrival_at: '2026-01-11T11:15:00.000Z',
+      rehearsal_starts_at: null,
+      rehearsal_ends_at: null,
+    });
+    expect(local.dateLocal).toBe('2026-01-11');
+    expect(local.startTimeLocal).toBe('09:30');
+    expect(local.endTimeLocal).toBe('11:15');
+    expect(local.arrivalTimeLocal).toBe('08:15');
+
+    expect(translateSupabaseEventError('permission denied for function vc_create_event')).toContain(
+      'administrador general'
+    );
+    expect(translateSupabaseEventError('El rango excede 731 días')).toContain('731 días');
+    expect(translateSupabaseEventError('Cannot edit past events')).toContain('pasado');
+    expect(translateSupabaseEventError('Failed to fetch')).toContain('Error de conexión con Supabase');
+  });
+
+  it('27. Planificador Etapa 5 (Supabase): estados de planificación, proyección segura sin notes y parámetros exactos de las 8 RPCs', () => {
+    expect(ASSIGNMENT_SAFE_SELECT_COLUMNS).not.toContain('*');
+    expect(ASSIGNMENT_SAFE_SELECT_COLUMNS).not.toMatch(/\bnotes\b/);
+
+    const draftRev: SupabasePlanningRevisionRow = {
+      id: 'rev-draft',
+      organization_id: 'org-1',
+      event_id: 'ev-1',
+      ministry_id: 'min-1',
+      version: 2,
+      status: 'draft',
+      publication_batch_id: null,
+      created_by: 'u-1',
+      published_by: null,
+      published_at: null,
+      created_at: '2026-12-01T10:00:00Z',
+      updated_at: '2026-12-01T10:00:00Z',
+    };
+    const pubRev: SupabasePlanningRevisionRow = {
+      ...draftRev,
+      id: 'rev-pub',
+      version: 1,
+      status: 'published',
+      publication_batch_id: 'batch-1',
+      published_by: 'u-1',
+      published_at: '2026-12-01T09:00:00Z',
+    };
+
+    expect(derivePlanningStatus(null, null)).toBe('unplanned');
+    expect(derivePlanningStatus(draftRev, null)).toBe('draft');
+    expect(derivePlanningStatus(null, pubRev)).toBe('published');
+    expect(derivePlanningStatus(draftRev, pubRev)).toBe('draft_with_pending_changes');
+
+    expect(buildCreatePlanningDraftRpcParams({ eventId: 'ev-1', ministryId: 'min-1' })).toEqual({
+      p_event_id: 'ev-1',
+      p_ministry_id: 'min-1',
+    });
+
+    expect(
+      buildSaveEventRequirementRpcParams({
+        revisionId: 'rev-draft',
+        roleId: 'role-1',
+        requiredCount: 3,
+        teamId: 'team-1',
+        requirementId: null,
+        arrivalAtIso: null,
+        startsAtIso: '2026-12-06T12:30:00.000Z',
+        endsAtIso: '2026-12-06T14:15:00.000Z',
+        instructions: '  Llegar temprano  ',
+      })
+    ).toEqual({
+      p_revision_id: 'rev-draft',
+      p_role_id: 'role-1',
+      p_required_count: 3,
+      p_team_id: 'team-1',
+      p_requirement_id: null,
+      p_arrival_at: null,
+      p_starts_at: '2026-12-06T12:30:00.000Z',
+      p_ends_at: '2026-12-06T14:15:00.000Z',
+      p_instructions: 'Llegar temprano',
+    });
+
+    expect(buildGetAvailableServersRpcParams({ requirementId: 'req-1', slotNumber: 2 })).toEqual({
+      p_requirement_id: 'req-1',
+      p_slot_number: 2,
+    });
+
+    expect(buildGetAssignmentWarningsRpcParams({ requirementId: 'req-1', userId: 'u-5' })).toEqual({
+      p_requirement_id: 'req-1',
+      p_user_id: 'u-5',
+    });
+
+    expect(
+      buildAssignServerRpcParams({ requirementId: 'req-1', userId: 'u-5', slotNumber: 1 })
+    ).toEqual({
+      p_requirement_id: 'req-1',
+      p_user_id: 'u-5',
+      p_slot_number: 1,
+    });
+
+    expect(buildRemoveAssignmentRpcParams({ assignmentId: 'asg-1' })).toEqual({
+      p_assignment_id: 'asg-1',
+    });
+
+    expect(buildDiscardPlanningDraftRpcParams({ revisionId: 'rev-draft' })).toEqual({
+      p_revision_id: 'rev-draft',
+    });
+
+    expect(
+      buildPublishPlanningRpcParams({
+        ministryId: 'min-1',
+        revisionIds: ['rev-1', 'rev-2', 'rev-1'],
+      })
+    ).toEqual({
+      p_ministry_id: 'min-1',
+      p_revision_ids: ['rev-1', 'rev-2'],
+    });
+  });
+
+  it('28. Planificador Etapa 5: vista previa de publicación, copia de horarios DST Chile y traducción de errores', () => {
+    const ev1: SupabaseEventRow = {
+      id: 'ev-1',
+      organization_id: 'org-1',
+      series_id: null,
+      recurrence_key: null,
+      name: 'Culto 09:30',
+      event_type: 'Reunión dominical',
+      description: null,
+      location: 'Templo Central',
+      instructions: null,
+      starts_at: '2026-12-06T12:30:00.000Z',
+      ends_at: '2026-12-06T14:15:00.000Z',
+      arrival_at: null,
+      rehearsal_starts_at: null,
+      rehearsal_ends_at: null,
+      status: 'scheduled',
+      created_by: 'u-1',
+      created_at: '2026-12-01T10:00:00Z',
+      updated_at: '2026-12-01T10:00:00Z',
+    };
+
+    const draftRev: SupabasePlanningRevisionRow = {
+      id: 'rev-1',
+      organization_id: 'org-1',
+      event_id: 'ev-1',
+      ministry_id: 'min-1',
+      version: 1,
+      status: 'draft',
+      publication_batch_id: null,
+      created_by: 'u-1',
+      published_by: null,
+      published_at: null,
+      created_at: '2026-12-01T10:00:00Z',
+      updated_at: '2026-12-01T10:00:00Z',
+    };
+
+    const req1: SupabaseEventRequirementRow = {
+      id: 'req-1',
+      planning_revision_id: 'rev-1',
+      event_id: 'ev-1',
+      ministry_id: 'min-1',
+      service_role_id: 'role-1',
+      team_id: null,
+      required_count: 3,
+      arrival_at: null,
+      starts_at: null,
+      ends_at: null,
+      instructions: null,
+      created_at: '2026-12-01T10:00:00Z',
+      updated_at: '2026-12-01T10:00:00Z',
+    };
+
+    const asgBase: Omit<SupabasePublicAssignmentRow, 'id' | 'slot_number' | 'user_id' | 'status'> = {
+      logical_assignment_id: null,
+      planning_revision_id: 'rev-1',
+      event_requirement_id: 'req-1',
+      event_id: 'ev-1',
+      ministry_id: 'min-1',
+      service_role_id: 'role-1',
+      arrival_at: '2026-12-06T11:30:00.000Z',
+      starts_at: '2026-12-06T12:30:00.000Z',
+      ends_at: '2026-12-06T14:15:00.000Z',
+      version: 1,
+      assigned_by: 'u-1',
+      published_at: null,
+      confirmed_at: null,
+      responded_at: null,
+      created_at: '2026-12-01T10:00:00Z',
+      updated_at: '2026-12-01T10:00:00Z',
+    };
+
+    const preview = computePublishPreviewSummary({
+      ministryId: 'min-1',
+      ministryName: 'Alabanza',
+      periodLabel: 'Diciembre 2026',
+      items: [
+        {
+          event: ev1,
+          draftRevision: draftRev,
+          requirements: [req1],
+          assignments: [
+            { ...asgBase, id: 'a1', slot_number: 1, user_id: 'u-1', status: 'pending' },
+            { ...asgBase, id: 'a2', slot_number: 2, user_id: 'u-1', status: 'confirmed' },
+            { ...asgBase, id: 'a3', slot_number: 3, user_id: 'u-2', status: 'cancelled' },
+          ],
+        },
+      ],
+    });
+
+    expect(preview.totalSlots).toBe(3);
+    expect(preview.coveredSlots).toBe(2);
+    expect(preview.vacantSlots).toBe(1);
+    expect(preview.uniqueServersCount).toBe(1);
+
+    // Copia de horarios desde verano (UTC-3: 09:00 local = 12:00 UTC) hacia invierno (UTC-4: 09:00 local = 13:00 UTC)
+    const copied = computeCopiedRequirementTimes(
+      {
+        arrival_at: '2027-01-03T12:00:00.000Z',
+        starts_at: null,
+        ends_at: null,
+      },
+      '2027-07-04'
+    );
+    expect(copied.arrivalAtIso).toBe('2027-07-04T13:00:00.000Z');
+    expect(copied.startsAtIso).toBeNull();
+    expect(copied.endsAtIso).toBeNull();
+
+    expect(formatAssignmentWarningLabel('monthly_overload')).toContain('Sobrecarga mensual');
+    expect(formatAssignmentWarningLabel('consecutive_weeks')).toContain('Semanas consecutivas');
+    expect(formatAssignmentWarningLabel('multiple_meetings')).toContain('Múltiples reuniones');
+    expect(formatAssignmentStatusLabel('replacement_requested')).toBe('Reemplazo solicitado');
+
+    expect(
+      translateSupabasePlanningError(
+        'No se puede reducir required_count porque existen asignaciones ocupadas en cupos superiores'
+      )
+    ).toContain('Retira primero las asignaciones afectadas');
+    expect(translateSupabasePlanningError('permission denied (42501)')).toContain('permisos suficientes');
+    expect(translateSupabasePlanningError('Failed to fetch')).toContain('No se pudo conectar con Supabase');
+  });
+
+  it('27. Etapa 6 Calendario personal: parámetros vc_get_my_calendar, respuesta individual/en lote (1..200) y versión desactualizada', () => {
+    const calParams = buildGetMyCalendarRpcParams({
+      startDate: '2026-12-01',
+      endDate: '2026-12-31',
+      includeInactive: true,
+    });
+    expect(calParams.p_start_date).toBe('2026-12-01');
+    expect(calParams.p_end_date).toBe('2026-12-31');
+    expect(calParams.p_include_inactive).toBe(true);
+
+    const single = buildRespondAssignmentRpcParams({
+      assignmentId: 'asg-1',
+      version: 2,
+      accepted: true,
+    });
+    expect(single).toEqual({
+      p_assignment_id: 'asg-1',
+      p_version: 2,
+      p_accepted: true,
+    });
+
+    expect(() =>
+      buildRespondAssignmentRpcParams({ assignmentId: 'asg-1', version: 0, accepted: true })
+    ).toThrow(/versión/i);
+
+    const batch = buildRespondAssignmentsRpcParams([
+      { assignmentId: 'a-1', version: 1, accepted: true },
+      { assignmentId: 'a-2', version: 3, accepted: false },
+    ]);
+    expect(batch.p_responses).toEqual([
+      { assignment_id: 'a-1', version: 1, accepted: true },
+      { assignment_id: 'a-2', version: 3, accepted: false },
+    ]);
+
+    expect(() => buildRespondAssignmentsRpcParams([])).toThrow(/1 y 200/);
+    const tooMany = Array.from({ length: 201 }, (_, idx) => ({
+      assignmentId: `a-${idx}`,
+      version: 1,
+      accepted: true,
+    }));
+    expect(() => buildRespondAssignmentsRpcParams(tooMany)).toThrow(/1 y 200/);
+
+    expect(isStaleAssignmentVersionError('Assignment version mismatch')).toBe(true);
+    expect(translateSupabaseServiceError('Assignment version mismatch')).toContain(
+      'versión desactualizada'
+    );
+  });
+
+  it('28. Etapa 6 Disponibilidad: límites día completo en America/Santiago (DST), recurrencias sin offset UTC y agrupación por recurrence_group_id', () => {
+    // Día completo único en verano de Chile (UTC-3): 2026-12-20 00:00 -> 2026-12-21 00:00 local
+    const summerDay = buildFullDayUtcBoundsSantiago('2026-12-20', '2026-12-20');
+    expect(summerDay.startsAtUtc).toBe('2026-12-20T03:00:00.000Z');
+    expect(summerDay.endsAtUtc).toBe('2026-12-21T03:00:00.000Z');
+
+    // Día completo único en invierno de Chile (UTC-4): 2027-07-11 00:00 -> 2027-07-12 00:00 local
+    const winterDay = buildFullDayUtcBoundsSantiago('2027-07-11', '2027-07-11');
+    expect(winterDay.startsAtUtc).toBe('2027-07-11T04:00:00.000Z');
+    expect(winterDay.endsAtUtc).toBe('2027-07-12T04:00:00.000Z');
+
+    const saveParams = buildSaveAvailabilityRpcParams({
+      startsAtUtc: summerDay.startsAtUtc,
+      endsAtUtc: summerDay.endsAtUtc,
+      allDay: true,
+      availabilityId: null,
+    });
+    expect(saveParams.p_all_day).toBe(true);
+    expect(saveParams.p_availability_id).toBeNull();
+    expect(buildCancelAvailabilityRpcParams('av-1')).toEqual({ p_availability_id: 'av-1' });
+
+    // Timestamps locales sin Z ni offset UTC
+    expect(buildLocalTimestampNoOffset('2026-12-07', '00:00', '00')).toBe('2026-12-07T00:00:00');
+    const recParams = buildSaveRecurringAvailabilityRpcParams({
+      startDateLocal: '2026-12-07',
+      untilDateLocal: '2027-03-01',
+      weekdays: [0, 3, 0],
+      interval: 2,
+      allDay: true,
+    });
+    expect(recParams.p_local_start).toBe('2026-12-07T00:00:00');
+    expect(recParams.p_local_end).toBe('2026-12-07T23:59:59');
+    expect(recParams.p_weekdays).toEqual([0, 3]);
+    expect(recParams.p_interval).toBe(2);
+    expect(recParams.p_local_start.includes('Z')).toBe(false);
+    expect(buildCancelRecurringAvailabilityRpcParams('grp-1')).toEqual({ p_group_id: 'grp-1' });
+
+    // Superar 731 días debe fallar
+    expect(() =>
+      buildSaveRecurringAvailabilityRpcParams({
+        startDateLocal: '2026-12-01',
+        untilDateLocal: '2029-01-01',
+        weekdays: [0],
+        interval: 1,
+        allDay: true,
+      })
+    ).toThrow(/731/);
+
+    // Agrupar filas materializadas con is_recurring = false pero recurrence_group_id compartido
+    const rows: SupabaseAvailabilityRow[] = [
+      {
+        id: 'av-ind',
+        organization_id: 'org-1',
+        user_id: 'u-1',
+        starts_at: '2027-01-10T03:00:00.000Z',
+        ends_at: '2027-01-11T03:00:00.000Z',
+        all_day: true,
+        timezone: 'America/Santiago',
+        is_recurring: false,
+        recurrence_rule: null,
+        recurrence_until: null,
+        recurrence_group_id: null,
+        recurrence_pattern: null,
+        status: 'active',
+        created_at: '2026-12-01T00:00:00Z',
+        updated_at: '2026-12-01T00:00:00Z',
+      },
+      {
+        id: 'av-rec-1',
+        organization_id: 'org-1',
+        user_id: 'u-1',
+        starts_at: '2026-12-01T03:00:00.000Z',
+        ends_at: '2026-12-02T03:00:00.000Z',
+        all_day: true,
+        timezone: 'America/Santiago',
+        is_recurring: false,
+        recurrence_rule: 'FREQ=WEEKLY;BYDAY=MO',
+        recurrence_until: '2027-02-01',
+        recurrence_group_id: 'grp-1',
+        recurrence_pattern: 'Cada semana · Lun',
+        status: 'active',
+        created_at: '2026-11-25T00:00:00Z',
+        updated_at: '2026-11-25T00:00:00Z',
+      },
+      {
+        id: 'av-rec-2',
+        organization_id: 'org-1',
+        user_id: 'u-1',
+        starts_at: '2027-01-18T03:00:00.000Z',
+        ends_at: '2027-01-19T03:00:00.000Z',
+        all_day: true,
+        timezone: 'America/Santiago',
+        is_recurring: false,
+        recurrence_rule: 'FREQ=WEEKLY;BYDAY=MO',
+        recurrence_until: '2027-02-01',
+        recurrence_group_id: 'grp-1',
+        recurrence_pattern: 'Cada semana · Lun',
+        status: 'active',
+        created_at: '2026-11-25T00:00:00Z',
+        updated_at: '2026-11-25T00:00:00Z',
+      },
+    ];
+
+    const grouped = groupSupabaseAvailabilities(rows, '2026-12-10T12:00:00.000Z');
+    expect(grouped.individualRows).toHaveLength(1);
+    expect(grouped.recurringGroups).toHaveLength(1);
+    expect(grouped.recurringGroups[0].occurrences).toHaveLength(2);
+    expect(grouped.recurringGroups[0].futureOccurrencesCount).toBe(1);
+    expect(grouped.recurringGroups[0].pattern).toBe('Cada semana · Lun');
+
+    expect(
+      doSupabaseAvailabilityAndShiftOverlap(rows[0], {
+        arrival_at: '2027-01-10T12:00:00.000Z',
+        starts_at: '2027-01-10T12:30:00.000Z',
+        ends_at: '2027-01-10T14:00:00.000Z',
+      })
+    ).toBe(true);
+  });
+
+  it('29. Etapa 6 Reemplazos y proyecciones seguras: RPCs sin columnas inexistentes y sin notes en assignments', () => {
+    expect(REPLACEMENT_REQUEST_SELECT_COLUMNS.includes('*')).toBe(false);
+    expect(ASSIGNMENT_SAFE_SELECT_COLUMNS.includes('*')).toBe(false);
+    expect(ASSIGNMENT_SAFE_SELECT_COLUMNS.includes('notes')).toBe(false);
+
+    expect(formatSupabaseReplacementStatusLabel('pending')).toBe('Pendiente de revisión');
+    expect(formatSupabaseReplacementStatusLabel('approved')).toBe(
+      'Reemplazante asignado, esperando confirmación'
+    );
+    expect(formatSupabaseReplacementStatusLabel('completed')).toBe('Reemplazo confirmado');
+
+    expect(
+      buildRequestReplacementRpcParams({
+        assignmentId: 'asg-1',
+        proposedUserId: '',
+        reason: '  Viaje familiar  ',
+      })
+    ).toEqual({
+      p_assignment_id: 'asg-1',
+      p_proposed_user_id: null,
+      p_reason: 'Viaje familiar',
+    });
+
+    expect(
+      buildResolveReplacementRpcParams({
+        requestId: 'req-1',
+        approved: false,
+        replacementUserId: 'ignored-when-rejected',
+      })
+    ).toEqual({
+      p_request_id: 'req-1',
+      p_approved: false,
+      p_replacement_user_id: null,
+    });
+
+    expect(() =>
+      buildResolveReplacementRpcParams({
+        requestId: 'req-1',
+        approved: true,
+        replacementUserId: null,
+      })
+    ).toThrow(/seleccionar un reemplazante/i);
+
+    expect(
+      buildReplaceAssignmentRpcParams({
+        assignmentId: 'asg-2',
+        replacementUserId: 'u-3',
+      })
+    ).toEqual({
+      p_assignment_id: 'asg-2',
+      p_replacement_user_id: 'u-3',
+    });
+
+    // Filtro de candidatos habilitados por ministerio + función + equipo opcional (sin consultar disponibilidad privada)
+    const profilesById: Record<string, SupabaseProfileRow> = {
+      'u-1': { id: 'u-1', full_name: 'Original', avatar_url: null, created_at: '', updated_at: '' },
+      'u-2': { id: 'u-2', full_name: 'Ana Equipo A', avatar_url: null, created_at: '', updated_at: '' },
+      'u-3': { id: 'u-3', full_name: 'Luis Equipo B', avatar_url: null, created_at: '', updated_at: '' },
+    };
+    const memberships: SupabaseMinistryMembershipRow[] = [
+      { ministry_id: 'm1', organization_id: 'o1', user_id: 'u-1', status: 'active', created_at: '' },
+      { ministry_id: 'm1', organization_id: 'o1', user_id: 'u-2', status: 'active', created_at: '' },
+      { ministry_id: 'm1', organization_id: 'o1', user_id: 'u-3', status: 'active', created_at: '' },
+    ];
+    const roles: SupabaseUserServiceRoleRow[] = [
+      { ministry_id: 'm1', service_role_id: 'r1', user_id: 'u-1', status: 'active', created_at: '' },
+      { ministry_id: 'm1', service_role_id: 'r1', user_id: 'u-2', status: 'active', created_at: '' },
+      { ministry_id: 'm1', service_role_id: 'r1', user_id: 'u-3', status: 'active', created_at: '' },
+    ];
+    const teams: SupabaseTeamMembershipRow[] = [
+      { ministry_id: 'm1', team_id: 'team-a', user_id: 'u-2', status: 'active', created_at: '' },
+      { ministry_id: 'm1', team_id: 'team-b', user_id: 'u-3', status: 'active', created_at: '' },
+    ];
+
+    const teamScoped = getEligibleReplacementCandidates({
+      ministryId: 'm1',
+      serviceRoleId: 'r1',
+      teamId: 'team-a',
+      excludeUserId: 'u-1',
+      ministryMemberships: memberships,
+      userServiceRoles: roles,
+      teamMemberships: teams,
+      profilesById,
+    });
+    expect(teamScoped.map((p) => p.id)).toEqual(['u-2']);
   });
 });

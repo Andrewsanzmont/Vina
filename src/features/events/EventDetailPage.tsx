@@ -1,18 +1,1011 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarCheck, Edit3, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Calendar,
+  CalendarCheck,
+  Clock,
+  Edit3,
+  MapPin,
+  RefreshCw,
+  Repeat,
+  Trash2,
+} from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
-import { EmptyState } from '../../components/ui/EmptyState';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { ModuleNotEnabledNotice } from '../../components/ui/ModuleNotEnabledNotice';
 import { ConfirmationBadge, PlanningStatusBadge } from '../../components/ui/StatusBadge';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
+import { useSupabaseEventDetail, useSupabaseEvents } from '../../hooks/useSupabaseEvents';
+import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
+import { createUuid } from '../../lib/uuid';
 import { canCreateEvent, getManageableMinistryIds } from '../../services/permissions';
 import { applyEventUpdateWithScope, type SeriesEditScope } from '../../services/recurrenceService';
-import { formatDateLongEs, getTodayLocalSantiago } from '../../utils/datetime';
-import { createUuid } from '../../lib/uuid';
+import {
+  EVENT_TYPE_PRESETS,
+  formatSupabaseEventLocalTimes,
+} from '../../services/supabase/supabaseEventsService';
+import type { SupabaseRecurringScope } from '../../types/domain';
+import {
+  formatDateLongEs,
+  getTodayLocalSantiago,
+  localSantiagoToUtcIso,
+  utcIsoToLocalSantiago,
+} from '../../utils/datetime';
 
 export const EventDetailPage: React.FC = () => {
+  const { isSupabaseAuth, isSupabaseEvents, currentUser } = usePlatform();
+  if (isSupabaseEvents) {
+    if (!currentUser) return null;
+    return <SupabaseEventDetailPage />;
+  }
+  if (isSupabaseAuth) {
+    if (!currentUser) return null;
+    return (
+      <AppShell
+        title="Detalle de reunión"
+        headerActions={
+          <Link
+            to="/calendario"
+            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Calendario</span>
+          </Link>
+        }
+        maxWidthClass="max-w-5xl"
+      >
+        <ModuleNotEnabledNotice
+          title="Detalle de evento aún no conectado a Supabase"
+          description="El módulo de reuniones y planificación todavía no está conectado a Supabase en esta etapa."
+        />
+      </AppShell>
+    );
+  }
+  return <DemoEventDetailPage />;
+};
+
+function hhMmToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+const RECURRING_SCOPE_LABELS: Record<SupabaseRecurringScope, string> = {
+  single: 'Solo esta reunión',
+  next: 'Solo la próxima reunión futura de la serie',
+  following: 'Esta reunión y las siguientes',
+  future: 'Todas las reuniones futuras de la serie',
+};
+
+const SupabaseEventDetailPage: React.FC = () => {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const { currentUser, currentPermissions, isSupabasePlanning } = usePlatform();
+  const { showToast } = useToast();
+
+  const {
+    event,
+    series,
+    eventMinistries,
+    publishedRevisions,
+    publishedAssignments,
+    eventRequirements,
+    ministriesById,
+    serviceRolesById,
+    teamsById,
+    profilesById,
+    isLoading,
+    error,
+    refetch,
+  } = useSupabaseEventDetail(id);
+
+  const { updateEvent, manageRecurringEvents, cancelEvent, isMutating } = useSupabaseEvents();
+  const { ministries: allSbMinistries } = useSupabaseMinistries();
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [editConfirmStep, setEditConfirmStep] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelSeriesOpen, setCancelSeriesOpen] = useState(false);
+  const [cancelScope, setCancelScope] = useState<SupabaseRecurringScope>('single');
+  const [cancelSameSlot, setCancelSameSlot] = useState(true);
+
+  const [scope, setScope] = useState<SupabaseRecurringScope>('single');
+  const [sameSlot, setSameSlot] = useState(true);
+  const [editName, setEditName] = useState('');
+  const [editTypePreset, setEditTypePreset] = useState('Reunión especial');
+  const [editCustomType, setEditCustomType] = useState('');
+  const [editDate, setEditDate] = useState('');
+  const [editStart, setEditStart] = useState('');
+  const [editEnd, setEditEnd] = useState('');
+  const [editArrival, setEditArrival] = useState('');
+  const [editRehearsalStart, setEditRehearsalStart] = useState('');
+  const [editRehearsalEnd, setEditRehearsalEnd] = useState('');
+  const [editLocation, setEditLocation] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editInstructions, setEditInstructions] = useState('');
+  const [modalError, setModalError] = useState<string | null>(null);
+
+  const requirementById = useMemo(() => {
+    const map = new Map<string, (typeof eventRequirements)[number]>();
+    for (const r of eventRequirements) map.set(r.id, r);
+    return map;
+  }, [eventRequirements]);
+
+  if (!currentUser) return null;
+
+  const canManageEvents = canCreateEvent(currentUser, currentPermissions);
+  const activeMinistryIds = allSbMinistries
+    .filter((m) => m.status === 'active')
+    .map((m) => m.id);
+  const manageableIds = getManageableMinistryIds(
+    currentUser,
+    currentPermissions,
+    activeMinistryIds
+  );
+  const canSeePlannerControl = canManageEvents || manageableIds.length > 0;
+
+  if (isLoading) {
+    return (
+      <AppShell title="Detalle de reunión" maxWidthClass="max-w-5xl">
+        <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center text-body-md text-light-on-surface-muted">
+          Cargando ficha de la reunión desde Supabase...
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (error) {
+    return (
+      <AppShell title="Detalle de reunión" maxWidthClass="max-w-5xl">
+        <div className="rounded-xl border border-light-error bg-light-error-container/30 p-gutter-lg flex flex-col gap-gutter-sm">
+          <div className="flex items-start gap-2 text-body-md text-light-on-error-container dark:text-dark-on-error-container">
+            <AlertCircle className="w-5 h-5 text-light-error shrink-0 mt-0.5" />
+            <span>{error.message}</span>
+          </div>
+          <div className="flex gap-gutter-sm">
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong bg-light-surface font-label text-label-sm"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Reintentar</span>
+            </button>
+            <Link
+              to="/eventos"
+              className="px-gutter-sm py-gutter-xs rounded border border-light-outline-strong font-label text-label-sm"
+            >
+              Volver a eventos
+            </Link>
+          </div>
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (!event) {
+    return (
+      <AppShell title="Evento no encontrado" maxWidthClass="max-w-5xl">
+        <EmptyState
+          title="Evento no encontrado"
+          description="La reunión solicitada no existe o no pertenece a Iglesia Viña Los Ángeles."
+          action={
+            <Link
+              to="/eventos"
+              className="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md"
+            >
+              Volver a eventos
+            </Link>
+          }
+        />
+      </AppShell>
+    );
+  }
+
+  const local = formatSupabaseEventLocalTimes(event);
+  const isPastEvent = Date.parse(event.starts_at) <= Date.now();
+  const canModifyEvent = canManageEvents && event.status === 'scheduled' && !isPastEvent;
+
+  const currentDurationMinutes = Math.max(
+    1,
+    Math.round((Date.parse(event.ends_at) - Date.parse(event.starts_at)) / 60_000)
+  );
+
+  const openEditModal = () => {
+    setScope('single');
+    setSameSlot(true);
+    setEditName(event.name);
+    const currentType = (event.event_type ?? '').trim();
+    if (EVENT_TYPE_PRESETS.includes(currentType as (typeof EVENT_TYPE_PRESETS)[number])) {
+      setEditTypePreset(currentType);
+      setEditCustomType('');
+    } else if (currentType) {
+      setEditTypePreset('__custom__');
+      setEditCustomType(currentType);
+    } else {
+      setEditTypePreset('Reunión especial');
+      setEditCustomType('');
+    }
+    setEditDate(local.dateLocal);
+    setEditStart(local.startTimeLocal);
+    setEditEnd(local.endTimeLocal);
+    setEditArrival(local.arrivalTimeLocal ?? '');
+    setEditRehearsalStart(local.rehearsalStartTimeLocal ?? '');
+    setEditRehearsalEnd(local.rehearsalEndTimeLocal ?? '');
+    setEditLocation(event.location ?? '');
+    setEditDescription(event.description ?? '');
+    setEditInstructions(event.instructions ?? '');
+    setEditConfirmStep(false);
+    setModalError(null);
+    setEditOpen(true);
+  };
+
+  const handlePrepareEditConfirm = (e: React.FormEvent) => {
+    e.preventDefault();
+    setModalError(null);
+
+    if (!editName.trim()) {
+      setModalError('El nombre de la reunión es obligatorio.');
+      return;
+    }
+    if (!editStart || !editEnd || editStart >= editEnd) {
+      setModalError('La hora de término debe ser posterior a la hora de inicio.');
+      return;
+    }
+    if (scope === 'single') {
+      if (!editDate) {
+        setModalError('Selecciona la fecha de la reunión.');
+        return;
+      }
+      if (
+        editRehearsalStart &&
+        editRehearsalEnd &&
+        editRehearsalStart >= editRehearsalEnd
+      ) {
+        setModalError('La hora de término del ensayo debe ser posterior a su inicio.');
+        return;
+      }
+      if (editTypePreset === '__custom__' && !editCustomType.trim()) {
+        setModalError('Escribe el tipo de evento personalizado.');
+        return;
+      }
+    }
+
+    setEditConfirmStep(true);
+  };
+
+  const handleConfirmSaveEdit = async () => {
+    if (isMutating) return;
+    setModalError(null);
+
+    try {
+      if (!event.series_id || scope === 'single') {
+        const resolvedType =
+          editTypePreset === '__custom__' ? editCustomType.trim() : editTypePreset;
+        await updateEvent({
+          eventId: event.id,
+          name: editName.trim(),
+          startsAtIso: localSantiagoToUtcIso(editDate, editStart),
+          endsAtIso: localSantiagoToUtcIso(editDate, editEnd),
+          eventType: resolvedType || null,
+          description: editDescription.trim() || null,
+          location: editLocation.trim() || null,
+          instructions: editInstructions.trim() || null,
+          arrivalAtIso: editArrival ? localSantiagoToUtcIso(editDate, editArrival) : null,
+          rehearsalStartsAtIso: editRehearsalStart
+            ? localSantiagoToUtcIso(editDate, editRehearsalStart)
+            : null,
+          rehearsalEndsAtIso: editRehearsalEnd
+            ? localSantiagoToUtcIso(editDate, editRehearsalEnd)
+            : null,
+        });
+      } else {
+        const origStartMin = hhMmToMinutes(local.startTimeLocal);
+        const nextStartMin = hhMmToMinutes(editStart);
+        const shiftMinutes = nextStartMin !== origStartMin ? nextStartMin - origStartMin : null;
+        const nextDuration = hhMmToMinutes(editEnd) - nextStartMin;
+        const newDurationMinutes =
+          nextDuration !== currentDurationMinutes ? nextDuration : null;
+
+        await manageRecurringEvents({
+          eventId: event.id,
+          scope,
+          action: 'edit',
+          sameSlot,
+          shiftMinutes,
+          newDurationMinutes,
+          newName: editName.trim() !== event.name ? editName.trim() : null,
+          newLocation:
+            (editLocation.trim() || null) !== (event.location ?? null)
+              ? editLocation.trim() || null
+              : null,
+          newInstructions:
+            (editInstructions.trim() || null) !== (event.instructions ?? null)
+              ? editInstructions.trim() || null
+              : null,
+        });
+      }
+
+      setEditOpen(false);
+      setEditConfirmStep(false);
+      showToast('Reunión actualizada correctamente en Supabase.', 'success');
+      await refetch();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo actualizar la reunión.';
+      setModalError(msg);
+      showToast(msg, 'error');
+    }
+  };
+
+  const handleConfirmSingleCancel = async () => {
+    if (isMutating) return;
+    try {
+      await cancelEvent(event.id);
+      setCancelOpen(false);
+      showToast('Reunión cancelada. Se cancelaron los turnos y recordatorios asociados.', 'info');
+      await refetch();
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'No se pudo cancelar la reunión.',
+        'error'
+      );
+    }
+  };
+
+  const handleConfirmSeriesCancel = async () => {
+    if (isMutating) return;
+    try {
+      if (cancelScope === 'single') {
+        await cancelEvent(event.id);
+      } else {
+        await manageRecurringEvents({
+          eventId: event.id,
+          scope: cancelScope,
+          action: 'cancel',
+          sameSlot: cancelSameSlot,
+          shiftMinutes: null,
+          newDurationMinutes: null,
+          newName: null,
+          newLocation: null,
+          newInstructions: null,
+        });
+      }
+      setCancelSeriesOpen(false);
+      showToast(
+        'Cancelación aplicada correctamente en Supabase. Turnos y recordatorios relacionados fueron cancelados.',
+        'info'
+      );
+      navigate('/eventos');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'No se pudo cancelar la serie de reuniones.',
+        'error'
+      );
+    }
+  };
+
+  return (
+    <AppShell
+      title={event.name}
+      subtitle={`${formatDateLongEs(local.dateLocal)} · ${local.startTimeLocal} – ${local.endTimeLocal}${
+        event.location ? ` · ${event.location}` : ''
+      }`}
+      headerActions={
+        <div className="flex flex-wrap items-center gap-gutter-sm">
+          <Link
+            to="/calendario"
+            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Calendario</span>
+          </Link>
+          {canModifyEvent && (
+            <>
+              <button
+                type="button"
+                onClick={openEditModal}
+                className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md hover:bg-light-surface-subtle dark:hover:bg-dark-surface"
+              >
+                <Edit3 className="w-4 h-4" />
+                <span>{event.series_id ? 'Editar serie / evento' : 'Editar'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (event.series_id) {
+                    setCancelScope('single');
+                    setCancelSameSlot(true);
+                    setCancelSeriesOpen(true);
+                  } else {
+                    setCancelOpen(true);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-error text-light-error font-label text-label-md hover:bg-light-error-container/20"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{event.series_id ? 'Cancelar serie / evento' : 'Cancelar evento'}</span>
+              </button>
+            </>
+          )}
+          {canSeePlannerControl && event.status === 'scheduled' && (
+            isSupabasePlanning ? (
+              <Link
+                to={`/planificacion/${event.id}`}
+                className="inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:opacity-90"
+              >
+                <CalendarCheck className="w-4 h-4" />
+                <span>Planificar turnos</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                disabled
+                title="La planificación interactiva de turnos en Supabase se habilitará en la próxima etapa"
+                className="inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded bg-light-surface-subtle dark:bg-dark-surface text-light-on-surface-muted border border-light-outline dark:border-dark-outline font-label text-label-md opacity-70 cursor-not-allowed"
+              >
+                <CalendarCheck className="w-4 h-4" />
+                <span>Planificar turnos (próximamente)</span>
+              </button>
+            )
+          )}
+        </div>
+      }
+      maxWidthClass="max-w-5xl"
+    >
+      <div className="flex flex-col gap-gutter-md">
+        {event.status === 'cancelled' && (
+          <div className="rounded-xl border border-light-error bg-light-error-container/30 p-gutter-md text-body-md text-light-on-error-container dark:text-dark-on-error-container">
+            Esta reunión fue cancelada. Su historial se conserva para consulta administrativa.
+          </div>
+        )}
+
+        {isPastEvent && event.status === 'scheduled' && canManageEvents && (
+          <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface-subtle dark:bg-dark-surface p-gutter-sm text-body-md text-light-on-surface-muted">
+            Esta reunión ya comenzó o pertenece al pasado, por lo que no puede editarse ni cancelarse.
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-gutter-lg items-start">
+          <div className="lg:col-span-2 flex flex-col gap-gutter-md">
+            {/* Resumen horario y metadata */}
+            <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-gutter-xs">
+                  {event.event_type && (
+                    <span className="px-gutter-sm py-0.5 rounded bg-light-surface-subtle dark:bg-dark-surface border border-light-outline dark:border-dark-outline font-label text-label-sm">
+                      {event.event_type}
+                    </span>
+                  )}
+                  {series && (
+                    <span className="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container font-label text-label-sm">
+                      <Repeat className="w-3.5 h-3.5" />
+                      <span>Serie: {series.name}</span>
+                    </span>
+                  )}
+                </div>
+                <span
+                  className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm ${
+                    event.status === 'cancelled'
+                      ? 'bg-light-error-container text-light-on-error-container'
+                      : event.status === 'completed'
+                      ? 'bg-light-surface-subtle text-light-on-surface-muted'
+                      : 'bg-light-success-container text-light-on-success-container'
+                  }`}
+                >
+                  {event.status === 'cancelled'
+                    ? 'Cancelada'
+                    : event.status === 'completed'
+                    ? 'Finalizada'
+                    : 'Programada'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm pt-gutter-xs">
+                <div className="flex items-start gap-gutter-xs">
+                  <Calendar className="w-4 h-4 text-light-primary mt-0.5 shrink-0" />
+                  <div>
+                    <span className="text-label-sm text-light-on-surface-muted block">Fecha y reunión</span>
+                    <span className="font-title text-title-md tabular-nums">
+                      {formatDateLongEs(local.dateLocal)} · {local.startTimeLocal}–{local.endTimeLocal}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-start gap-gutter-xs">
+                  <Clock className="w-4 h-4 text-light-primary mt-0.5 shrink-0" />
+                  <div>
+                    <span className="text-label-sm text-light-on-surface-muted block">
+                      Llegada / Ensayo
+                    </span>
+                    <span className="font-title text-title-md tabular-nums">
+                      {local.arrivalTimeLocal ? `Llegada ${local.arrivalTimeLocal}` : 'Sin llegada definida'}
+                      {local.rehearsalStartTimeLocal
+                        ? ` · Ensayo ${local.rehearsalStartTimeLocal}${
+                            local.rehearsalEndTimeLocal ? `–${local.rehearsalEndTimeLocal}` : ''
+                          }`
+                        : ''}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-start gap-gutter-xs">
+                  <MapPin className="w-4 h-4 text-light-primary mt-0.5 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="text-label-sm text-light-on-surface-muted block">Ubicación</span>
+                    <span className="font-title text-title-md block truncate">
+                      {event.location || 'Por definir'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {event.description && (
+                <div className="pt-gutter-xs border-t border-light-outline dark:border-dark-outline">
+                  <span className="font-label text-label-sm text-light-on-surface-muted block">
+                    Descripción
+                  </span>
+                  <p className="text-body-md mt-0.5">{event.description}</p>
+                </div>
+              )}
+            </section>
+
+            {/* Equipos y servidores publicados (solo lectura y estrictamente publicados) */}
+            <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-sm">
+              <div className="flex items-center justify-between">
+                <h2 className="font-title text-title-lg">Equipos y servidores publicados</h2>
+                <span className="text-label-sm text-light-on-surface-muted tabular-nums">
+                  {publishedAssignments.length}
+                </span>
+              </div>
+
+              {publishedAssignments.length === 0 ? (
+                <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                  Aún no hay servidores asignados a esta reunión
+                </p>
+              ) : (
+                <div className="divide-y divide-light-outline dark:divide-dark-outline text-body-md">
+                  {publishedAssignments.map((a) => {
+                    const ministry = ministriesById[a.ministry_id];
+                    const role = serviceRolesById[a.service_role_id];
+                    const req = a.event_requirement_id
+                      ? requirementById.get(a.event_requirement_id)
+                      : undefined;
+                    const team = req?.team_id ? teamsById[req.team_id] : undefined;
+                    const prof = a.user_id ? profilesById[a.user_id] : undefined;
+                    const aStart = utcIsoToLocalSantiago(a.starts_at).timeLocal;
+                    const aEnd = utcIsoToLocalSantiago(a.ends_at).timeLocal;
+
+                    return (
+                      <div
+                        key={a.id}
+                        className="py-gutter-sm flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-title text-title-md">
+                            {prof?.full_name ?? 'Cupo vacante'}
+                          </p>
+                          <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                            {ministry?.name ?? 'Ministerio'}
+                            {team ? ` · ${team.name}` : ''} · {role?.name ?? 'Función'} · Cupo #
+                            {a.slot_number} ({aStart}–{aEnd})
+                          </p>
+                        </div>
+                        <ConfirmationBadge status={a.status} />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
+
+          <aside className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
+            <h2 className="font-title text-title-md">Ministerios convocados</h2>
+            {eventMinistries.length === 0 ? (
+              <p className="text-body-md text-light-on-surface-muted">
+                Sin ministerios vinculados en esta reunión.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-gutter-sm">
+                {eventMinistries.map((em) => {
+                  const min = ministriesById[em.ministry_id];
+                  const isPublished = publishedRevisions.some(
+                    (r) => r.ministry_id === em.ministry_id && r.status === 'published'
+                  );
+                  const arrivalTime = em.arrival_at
+                    ? utcIsoToLocalSantiago(em.arrival_at).timeLocal
+                    : local.arrivalTimeLocal;
+                  const rehearsalTime = em.rehearsal_starts_at
+                    ? utcIsoToLocalSantiago(em.rehearsal_starts_at).timeLocal
+                    : local.rehearsalStartTimeLocal;
+
+                  return (
+                    <div
+                      key={em.id}
+                      className="p-gutter-sm rounded-lg border border-light-outline dark:border-dark-outline flex flex-col gap-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-title text-title-md">{min?.name ?? 'Ministerio'}</p>
+                        <PlanningStatusBadge status={isPublished ? 'published' : 'unplanned'} />
+                      </div>
+                      {(arrivalTime || rehearsalTime) && (
+                        <p className="text-label-sm text-light-on-surface-muted tabular-nums">
+                          {arrivalTime ? `Llegada ${arrivalTime}` : ''}
+                          {arrivalTime && rehearsalTime ? ' · ' : ''}
+                          {rehearsalTime ? `Ensayo ${rehearsalTime}` : ''}
+                        </p>
+                      )}
+                      {em.instructions && (
+                        <p className="text-label-sm text-light-on-surface-muted">{em.instructions}</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {event.instructions && (
+              <div className="pt-gutter-sm border-t border-light-outline dark:border-dark-outline">
+                <span className="font-label text-label-md block mb-1">Instrucciones generales</span>
+                <p className="text-body-md text-light-on-surface-muted whitespace-pre-line">
+                  {event.instructions}
+                </p>
+              </div>
+            )}
+          </aside>
+        </div>
+      </div>
+
+      {/* Modal edición individual o serie recurrente */}
+      {editOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-negro-institucional/50 flex items-center justify-center p-gutter-md overflow-y-auto"
+        >
+          <div className="w-full max-w-xl rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md my-auto">
+            <h2 className="font-headline text-headline-md">
+              {editConfirmStep ? 'Confirmar cambios en Supabase' : 'Editar reunión'}
+            </h2>
+
+            {modalError && (
+              <div className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm text-body-md text-light-on-error-container dark:text-dark-on-error-container">
+                {modalError}
+              </div>
+            )}
+
+            {editConfirmStep ? (
+              <div className="flex flex-col gap-gutter-md">
+                <div className="rounded-lg bg-light-surface-subtle dark:bg-dark-surface border border-light-outline dark:border-dark-outline p-gutter-md flex flex-col gap-1 text-body-md">
+                  <p>
+                    <span className="text-light-on-surface-muted">Alcance:</span>{' '}
+                    <strong>
+                      {event.series_id ? RECURRING_SCOPE_LABELS[scope] : 'Reunión individual'}
+                    </strong>
+                  </p>
+                  {event.series_id && scope !== 'single' && (
+                    <p>
+                      <span className="text-light-on-surface-muted">Bloque horario:</span>{' '}
+                      <strong>
+                        {sameSlot
+                          ? `Solo reuniones de las ${local.startTimeLocal}`
+                          : 'Todos los horarios de la serie'}
+                      </strong>
+                    </p>
+                  )}
+                  <p>
+                    <span className="text-light-on-surface-muted">Nombre:</span>{' '}
+                    <strong>{editName.trim()}</strong>
+                  </p>
+                  <p>
+                    <span className="text-light-on-surface-muted">Horario:</span>{' '}
+                    <strong className="tabular-nums">
+                      {scope === 'single' ? `${editDate} · ` : ''}
+                      {editStart} – {editEnd}
+                    </strong>
+                  </p>
+                  <p>
+                    <span className="text-light-on-surface-muted">Ubicación:</span>{' '}
+                    <strong>{editLocation.trim() || 'Sin cambios / vacía'}</strong>
+                  </p>
+                </div>
+
+                <p className="text-body-md text-light-on-surface-muted">
+                  Las reuniones pasadas no serán modificadas. ¿Confirmas aplicar estos cambios?
+                </p>
+
+                <div className="flex justify-end gap-gutter-sm">
+                  <button
+                    type="button"
+                    disabled={isMutating}
+                    onClick={() => setEditConfirmStep(false)}
+                    className="px-gutter-md py-gutter-sm rounded border border-light-outline-strong font-label text-label-md"
+                  >
+                    Volver a editar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isMutating}
+                    onClick={() => void handleConfirmSaveEdit()}
+                    className="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-50"
+                  >
+                    {isMutating ? 'Guardando...' : 'Confirmar y guardar'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handlePrepareEditConfirm} className="flex flex-col gap-gutter-md">
+                {event.series_id && (
+                  <div className="rounded-lg bg-light-surface-subtle dark:bg-dark-surface border border-light-outline dark:border-dark-outline p-gutter-sm flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md">Alcance de edición en la serie</span>
+                    {(['single', 'next', 'following', 'future'] as const).map((sc) => (
+                      <label key={sc} className="flex items-center gap-gutter-xs text-body-md">
+                        <input
+                          type="radio"
+                          name="scope"
+                          checked={scope === sc}
+                          onChange={() => setScope(sc)}
+                          className="text-light-primary"
+                        />
+                        <span>{RECURRING_SCOPE_LABELS[sc]}</span>
+                      </label>
+                    ))}
+
+                    {scope !== 'single' && (
+                      <label className="mt-1 pt-1 border-t border-light-outline dark:border-dark-outline flex items-center gap-gutter-xs text-label-md">
+                        <input
+                          type="checkbox"
+                          checked={sameSlot}
+                          onChange={(e) => setSameSlot(e.target.checked)}
+                          className="rounded text-light-primary"
+                        />
+                        <span>Aplicar únicamente al mismo horario ({local.startTimeLocal})</span>
+                      </label>
+                    )}
+                  </div>
+                )}
+
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md">Nombre *</span>
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md"
+                  />
+                </label>
+
+                {scope === 'single' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-md">Fecha (Chile) *</span>
+                      <input
+                        type="date"
+                        required
+                        value={editDate}
+                        onChange={(e) => setEditDate(e.target.value)}
+                        className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md tabular-nums"
+                      />
+                    </label>
+                    <div className="flex flex-col gap-gutter-xs">
+                      <label className="flex flex-col gap-gutter-xs">
+                        <span className="font-label text-label-md">Tipo de evento</span>
+                        <select
+                          value={editTypePreset}
+                          onChange={(e) => setEditTypePreset(e.target.value)}
+                          className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md"
+                        >
+                          {EVENT_TYPE_PRESETS.map((p) => (
+                            <option key={p} value={p}>
+                              {p}
+                            </option>
+                          ))}
+                          <option value="__custom__">Otro (personalizado)</option>
+                        </select>
+                      </label>
+                      {editTypePreset === '__custom__' && (
+                        <input
+                          type="text"
+                          value={editCustomType}
+                          onChange={(e) => setEditCustomType(e.target.value)}
+                          placeholder="Tipo personalizado..."
+                          className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md"
+                        />
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-gutter-sm">
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md">Inicio *</span>
+                    <input
+                      type="time"
+                      required
+                      value={editStart}
+                      onChange={(e) => setEditStart(e.target.value)}
+                      className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md tabular-nums"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md">Término *</span>
+                    <input
+                      type="time"
+                      required
+                      value={editEnd}
+                      onChange={(e) => setEditEnd(e.target.value)}
+                      className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md tabular-nums"
+                    />
+                  </label>
+                </div>
+
+                {scope === 'single' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm">
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-md">Llegada (opc.)</span>
+                      <input
+                        type="time"
+                        value={editArrival}
+                        onChange={(e) => setEditArrival(e.target.value)}
+                        className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md tabular-nums"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-md">Inicio ensayo</span>
+                      <input
+                        type="time"
+                        value={editRehearsalStart}
+                        onChange={(e) => setEditRehearsalStart(e.target.value)}
+                        className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md tabular-nums"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-gutter-xs">
+                      <span className="font-label text-label-md">Fin ensayo</span>
+                      <input
+                        type="time"
+                        value={editRehearsalEnd}
+                        onChange={(e) => setEditRehearsalEnd(e.target.value)}
+                        className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md tabular-nums"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md">Ubicación</span>
+                  <input
+                    type="text"
+                    value={editLocation}
+                    onChange={(e) => setEditLocation(e.target.value)}
+                    className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md"
+                  />
+                </label>
+
+                {scope === 'single' && (
+                  <label className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-md">Descripción</span>
+                    <textarea
+                      rows={2}
+                      value={editDescription}
+                      onChange={(e) => setEditDescription(e.target.value)}
+                      className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md"
+                    />
+                  </label>
+                )}
+
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md">Instrucciones</span>
+                  <textarea
+                    rows={2}
+                    value={editInstructions}
+                    onChange={(e) => setEditInstructions(e.target.value)}
+                    className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md"
+                  />
+                </label>
+
+                <div className="flex justify-end gap-gutter-sm pt-gutter-xs">
+                  <button
+                    type="button"
+                    onClick={() => setEditOpen(false)}
+                    className="px-gutter-md py-gutter-sm rounded border border-light-outline-strong font-label text-label-md"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md"
+                  >
+                    Revisar cambios
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Confirmación cancelación individual */}
+      <ConfirmDialog
+        open={cancelOpen}
+        title="Cancelar evento"
+        description="Esta acción marcará la reunión como cancelada en Supabase y cancelará automáticamente los turnos y recordatorios relacionados. Las reuniones no se eliminan físicamente."
+        confirmLabel={isMutating ? 'Cancelando...' : 'Sí, cancelar evento'}
+        destructive
+        onCancel={() => setCancelOpen(false)}
+        onConfirm={() => void handleConfirmSingleCancel()}
+      />
+
+      {/* Modal cancelación con alcance de serie */}
+      {cancelSeriesOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-negro-institucional/50 flex items-center justify-center p-gutter-md"
+        >
+          <div className="w-full max-w-lg rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
+            <h2 className="font-headline text-headline-md text-light-error">
+              Cancelar reunión recurrente
+            </h2>
+            <p className="text-body-md text-light-on-surface-muted">
+              Al cancelar se cancelarán automáticamente los turnos y recordatorios relacionados de las reuniones seleccionadas (sin modificar reuniones pasadas).
+            </p>
+
+            <div className="rounded-lg bg-light-surface-subtle dark:bg-dark-surface border border-light-outline dark:border-dark-outline p-gutter-sm flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md">Alcance de la cancelación</span>
+              {(['single', 'next', 'following', 'future'] as const).map((sc) => (
+                <label key={sc} className="flex items-center gap-gutter-xs text-body-md">
+                  <input
+                    type="radio"
+                    name="cancelScope"
+                    checked={cancelScope === sc}
+                    onChange={() => setCancelScope(sc)}
+                    className="text-light-primary"
+                  />
+                  <span>{RECURRING_SCOPE_LABELS[sc]}</span>
+                </label>
+              ))}
+
+              {cancelScope !== 'single' && (
+                <label className="mt-1 pt-1 border-t border-light-outline dark:border-dark-outline flex items-center gap-gutter-xs text-label-md">
+                  <input
+                    type="checkbox"
+                    checked={cancelSameSlot}
+                    onChange={(e) => setCancelSameSlot(e.target.checked)}
+                    className="rounded text-light-primary"
+                  />
+                  <span>Aplicar únicamente al mismo horario ({local.startTimeLocal})</span>
+                </label>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-gutter-sm">
+              <button
+                type="button"
+                disabled={isMutating}
+                onClick={() => setCancelSeriesOpen(false)}
+                className="px-gutter-md py-gutter-sm rounded border border-light-outline-strong font-label text-label-md"
+              >
+                Volver
+              </button>
+              <button
+                type="button"
+                disabled={isMutating}
+                onClick={() => void handleConfirmSeriesCancel()}
+                className="px-gutter-md py-gutter-sm rounded bg-light-error text-light-on-error font-label text-label-md disabled:opacity-50"
+              >
+                {isMutating ? 'Cancelando...' : 'Confirmar cancelación'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+};
+
+const DemoEventDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { db, currentUser, currentPermissions, updateDatabase } = usePlatform();

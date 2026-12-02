@@ -10,7 +10,9 @@ export const CHURCH_TIMEZONE = 'America/Santiago';
  * respetando automáticamente los cambios de horario de verano e invierno en Chile.
  */
 export function localSantiagoToUtcIso(dateLocal: string, timeLocal: string): string {
-  const isoLocal = `${dateLocal}T${timeLocal}:00`;
+  const cleanTime = timeLocal.trim();
+  const normalizedTime = cleanTime.length === 5 ? `${cleanTime}:00` : cleanTime.slice(0, 8);
+  const isoLocal = `${dateLocal}T${normalizedTime}`;
   const utcDate = fromZonedTime(isoLocal, CHURCH_TIMEZONE);
   return utcDate.toISOString();
 }
@@ -108,4 +110,10 @@ export function getMonthKey(dateLocal: string): string {
 export function getTodayLocalSantiago(): string {
   const zoned = toZonedTime(new Date(), CHURCH_TIMEZONE);
   return format(zoned, 'yyyy-MM-dd');
+}
+
+export function addDaysLocal(dateLocal: string, days: number): string {
+  const [y, m, d] = dateLocal.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days, 12, 0, 0));
+  return format(toZonedTime(dt, CHURCH_TIMEZONE), 'yyyy-MM-dd');
 }

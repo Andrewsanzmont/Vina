@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Check, Repeat, X } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { EmptyState } from '../../components/ui/EmptyState';
+import { ModuleNotEnabledNotice } from '../../components/ui/ModuleNotEnabledNotice';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { validateAssignmentCandidate } from '../../services/conflictEngine';
@@ -13,8 +14,33 @@ import {
 import { approveReplacementRequest } from '../../services/schedulingService';
 import { formatDateShortEs, getTodayLocalSantiago } from '../../utils/datetime';
 import { createUuid } from '../../lib/uuid';
+import { SupabaseReplacementsView } from './SupabaseReplacementsView';
 
 export const ReplacementsPage: React.FC = () => {
+  const { isSupabaseAuth, isSupabaseServices, currentUser } = usePlatform();
+  if (isSupabaseServices) {
+    if (!currentUser) return null;
+    return <SupabaseReplacementsView />;
+  }
+  if (isSupabaseAuth) {
+    if (!currentUser) return null;
+    return (
+      <AppShell
+        title="Gestión de reemplazos"
+        subtitle="Solicitudes y aprobación de reemplazos de servicio"
+        maxWidthClass="max-w-5xl"
+      >
+        <ModuleNotEnabledNotice
+          title="Reemplazos aún no conectados a Supabase"
+          description="El módulo de solicitudes y aprobación de reemplazos todavía no está conectado a Supabase en esta etapa."
+        />
+      </AppShell>
+    );
+  }
+  return <DemoReplacementsPage />;
+};
+
+const DemoReplacementsPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const { db, currentUser, currentPermissions, updateDatabase } = usePlatform();
   const { showToast } = useToast();

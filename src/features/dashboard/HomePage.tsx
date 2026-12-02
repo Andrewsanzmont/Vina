@@ -18,84 +18,208 @@ import {
   X,
 } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
-import { ConfirmationBadge } from '../../components/ui/StatusBadge';
-import { EmptyState } from '../../components/ui/EmptyState';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { ModuleNotEnabledNotice } from '../../components/ui/ModuleNotEnabledNotice';
+import { ConfirmationBadge } from '../../components/ui/StatusBadge';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
-import { formatDateLongEs, formatDateShortEs, getTodayLocalSantiago } from '../../utils/datetime';
+import { useSupabaseEvents } from '../../hooks/useSupabaseEvents';
+import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
+import { useSupabasePersonalCalendar } from '../../hooks/useSupabasePersonalCalendar';
 import {
-  buildGoogleCalendarEventUrl,
-  buildPersonalShiftsIcs,
-  downloadTextFile,
-} from '../../utils/exportUtils';
+  useSupabaseLeaderOperationalSnapshot,
+  useSupabaseReplacements,
+} from '../../hooks/useSupabaseReplacements';
+import { MAIN_ORGANIZATION_NAME } from '../../lib/env';
+import { getManageableMinistryIds, isGeneralAdmin } from '../../services/permissions';
+import { formatSupabaseEventLocalTimes } from '../../services/supabase/supabaseEventsService';
+import {
+  formatPersonalCalendarLocalTimes,
+  isStaleAssignmentVersionError,
+  toSupabaseCalendarExportItem,
+} from '../../services/supabase/supabasePersonalCalendarService';
 import {
   confirmAssignmentsForUser,
   rejectAssignmentWithNotification,
 } from '../../services/schedulingService';
+import type { Assignment, SupabaseMyCalendarRow } from '../../types/domain';
 import {
-  getManageableMinistryIds,
-  isGeneralAdmin,
-} from '../../services/permissions';
-import type { Assignment } from '../../types/domain';
+  CHURCH_TIMEZONE,
+  formatDateLongEs,
+  formatDateShortEs,
+  getTodayLocalSantiago,
+} from '../../utils/datetime';
+import {
+  buildGoogleCalendarEventUrl,
+  buildPersonalShiftsIcs,
+  buildSupabaseGoogleCalendarEventUrl,
+  buildSupabasePersonalShiftsIcs,
+  downloadTextFile,
+} from '../../utils/exportUtils';
 
 export const HomePage: React.FC = () => {
-  const { db, currentUser, currentPermissions, updateDatabase } = usePlatform();
+  const {
+    db,
+    currentUser,
+    currentPermissions,
+    isSupabaseAuth,
+    isSupabaseMinistries,
+    isSupabaseEvents,
+    isSupabasePlanning,
+    isSupabaseServices,
+    updateDatabase,
+  } = usePlatform();
+  const {
+    ministries: sbMinistries,
+    ministryMemberships: sbMemberships,
+    isLoading: sbMinistriesLoading,
+  } = useSupabaseMinistries();
+  const {
+    events: sbEvents,
+    isLoading: sbEventsLoading,
+    error: sbEventsError,
+  } = useSupabaseEvents();
+  const todayLocal = getTodayLocalSantiago();
+  const {
+    shifts: sbShifts,
+    isLoading: sbShiftsLoading,
+    respondSingle: sbRespondSingle,
+    isResponding: sbResponding,
+  } = useSupabasePersonalCalendar({
+    startDate: todayLocal,
+    includeInactive: false,
+  });
+  const { bundle: sbReplacementsBundle } = useSupabaseReplacements();
+  const { snapshot: sbLeaderOps } = useSupabaseLeaderOperationalSnapshot();
+
   const { showToast } = useToast();
   const [rejectTarget, setRejectTarget] = useState<Assignment | null>(null);
+  const [sbRejectTarget, setSbRejectTarget] = useState<SupabaseMyCalendarRow | null>(null);
   const [rejectNote, setRejectNote] = useState('');
   const [showCalMenu, setShowCalMenu] = useState(false);
 
-  if (!db || !currentUser) return null;
-
-  const todayLocal = getTodayLocalSantiago();
+  if (!currentUser || (!isSupabaseAuth && !db)) return null;
   const permissions = currentPermissions;
   const isAdmin = isGeneralAdmin(currentUser, permissions);
-  const manageableIds = getManageableMinistryIds(
-    currentUser,
-    permissions,
-    db.ministries.map((m) => m.id)
-  );
 
-  // Turnos publicados próximos del servidor actual (no borradores)
-  const myPublishedUpcoming = db.assignments
-    .filter((a) => {
-      if (a.profile_id !== currentUser.id) return false;
-      if (a.is_draft) return false;
-      if (a.confirmation_status === 'cancelled' || a.confirmation_status === 'rejected') return false;
-      const ev = db.events.find((e) => e.id === a.event_id);
-      if (!ev || ev.status === 'cancelled') return false;
-      return ev.date_local >= todayLocal;
-    })
-    .sort((a, b) => a.starts_at_utc.localeCompare(b.starts_at_utc));
+  const allMinistryIds = isSupabaseMinistries
+    ? sbMinistries.filter((m) => m.status === 'active').map((m) => m.id)
+    : (db?.ministries ?? []).map((m) => m.id);
+
+  const manageableIds = getManageableMinistryIds(currentUser, permissions, allMinistryIds);
+
+  const organizationName = isSupabaseAuth
+    ? MAIN_ORGANIZATION_NAME
+    : db?.organization.name ?? MAIN_ORGANIZATION_NAME;
+  const timezone = isSupabaseAuth
+    ? CHURCH_TIMEZONE
+    : db?.organization.timezone ?? CHURCH_TIMEZONE;
+
+  const sbUpcomingActiveShifts = isSupabaseServices
+    ? sbShifts.filter(
+        (s) =>
+          s.event_status === 'scheduled' &&
+          s.event_date >= todayLocal &&
+          (s.assignment_status === 'pending' ||
+            s.assignment_status === 'confirmed' ||
+            s.assignment_status === 'replacement_requested')
+      )
+    : [];
+  const sbNextShift = sbUpcomingActiveShifts[0] ?? null;
+  const sbPendingShifts = sbUpcomingActiveShifts.filter(
+    (s) => s.assignment_status === 'pending'
+  );
+  const sbConfirmedShifts = sbUpcomingActiveShifts.filter(
+    (s) => s.assignment_status === 'confirmed'
+  );
+  const sbMyActiveReplacementsCount = isSupabaseServices
+    ? sbReplacementsBundle.requests.filter(
+        (r) =>
+          (r.requested_by === currentUser.id || r.proposed_user_id === currentUser.id) &&
+          (r.status === 'pending' || r.status === 'approved')
+      ).length
+    : 0;
+
+  // En sesiones reales Supabase no se muestran turnos, eventos ni alertas ficticias
+  const myPublishedUpcoming =
+    !isSupabaseAuth && db
+      ? db.assignments
+          .filter((a) => {
+            if (a.profile_id !== currentUser.id) return false;
+            if (a.is_draft) return false;
+            if (a.confirmation_status === 'cancelled' || a.confirmation_status === 'rejected') {
+              return false;
+            }
+            const ev = db.events.find((e) => e.id === a.event_id);
+            if (!ev || ev.status === 'cancelled') return false;
+            return ev.date_local >= todayLocal;
+          })
+          .sort((a, b) => a.starts_at_utc.localeCompare(b.starts_at_utc))
+      : [];
 
   const nextShift = myPublishedUpcoming[0] ?? null;
-  const nextShiftEvent = nextShift ? db.events.find((e) => e.id === nextShift.event_id) : undefined;
-  const nextShiftMinistry = nextShift
-    ? db.ministries.find((m) => m.id === nextShift.ministry_id)
-    : undefined;
-  const nextShiftRole = nextShift
-    ? db.serviceRoles.find((r) => r.id === nextShift.service_role_id)
-    : undefined;
+  const nextShiftEvent =
+    !isSupabaseAuth && db && nextShift
+      ? db.events.find((e) => e.id === nextShift.event_id)
+      : undefined;
+  const nextShiftMinistry =
+    !isSupabaseAuth && db && nextShift
+      ? db.ministries.find((m) => m.id === nextShift.ministry_id)
+      : undefined;
+  const nextShiftRole =
+    !isSupabaseAuth && db && nextShift
+      ? db.serviceRoles.find((r) => r.id === nextShift.service_role_id)
+      : undefined;
 
   const pendingShifts = myPublishedUpcoming.filter((a) => a.confirmation_status === 'pending');
 
-  const upcomingEvents = db.events
-    .filter((e) => e.status === 'scheduled' && e.date_local >= todayLocal)
-    .sort((a, b) => a.starts_at_utc.localeCompare(b.starts_at_utc))
-    .slice(0, 4);
+  const sbUpcomingEvents = isSupabaseEvents
+    ? sbEvents
+        .map((ev) => ({ raw: ev, local: formatSupabaseEventLocalTimes(ev) }))
+        .filter(({ raw, local }) => raw.status === 'scheduled' && local.dateLocal >= todayLocal)
+        .slice(0, 4)
+    : [];
 
-  const unreadNotifications = db.notifications
-    .filter((n) => n.recipient_profile_id === currentUser.id && !n.read_at)
-    .slice(0, 3);
+  const upcomingEvents =
+    !isSupabaseAuth && !isSupabaseEvents && db
+      ? db.events
+          .filter((e) => e.status === 'scheduled' && e.date_local >= todayLocal)
+          .sort((a, b) => a.starts_at_utc.localeCompare(b.starts_at_utc))
+          .slice(0, 4)
+      : [];
 
-  const myMinistries = db.ministries.filter((m) =>
-    db.ministryMemberships.some(
-      (mm) => mm.ministry_id === m.id && mm.profile_id === currentUser.id && mm.status === 'active'
-    )
-  );
+  const unreadNotifications =
+    !isSupabaseAuth && db
+      ? db.notifications
+          .filter((n) => n.recipient_profile_id === currentUser.id && !n.read_at)
+          .slice(0, 3)
+      : [];
+
+  const myMinistries = isSupabaseMinistries
+    ? sbMinistries.filter(
+        (m) =>
+          m.status === 'active' &&
+          sbMemberships.some(
+            (mm) =>
+              mm.ministry_id === m.id &&
+              mm.user_id === currentUser.id &&
+              mm.status === 'active'
+          )
+      )
+    : !isSupabaseAuth && db
+    ? db.ministries.filter((m) =>
+        db.ministryMemberships.some(
+          (mm) =>
+            mm.ministry_id === m.id &&
+            mm.profile_id === currentUser.id &&
+            mm.status === 'active'
+        )
+      )
+    : [];
 
   const handleConfirmShift = async (assignment: Assignment) => {
+    if (isSupabaseAuth) return;
     await updateDatabase((prev) => {
       const { updatedAssignments } = confirmAssignmentsForUser({
         profileId: currentUser.id,
@@ -109,7 +233,7 @@ export const HomePage: React.FC = () => {
   };
 
   const handleConfirmAllPending = async () => {
-    if (pendingShifts.length === 0) return;
+    if (isSupabaseAuth || pendingShifts.length === 0) return;
     const expectedVersions: Record<string, number> = {};
     for (const s of pendingShifts) expectedVersions[s.id] = s.version;
 
@@ -126,7 +250,7 @@ export const HomePage: React.FC = () => {
   };
 
   const handleRejectConfirm = async () => {
-    if (!rejectTarget) return;
+    if (isSupabaseAuth || !rejectTarget) return;
     await updateDatabase((prev) => {
       const leaders = prev.permissionAssignments
         .filter(
@@ -163,7 +287,59 @@ export const HomePage: React.FC = () => {
     showToast('Turno rechazado. Se notificó al líder de tu ministerio.', 'info');
   };
 
+  const handleSupabaseConfirmShift = async (row: SupabaseMyCalendarRow) => {
+    try {
+      await sbRespondSingle({
+        assignmentId: row.assignment_id,
+        version: row.assignment_version,
+        accepted: true,
+      });
+      showToast('Turno confirmado correctamente.', 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'No se pudo confirmar el turno.';
+      showToast({
+        variant: isStaleAssignmentVersionError(msg) ? 'warning' : 'error',
+        title: isStaleAssignmentVersionError(msg)
+          ? 'Turno actualizado recientemente'
+          : 'No se pudo confirmar',
+        description: msg,
+      });
+    }
+  };
+
+  const handleSupabaseRejectConfirm = async () => {
+    if (!sbRejectTarget) return;
+    try {
+      await sbRespondSingle({
+        assignmentId: sbRejectTarget.assignment_id,
+        version: sbRejectTarget.assignment_version,
+        accepted: false,
+      });
+      setSbRejectTarget(null);
+      showToast('Turno rechazado. Se notificó al equipo de liderazgo.', 'info');
+    } catch (err) {
+      setSbRejectTarget(null);
+      const msg = err instanceof Error ? err.message : 'No se pudo rechazar el turno.';
+      showToast({
+        variant: isStaleAssignmentVersionError(msg) ? 'warning' : 'error',
+        title: isStaleAssignmentVersionError(msg)
+          ? 'Turno actualizado recientemente'
+          : 'No se pudo rechazar',
+        description: msg,
+      });
+    }
+  };
+
+  const handleDownloadSupabaseShiftIcs = (row: SupabaseMyCalendarRow) => {
+    const item = toSupabaseCalendarExportItem(row);
+    const ics = buildSupabasePersonalShiftsIcs([item]);
+    const local = formatPersonalCalendarLocalTimes(row);
+    downloadTextFile(`turno-${local.dateLocal}.ics`, ics, 'text/calendar;charset=utf-8');
+    showToast('Archivo .ics descargado para tu calendario.', 'success');
+  };
+
   const handleDownloadShiftIcs = (assignment: Assignment) => {
+    if (isSupabaseAuth || !db) return;
     const ev = db.events.find((e) => e.id === assignment.event_id);
     if (!ev) return;
     const ics = buildPersonalShiftsIcs({
@@ -183,10 +359,10 @@ export const HomePage: React.FC = () => {
   return (
     <AppShell
       title={`Hola, ${currentUser.full_name.split(' ')[0]}`}
-      subtitle={`${db.organization.name} · Horario de Chile (${db.organization.timezone})`}
+      subtitle={`${organizationName} · Horario de Chile (${timezone})`}
       headerActions={
         <div className="flex items-center gap-gutter-sm">
-          {pendingShifts.length > 1 && (
+          {!isSupabaseAuth && pendingShifts.length > 1 && (
             <button
               type="button"
               onClick={handleConfirmAllPending}
@@ -223,7 +399,7 @@ export const HomePage: React.FC = () => {
                   <div>
                     <p className="font-title text-title-md">Panel de administración</p>
                     <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                      Cobertura global, usuarios y ajustes
+                      Ministerios, usuarios y permisos
                     </p>
                   </div>
                 </div>
@@ -260,11 +436,92 @@ export const HomePage: React.FC = () => {
                 <div>
                   <p className="font-title text-title-md">Planificador de turnos</p>
                   <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                    Asignar y publicar equipos
+                    {isSupabasePlanning || !isSupabaseAuth
+                      ? 'Asignar y publicar equipos'
+                      : 'Módulo pendiente de conexión'}
                   </p>
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-light-on-surface-muted" />
+            </Link>
+          </section>
+        )}
+
+        {/* Resumen rápido del servidor en Supabase */}
+        {isSupabaseServices && (
+          <section className="grid grid-cols-3 gap-gutter-sm">
+            <Link
+              to="/mi-calendario"
+              className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md hover:border-light-primary transition-colors"
+            >
+              <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
+                Por confirmar
+              </span>
+              <span
+                className={`font-headline text-headline-md tabular-nums ${
+                  sbPendingShifts.length > 0 ? 'text-light-warning' : ''
+                }`}
+              >
+                {sbShiftsLoading ? '—' : sbPendingShifts.length}
+              </span>
+            </Link>
+            <Link
+              to="/mi-calendario"
+              className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md hover:border-light-primary transition-colors"
+            >
+              <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
+                Turnos confirmados
+              </span>
+              <span className="font-headline text-headline-md text-light-success tabular-nums">
+                {sbShiftsLoading ? '—' : sbConfirmedShifts.length}
+              </span>
+            </Link>
+            <Link
+              to="/reemplazos"
+              className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md hover:border-light-primary transition-colors"
+            >
+              <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
+                Reemplazos activos
+              </span>
+              <span className="font-headline text-headline-md tabular-nums">
+                {sbMyActiveReplacementsCount}
+              </span>
+            </Link>
+          </section>
+        )}
+
+        {/* Resumen operativo para Líder / Admin en Supabase */}
+        {isSupabaseServices && (isAdmin || manageableIds.length > 0) && sbLeaderOps && (
+          <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div className="flex flex-wrap gap-gutter-md text-label-md">
+              <span>
+                Pendientes de confirmar:{' '}
+                <strong className="tabular-nums">{sbLeaderOps.pendingConfirmationsCount}</strong>
+              </span>
+              <span>
+                Rechazados:{' '}
+                <strong className="tabular-nums text-light-error">
+                  {sbLeaderOps.rejectedShiftsCount}
+                </strong>
+              </span>
+              <span>
+                Cupos vacantes:{' '}
+                <strong className="tabular-nums text-light-warning">
+                  {sbLeaderOps.vacanciesCount}
+                </strong>
+              </span>
+              <span>
+                Reemplazos por aprobar:{' '}
+                <strong className="tabular-nums text-light-primary">
+                  {sbLeaderOps.pendingReplacementRequestsCount}
+                </strong>
+              </span>
+            </div>
+            <Link
+              to="/reemplazos"
+              className="font-label text-label-sm text-light-primary hover:underline"
+            >
+              Revisar reemplazos
             </Link>
           </section>
         )}
@@ -277,11 +534,190 @@ export const HomePage: React.FC = () => {
               to="/mi-calendario"
               className="font-label text-label-md text-light-on-primary-container dark:text-dark-on-primary-container hover:underline"
             >
-              Ver todos mis turnos ({myPublishedUpcoming.length})
+              {isSupabaseServices
+                ? `Ver todos mis turnos (${sbUpcomingActiveShifts.length})`
+                : isSupabaseAuth
+                ? 'Ir a mis turnos'
+                : `Ver todos mis turnos (${myPublishedUpcoming.length})`}
             </Link>
           </div>
 
-          {nextShift && nextShiftEvent ? (
+          {isSupabaseServices ? (
+            sbShiftsLoading ? (
+              <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg text-body-md text-light-on-surface-muted">
+                Consultando tu próximo turno en Supabase...
+              </div>
+            ) : sbNextShift ? (
+              (() => {
+                const local = formatPersonalCalendarLocalTimes(sbNextShift);
+                const exportItem = toSupabaseCalendarExportItem(sbNextShift);
+                return (
+                  <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
+                    <div className="flex flex-wrap items-start justify-between gap-gutter-sm">
+                      <div>
+                        <span className="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted block mb-1">
+                          {sbNextShift.ministry_name} · {sbNextShift.event_name}
+                        </span>
+                        <h3 className="font-headline text-headline-md">
+                          {formatDateLongEs(local.dateLocal)}
+                        </h3>
+                        <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted mt-0.5">
+                          Función:{' '}
+                          <strong className="text-light-on-surface dark:text-dark-on-surface">
+                            {sbNextShift.role_name}
+                          </strong>
+                          {sbNextShift.team_name ? ` · ${sbNextShift.team_name}` : ''}
+                        </p>
+                      </div>
+                      <ConfirmationBadge status={sbNextShift.assignment_status} />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm rounded-lg bg-light-surface-subtle dark:bg-dark-surface p-gutter-md border border-light-outline dark:border-dark-outline">
+                      <div className="flex items-center gap-gutter-sm">
+                        <Clock className="w-4 h-4 text-light-primary shrink-0" />
+                        <div>
+                          <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
+                            Hora de llegada
+                          </span>
+                          <span className="font-title text-title-md text-light-primary tabular-nums">
+                            {local.arrivalTimeLocal}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-gutter-sm">
+                        <Calendar className="w-4 h-4 text-light-primary shrink-0" />
+                        <div>
+                          <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
+                            Reunión
+                          </span>
+                          <span className="font-title text-title-md tabular-nums">
+                            {local.startTimeLocal} – {local.endTimeLocal}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-gutter-sm">
+                        <MapPin className="w-4 h-4 text-light-primary shrink-0" />
+                        <div className="min-w-0">
+                          <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
+                            Ubicación
+                          </span>
+                          <span className="font-title text-title-md truncate block">
+                            {sbNextShift.location ?? 'Por confirmar'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {sbNextShift.assignment_version > 1 &&
+                      sbNextShift.assignment_status === 'pending' && (
+                        <div className="rounded-lg border border-light-warning bg-light-warning-container/40 dark:bg-dark-warning-container/30 px-gutter-md py-gutter-sm text-body-md text-light-on-warning-container dark:text-dark-on-warning-container">
+                          Este turno tuvo una actualización reciente (versión{' '}
+                          {sbNextShift.assignment_version}). Por favor vuelve a confirmar tu
+                          asistencia.
+                        </div>
+                      )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-light-outline dark:border-dark-outline">
+                      <div className="flex flex-wrap items-center gap-gutter-sm">
+                        {sbNextShift.assignment_status === 'pending' && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={sbResponding}
+                              onClick={() => void handleSupabaseConfirmShift(sbNextShift)}
+                              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:opacity-90 disabled:opacity-50"
+                            >
+                              <Check className="w-4 h-4" />
+                              <span>Confirmar turno</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={sbResponding}
+                              onClick={() => setSbRejectTarget(sbNextShift)}
+                              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-lg hover:bg-light-surface-subtle dark:hover:bg-dark-surface disabled:opacity-50"
+                            >
+                              <X className="w-4 h-4" />
+                              <span>Rechazar</span>
+                            </button>
+                          </>
+                        )}
+                        {sbNextShift.assignment_status === 'confirmed' && (
+                          <Link
+                            to={`/reemplazos?assignmentId=${sbNextShift.assignment_id}`}
+                            className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md hover:bg-light-surface-subtle dark:hover:bg-dark-surface"
+                          >
+                            <Repeat className="w-4 h-4" />
+                            <span>Solicitar reemplazo</span>
+                          </Link>
+                        )}
+                        <Link
+                          to="/mi-calendario"
+                          className="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-sm rounded border border-light-outline dark:border-dark-outline font-label text-label-md hover:border-light-primary"
+                        >
+                          <span>Ver mis turnos</span>
+                        </Link>
+                      </div>
+
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => setShowCalMenu((v) => !v)}
+                          className="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-sm rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md hover:bg-light-surface-subtle dark:hover:bg-dark-surface"
+                        >
+                          <Download className="w-4 h-4" />
+                          <span>Agregar a calendario</span>
+                        </button>
+                        {showCalMenu && (
+                          <div className="absolute right-0 mt-1 w-60 rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xs shadow-lg z-20 flex flex-col">
+                            <a
+                              href={buildSupabaseGoogleCalendarEventUrl(exportItem)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => setShowCalMenu(false)}
+                              className="flex items-center justify-between px-gutter-sm py-gutter-xs rounded text-body-md hover:bg-light-surface-subtle dark:hover:bg-dark-surface"
+                            >
+                              <span>Google Calendar</span>
+                              <ExternalLink className="w-3.5 h-3.5 text-light-on-surface-muted" />
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleDownloadSupabaseShiftIcs(sbNextShift);
+                                setShowCalMenu(false);
+                              }}
+                              className="flex items-center justify-between px-gutter-sm py-gutter-xs rounded text-body-md text-left hover:bg-light-surface-subtle dark:hover:bg-dark-surface"
+                            >
+                              <span>Descargar archivo .ICS</span>
+                              <Download className="w-3.5 h-3.5 text-light-on-surface-muted" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </article>
+                );
+              })()
+            ) : (
+              <EmptyState
+                title="No tienes turnos publicados próximos"
+                description="Cuando el líder de tu ministerio publique la planificación, tus próximos turnos aparecerán aquí para confirmar."
+                action={
+                  <Link
+                    to="/calendario"
+                    className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md"
+                  >
+                    Ver calendario general
+                  </Link>
+                }
+              />
+            )
+          ) : isSupabaseAuth ? (
+            <ModuleNotEnabledNotice
+              compact
+              title="Turnos personales aún no habilitados en Supabase"
+              description="Cuando conectemos eventos y turnos en la próxima etapa, tus próximos servicios confirmables aparecerán aquí."
+            />
+          ) : nextShift && nextShiftEvent ? (
             <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
               <div className="flex flex-wrap items-start justify-between gap-gutter-sm">
                 <div>
@@ -292,7 +728,10 @@ export const HomePage: React.FC = () => {
                     {formatDateLongEs(nextShiftEvent.date_local)}
                   </h3>
                   <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted mt-0.5">
-                    Función: <strong className="text-light-on-surface dark:text-dark-on-surface">{nextShiftRole?.name ?? 'Servicio'}</strong>
+                    Función:{' '}
+                    <strong className="text-light-on-surface dark:text-dark-on-surface">
+                      {nextShiftRole?.name ?? 'Servicio'}
+                    </strong>
                   </p>
                 </div>
                 <ConfirmationBadge status={nextShift.confirmation_status} />
@@ -336,7 +775,8 @@ export const HomePage: React.FC = () => {
 
               {nextShift.version > 1 && nextShift.confirmation_status === 'pending' && (
                 <div className="rounded-lg border border-light-warning bg-light-warning-container/40 dark:bg-dark-warning-container/30 px-gutter-md py-gutter-sm text-body-md text-light-on-warning-container dark:text-dark-on-warning-container">
-                  Este turno tuvo una actualización reciente (versión {nextShift.version}). Por favor vuelve a confirmar tu asistencia.
+                  Este turno tuvo una actualización reciente (versión {nextShift.version}). Por favor
+                  vuelve a confirmar tu asistencia.
                 </div>
               )}
 
@@ -434,11 +874,53 @@ export const HomePage: React.FC = () => {
           <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
             <div className="flex items-center justify-between">
               <h2 className="font-title text-title-lg">Próximas reuniones de la iglesia</h2>
-              <Link to="/calendario" className="font-label text-label-md text-light-primary hover:underline">
+              <Link
+                to="/calendario"
+                className="font-label text-label-md text-light-primary hover:underline"
+              >
                 Calendario
               </Link>
             </div>
-            {upcomingEvents.length === 0 ? (
+            {isSupabaseEvents ? (
+              sbEventsLoading ? (
+                <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                  Consultando próximas reuniones en Supabase...
+                </p>
+              ) : sbEventsError ? (
+                <p className="text-body-md text-light-error">
+                  {sbEventsError.message}
+                </p>
+              ) : sbUpcomingEvents.length === 0 ? (
+                <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                  No hay reuniones próximas programadas todavía.
+                </p>
+              ) : (
+                <div className="divide-y divide-light-outline dark:divide-dark-outline">
+                  {sbUpcomingEvents.map(({ raw, local }) => (
+                    <Link
+                      key={raw.id}
+                      to={`/eventos/${raw.id}`}
+                      className="py-gutter-sm flex items-center justify-between gap-gutter-sm hover:bg-light-surface-subtle/50 dark:hover:bg-dark-surface/50 px-gutter-xs rounded"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-title text-title-md truncate">{raw.name}</p>
+                        <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums truncate">
+                          {formatDateShortEs(local.dateLocal)} · {local.startTimeLocal} –{' '}
+                          {local.endTimeLocal}
+                          {raw.location ? ` · ${raw.location}` : ''}
+                        </p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-light-on-surface-muted shrink-0" />
+                    </Link>
+                  ))}
+                </div>
+              )
+            ) : isSupabaseAuth ? (
+              <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                El módulo de reuniones y calendario aún no está habilitado en Supabase. No se muestran
+                reuniones de demostración en sesiones reales.
+              </p>
+            ) : upcomingEvents.length === 0 ? (
               <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
                 No hay reuniones programadas próximamente.
               </p>
@@ -453,7 +935,8 @@ export const HomePage: React.FC = () => {
                     <div>
                       <p className="font-title text-title-md">{ev.title}</p>
                       <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums">
-                        {formatDateShortEs(ev.date_local)} · {ev.start_time_local} – {ev.end_time_local}
+                        {formatDateShortEs(ev.date_local)} · {ev.start_time_local} –{' '}
+                        {ev.end_time_local}
                       </p>
                     </div>
                     <ChevronRight className="w-4 h-4 text-light-on-surface-muted shrink-0" />
@@ -476,8 +959,12 @@ export const HomePage: React.FC = () => {
               </div>
               {unreadNotifications.length === 0 ? (
                 <div className="flex items-center gap-gutter-sm text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                  <Bell className="w-4 h-4" />
-                  <span>Estás al día. No tienes notificaciones sin leer.</span>
+                  <Bell className="w-4 h-4 shrink-0" />
+                  <span>
+                    {isSupabaseAuth
+                      ? 'No hay alertas activas. Las notificaciones en tiempo real se habilitarán próximamente.'
+                      : 'Estás al día. No tienes notificaciones sin leer.'}
+                  </span>
                 </div>
               ) : (
                 <div className="flex flex-col gap-gutter-sm">
@@ -507,7 +994,11 @@ export const HomePage: React.FC = () => {
                   Explorar
                 </Link>
               </div>
-              {myMinistries.length === 0 ? (
+              {isSupabaseMinistries && sbMinistriesLoading ? (
+                <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                  Consultando tus ministerios en Supabase...
+                </p>
+              ) : myMinistries.length === 0 ? (
                 <div className="flex items-center gap-gutter-sm text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
                   <Users className="w-4 h-4" />
                   <span>
@@ -547,6 +1038,21 @@ export const HomePage: React.FC = () => {
           setRejectNote('');
         }}
         onConfirm={handleRejectConfirm}
+      />
+
+      {/* Modal confirmar rechazo en Supabase */}
+      <ConfirmDialog
+        open={Boolean(sbRejectTarget)}
+        title="Rechazar turno asignado"
+        description={
+          sbRejectTarget
+            ? `¿Seguro que deseas rechazar tu turno de ${sbRejectTarget.role_name} en ${sbRejectTarget.event_name}? Tu cupo quedará disponible para que el líder asigne a otro servidor.`
+            : ''
+        }
+        confirmLabel="Sí, rechazar turno"
+        destructive
+        onCancel={() => setSbRejectTarget(null)}
+        onConfirm={() => void handleSupabaseRejectConfirm()}
       />
     </AppShell>
   );

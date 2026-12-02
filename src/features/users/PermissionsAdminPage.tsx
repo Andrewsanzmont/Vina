@@ -11,6 +11,7 @@ import { UserAvatar } from '../../components/ui/UserAvatar';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseAdminUsers } from '../../hooks/useSupabaseAdminUsers';
+import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
 import { createUuid } from '../../lib/uuid';
 import { isGeneralAdmin } from '../../services/permissions';
 import { formatSupabasePermissionLabel } from '../../services/supabase/supabaseUsersService';
@@ -31,6 +32,7 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
   initialProfileId,
 }) => {
   const { users, isLoading, isFetching, error, refetch } = useSupabaseAdminUsers();
+  const { ministries: sbMinistries, teams: sbTeams } = useSupabaseMinistries();
   const [selectedUserId, setSelectedUserId] = useState(initialProfileId);
 
   const selectedUser =
@@ -80,9 +82,13 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
             </p>
             <p className="text-label-md text-light-on-surface-muted dark:text-zinc-300 mt-0.5">
               Los permisos mostrados provienen directamente de la tabla{' '}
-              <span className="font-label">permission_assignments</span>. La asignación y
-              edición de permisos por ministerio o equipo se habilitará cuando esos módulos se
-              conecten a Supabase.
+              <span className="font-label">permission_assignments</span>. Para designar o revocar
+              líderes de ministerio o jefes de equipo mediante RPCs de Supabase, ingresa al detalle
+              de cada ministerio en{' '}
+              <Link to="/ministerios" className="text-light-primary underline">
+                Ministerios
+              </Link>
+              .
             </p>
           </div>
         </section>
@@ -173,26 +179,38 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
                   </p>
                 ) : (
                   <div className="divide-y divide-light-outline dark:divide-dark-outline rounded-lg border border-light-outline dark:border-dark-outline">
-                    {selectedUser.permissions.map((perm) => (
-                      <div
-                        key={perm.id}
-                        className="p-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm"
-                      >
-                        <div className="flex flex-col gap-0.5">
-                          <span className="font-title text-title-md">
-                            {formatSupabasePermissionLabel(perm.permission)}
-                          </span>
-                          <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                            Identificador de permiso: {perm.permission}
-                            {perm.ministry_id ? ` · Ministerio ID: ${perm.ministry_id}` : ''}
-                            {perm.team_id ? ` · Equipo ID: ${perm.team_id}` : ''}
+                    {selectedUser.permissions.map((perm) => {
+                      const minName = perm.ministry_id
+                        ? sbMinistries.find((m) => m.id === perm.ministry_id)?.name
+                        : undefined;
+                      const teamName = perm.team_id
+                        ? sbTeams.find((t) => t.id === perm.team_id)?.name
+                        : undefined;
+                      return (
+                        <div
+                          key={perm.id}
+                          className="p-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm"
+                        >
+                          <div className="flex flex-col gap-0.5">
+                            <span className="font-title text-title-md">
+                              {formatSupabasePermissionLabel(perm.permission)}
+                              {minName ? ` · ${minName}` : ''}
+                              {teamName ? ` / ${teamName}` : ''}
+                            </span>
+                            <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                              Identificador de permiso: {perm.permission}
+                              {perm.ministry_id && !minName
+                                ? ` · Ministerio ID: ${perm.ministry_id}`
+                                : ''}
+                              {perm.team_id && !teamName ? ` · Equipo ID: ${perm.team_id}` : ''}
+                            </span>
+                          </div>
+                          <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums">
+                            Asignado: {formatTimestampSantiago(perm.created_at)}
                           </span>
                         </div>
-                        <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums">
-                          Asignado: {formatTimestampSantiago(perm.created_at)}
-                        </span>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </section>

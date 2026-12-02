@@ -2,10 +2,40 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Search } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
+import { ModuleNotEnabledNotice } from '../../components/ui/ModuleNotEnabledNotice';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { utcIsoToLocalSantiago } from '../../utils/datetime';
 
 export const AuditLogPage: React.FC = () => {
+  const { isSupabaseAuth, currentUser } = usePlatform();
+  if (isSupabaseAuth) {
+    if (!currentUser) return null;
+    return (
+      <AppShell
+        title="Registro de auditoría"
+        subtitle="Trazabilidad de acciones administrativas y cambios en la iglesia"
+        headerActions={
+          <Link
+            to="/admin/configuracion"
+            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Configuración</span>
+          </Link>
+        }
+        maxWidthClass="max-w-5xl"
+      >
+        <ModuleNotEnabledNotice
+          title="Registro de auditoría aún no conectado a Supabase"
+          description="El historial institucional de auditoría todavía no está conectado a Supabase en esta etapa. No se muestran registros ficticios en sesiones reales."
+        />
+      </AppShell>
+    );
+  }
+  return <DemoAuditLogPage />;
+};
+
+const DemoAuditLogPage: React.FC = () => {
   const { db } = usePlatform();
   const [search, setSearch] = useState('');
 

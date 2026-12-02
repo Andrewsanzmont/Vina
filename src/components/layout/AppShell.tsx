@@ -27,6 +27,8 @@ import { usePlatform } from '../../contexts/PlatformContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseAdminUsers } from '../../hooks/useSupabaseAdminUsers';
+import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
+import { MAIN_ORGANIZATION_NAME } from '../../lib/env';
 import { DEMO_PERSONAS } from '../../services/mock/seedData';
 import {
   canManageUsers,
@@ -233,6 +235,10 @@ export const AppShell: React.FC<AppShellProps> = ({
     isDemoMode,
     isSupabaseAuth,
     isSupabaseUsers,
+    isSupabaseMinistries,
+    isSupabaseEvents,
+    isSupabasePlanning,
+    isSupabaseServices,
     switchDemoPersona,
     updateSupabasePreferences,
     updateDatabase,
@@ -240,6 +246,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     unreadNotificationsCount,
   } = usePlatform();
   const { counts: supabaseUserCounts } = useSupabaseAdminUsers();
+  const { ministries: supabaseMinistries } = useSupabaseMinistries();
   const { theme, resolvedTheme, setTheme } = useTheme();
   const { showToast } = useToast();
   const location = useLocation();
@@ -291,7 +298,9 @@ export const AppShell: React.FC<AppShellProps> = ({
   }, [headerMenuOpen, sidebarMenuOpen]);
 
   const permissions = currentPermissions;
-  const allMinistryIds = (db?.ministries ?? []).map((m) => m.id);
+  const allMinistryIds = isSupabaseMinistries
+    ? supabaseMinistries.filter((m) => m.status === 'active').map((m) => m.id)
+    : (db?.ministries ?? []).map((m) => m.id);
   const manageableMinistryIds = getManageableMinistryIds(
     currentUser,
     permissions,
@@ -430,9 +439,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   const mobileBottomLinks = [
     { to: '/inicio', label: 'Inicio', icon: Home },
     { to: '/calendario', label: 'Calendario', icon: Calendar },
-    isLeaderOrTeamLead || isAdmin
-      ? { to: '/planificacion', label: 'Planificar', icon: CalendarCheck }
-      : { to: '/mi-calendario', label: 'Mis turnos', icon: CalendarHeart },
+    { to: '/mi-calendario', label: 'Mis turnos', icon: CalendarHeart },
     { to: '/disponibilidad', label: 'Ausencias', icon: CalendarOff },
   ];
 
@@ -442,19 +449,32 @@ export const AppShell: React.FC<AppShellProps> = ({
       {isDemoMode && (
         <div className="no-print bg-light-secondary dark:bg-dark-surface-elevated text-light-on-secondary dark:text-dark-on-surface border-b border-light-outline dark:border-dark-outline px-gutter-md py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm text-label-sm">
           <div className="flex flex-wrap items-center gap-gutter-sm">
-            {(isSupabaseAuth || isSupabaseUsers) && (
+            {(isSupabaseAuth ||
+              isSupabaseUsers ||
+              isSupabaseMinistries ||
+              isSupabaseEvents ||
+              isSupabasePlanning ||
+              isSupabaseServices) && (
               <span className="px-gutter-sm py-0.5 rounded bg-light-success text-white font-label font-semibold">
-                {isSupabaseUsers ? 'Supabase Auth y Usuarios' : 'Supabase Auth conectado'}
+                {isSupabaseServices
+                  ? 'Supabase: Auth, Usuarios, Ministerios, Eventos, Planificación y Turnos'
+                  : isSupabasePlanning
+                  ? 'Supabase: Auth, Usuarios, Ministerios, Eventos y Planificación'
+                  : isSupabaseEvents
+                  ? 'Supabase: Auth, Usuarios, Ministerios y Eventos'
+                  : isSupabaseMinistries
+                  ? 'Supabase: Auth, Usuarios y Ministerios'
+                  : isSupabaseUsers
+                  ? 'Supabase Auth y Usuarios'
+                  : 'Supabase Auth conectado'}
               </span>
             )}
             <span className="px-gutter-sm py-0.5 rounded bg-light-primary text-light-on-primary font-label font-semibold">
-              {isSupabaseAuth || isSupabaseUsers ? 'Otros módulos en demostración' : 'Modo demostración'}
+              {isSupabaseAuth ? 'Otros módulos aún en desarrollo' : 'Modo demostración'}
             </span>
             <span className="text-light-on-secondary/80 dark:text-dark-on-surface-muted hidden sm:inline">
-              {isSupabaseUsers
-                ? 'Sesión, perfil y usuarios reales en Supabase; ministerios, eventos y turnos usan datos locales temporales.'
-                : isSupabaseAuth
-                ? 'Sesión y perfil reales en Supabase; ministerios, eventos y turnos usan datos locales temporales.'
+              {isSupabaseAuth
+                ? 'Sin datos ficticios en sesión real. Los módulos aún no conectados a Supabase permanecen sin datos.'
                 : 'Datos locales temporales en tu navegador (sin conexión a Supabase).'}
             </span>
           </div>
@@ -500,7 +520,9 @@ export const AppShell: React.FC<AppShellProps> = ({
                 <div className="flex flex-col min-w-0">
                   <span className="font-title text-title-md truncate">Viña Connect</span>
                   <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted truncate">
-                    {db?.organization.name ?? 'Iglesia Viña Los Ángeles'}
+                    {isSupabaseAuth
+                      ? MAIN_ORGANIZATION_NAME
+                      : db?.organization.name ?? MAIN_ORGANIZATION_NAME}
                   </span>
                 </div>
               )}
