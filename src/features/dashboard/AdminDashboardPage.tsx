@@ -1,25 +1,40 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarPlus, Plus, Repeat, ShieldAlert, Users } from 'lucide-react';
+import { AlertCircle, CalendarPlus, Plus, RefreshCw, Repeat, ShieldAlert, Users } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { PlanningStatusBadge } from '../../components/ui/StatusBadge';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
+import { useSupabaseAdminUsers } from '../../hooks/useSupabaseAdminUsers';
 import { doesAvailabilityBlockInterval } from '../../services/conflictEngine';
 import { formatDateShortEs, getTodayLocalSantiago } from '../../utils/datetime';
 import type { PlanningStatus } from '../../types/domain';
 
 export const AdminDashboardPage: React.FC = () => {
-  const { db, currentUser, updateDatabase } = usePlatform();
+  const { db, currentUser, isSupabaseUsers, updateDatabase } = usePlatform();
   const { showToast } = useToast();
+  const {
+    users: supabaseUsers,
+    counts: supabaseCounts,
+    isLoading: supabaseUsersLoading,
+    error: supabaseUsersError,
+    refetch: refetchSupabaseUsers,
+    validateUserStatus,
+    isValidating,
+  } = useSupabaseAdminUsers();
+  const [validatingUserId, setValidatingUserId] = useState<string | null>(null);
 
   if (!db || !currentUser) return null;
 
   const todayLocal = getTodayLocalSantiago();
   const activeMinistries = db.ministries.filter((m) => m.status === 'active');
-  const activeServers = db.profiles.filter((p) => p.account_status === 'active');
-  const pendingAccounts = db.profiles.filter((p) => p.account_status === 'pending');
+  const demoActiveServers = db.profiles.filter((p) => p.account_status === 'active');
+  const demoPendingAccounts = db.profiles.filter((p) => p.account_status === 'pending');
+
+  const activeUsersCount = isSupabaseUsers ? supabaseCounts.active : demoActiveServers.length;
+  const pendingUsersCount = isSupabaseUsers ? supabaseCounts.pending : demoPendingAccounts.length;
+  const supabasePendingUsers = supabaseUsers.filter((u) => u.status === 'pending');
 
   const upcomingEvents = db.events
     .filter((e) => e.status === 'scheduled' && e.date_local >= todayLocal)
@@ -79,6 +94,22 @@ export const AdminDashboardPage: React.FC = () => {
   };
 
   const handleQuickValidate = async (profileId: string) => {
+    if (isSupabaseUsers) {
+      setValidatingUserId(profileId);
+      try {
+        await validateUserStatus({ userId: profileId, status: 'active' });
+        showToast('Cuenta validada en Supabase. La persona ya puede ingresar.', 'success');
+      } catch (err) {
+        showToast(
+          err instanceof Error ? err.message : 'No se pudo validar la cuenta.',
+          'error'
+        );
+      } finally {
+        setValidatingUserId(null);
+      }
+      return;
+    }
+
     const nowIso = new Date().toISOString();
     await updateDatabase((prev) => ({
       ...prev,
@@ -160,10 +191,10 @@ export const AdminDashboardPage: React.FC = () => {
 
           <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-              Servidores activos
+              {isSupabaseUsers ? 'Usuarios activos' : 'Servidores activos'}
             </span>
             <span className="font-headline text-headline-lg tabular-nums">
-              {activeServers.length}
+              {isSupabaseUsers && supabaseUsersLoading ? '—' : activeUsersCount}
             </span>
             <Link to="/admin/usuarios" className="font-label text-label-sm text-light-primary hover:underline">
               Directorio
@@ -176,10 +207,10 @@ export const AdminDashboardPage: React.FC = () => {
             </span>
             <span
               className={`font-headline text-headline-lg tabular-nums ${
-                pendingAccounts.length > 0 ? 'text-light-warning dark:text-dark-warning' : ''
+                pendingUsersCount > 0 ? 'text-light-warning dark:text-dark-warning' : ''
               }`}
             >
-              {pendingAccounts.length}
+              {isSupabaseUsers && supabaseUsersLoading ? '—' : pendingUsersCount}
             </span>
             <Link
               to="/admin/validaciones"
@@ -317,8 +348,15 @@ export const AdminDashboardPage: React.FC = () => {
         {/* Pendientes de validación + accesos rápidos */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg items-start">
           <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
-            <div className="flex items-center justify-between">
-              <h2 className="font-title text-title-lg">Cuentas pendientes de validación</h2>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="font-title text-title-lg">Cuentas pendientes de validación</h2>
+                {isSupabaseUsers && (
+                  <span className="px-2 py-0.5 rounded bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-label text-label-sm">
+                    Supabase
+                  </span>
+                )}
+              </div>
               <Link
                 to="/admin/validaciones"
                 className="font-label text-label-md text-light-primary hover:underline"
@@ -326,14 +364,67 @@ export const AdminDashboardPage: React.FC = () => {
                 Ver todas
               </Link>
             </div>
-            {pendingAccounts.length === 0 ? (
+
+            {isSupabaseUsers ? (
+              supabaseUsersLoading ? (
+                <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                  Consultando cuentas reales en Supabase...
+                </p>
+              ) : supabaseUsersError ? (
+                <div className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm flex flex-col gap-2 text-label-md">
+                  <div className="flex items-start gap-2 text-light-on-error-container dark:text-dark-on-error-container">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-light-error" />
+                    <span>{supabaseUsersError.message}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void refetchSupabaseUsers()}
+                    className="self-start inline-flex items-center gap-1 px-gutter-sm py-1 rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-sm"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Reintentar</span>
+                  </button>
+                </div>
+              ) : supabasePendingUsers.length === 0 ? (
+                <div className="flex items-center gap-gutter-sm text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                  <Users className="w-4 h-4" />
+                  <span>No hay registros pendientes por validar en Supabase.</span>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-gutter-sm">
+                  {supabasePendingUsers.slice(0, 4).map((u) => (
+                    <div
+                      key={u.userId}
+                      className="p-gutter-sm rounded-lg border border-light-warning/40 bg-light-warning-container/20 dark:bg-dark-warning-container/20 flex flex-wrap items-center justify-between gap-gutter-sm"
+                    >
+                      <div>
+                        <p className="font-title text-title-md">{u.fullName}</p>
+                        <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                          {u.email}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isValidating && validatingUserId === u.userId}
+                        onClick={() => void handleQuickValidate(u.userId)}
+                        className="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:opacity-90 disabled:opacity-50"
+                      >
+                        {isValidating && validatingUserId === u.userId
+                          ? 'Validando...'
+                          : 'Validar acceso'}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : demoPendingAccounts.length === 0 ? (
               <div className="flex items-center gap-gutter-sm text-body-md text-light-on-surface-muted">
                 <Users className="w-4 h-4" />
                 <span>No hay registros pendientes por validar.</span>
               </div>
             ) : (
               <div className="flex flex-col gap-gutter-sm">
-                {pendingAccounts.slice(0, 4).map((p) => (
+                {demoPendingAccounts.slice(0, 4).map((p) => (
                   <div
                     key={p.id}
                     className="p-gutter-sm rounded-lg border border-light-outline dark:border-dark-outline flex flex-wrap items-center justify-between gap-gutter-sm"
@@ -346,7 +437,7 @@ export const AdminDashboardPage: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => handleQuickValidate(p.id)}
+                      onClick={() => void handleQuickValidate(p.id)}
                       className="px-gutter-sm py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-sm hover:opacity-90"
                     >
                       Validar acceso

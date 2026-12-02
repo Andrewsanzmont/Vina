@@ -41,6 +41,7 @@ interface PlatformContextValue {
   env: EnvConfig;
   isDemoMode: boolean;
   isSupabaseAuth: boolean;
+  isSupabaseUsers: boolean;
   db: AppDatabaseState | undefined;
   isLoading: boolean;
   isAuthLoading: boolean;
@@ -85,6 +86,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const env = useMemo(() => getEnvConfig(), []);
   const isDemoMode = env.mode === 'demo';
   const isSupabaseAuth = env.authMode === 'supabase';
+  const isSupabaseUsers = env.usersMode === 'supabase';
   const repository = isDemoMode ? demoRepository : supabaseRepository;
   const queryClient = useQueryClient();
 
@@ -108,49 +110,66 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
   const authRequestSeqRef = useRef(0);
 
-  const syncSupabaseUser = useCallback(async () => {
-    if (!isSupabaseAuth || !env.isSupabaseConfigured) return null;
-    const reqId = ++authRequestSeqRef.current;
-    setIsAuthLoading(true);
-    setAuthError(null);
-    try {
-      const client = getSupabaseClient();
-      const {
-        data: { session },
-        error,
-      } = await client.auth.getSession();
+  const syncSupabaseUser = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!isSupabaseAuth || !env.isSupabaseConfigured) return null;
+      const silent = options?.silent ?? false;
+      const reqId = ++authRequestSeqRef.current;
+      if (!silent) {
+        setIsAuthLoading(true);
+      }
+      setAuthError(null);
+      try {
+        const client = getSupabaseClient();
+        const {
+          data: { session },
+          error,
+        } = await client.auth.getSession();
 
-      if (reqId !== authRequestSeqRef.current) return null;
+        if (reqId !== authRequestSeqRef.current) return null;
 
-      if (error) {
+        if (error) {
+          if (!silent) {
+            setSupabaseSessionPayload(null);
+            setAuthError(error.message);
+            return null;
+          }
+          throw new Error(error.message);
+        }
+
+        if (!session?.user) {
+          setSupabaseSessionPayload(null);
+          return null;
+        }
+
+        const payload = await loadAuthenticatedUserState(session.user);
+        if (reqId !== authRequestSeqRef.current) return null;
+
+        setSupabaseSessionPayload(payload);
+        return payload;
+      } catch (err) {
+        if (reqId !== authRequestSeqRef.current) return null;
+        if (silent) {
+          throw err;
+        }
         setSupabaseSessionPayload(null);
-        setAuthError(error.message);
+        setAuthError(
+          err instanceof Error ? err.message : 'Error al restaurar la sesión de Supabase.'
+        );
         return null;
+      } finally {
+        if (!silent && reqId === authRequestSeqRef.current) {
+          setIsAuthLoading(false);
+        }
       }
+    },
+    [env.isSupabaseConfigured, isSupabaseAuth]
+  );
 
-      if (!session?.user) {
-        setSupabaseSessionPayload(null);
-        return null;
-      }
-
-      const payload = await loadAuthenticatedUserState(session.user);
-      if (reqId !== authRequestSeqRef.current) return null;
-
-      setSupabaseSessionPayload(payload);
-      return payload;
-    } catch (err) {
-      if (reqId !== authRequestSeqRef.current) return null;
-      setSupabaseSessionPayload(null);
-      setAuthError(
-        err instanceof Error ? err.message : 'Error al restaurar la sesión de Supabase.'
-      );
-      return null;
-    } finally {
-      if (reqId === authRequestSeqRef.current) {
-        setIsAuthLoading(false);
-      }
-    }
-  }, [env.isSupabaseConfigured, isSupabaseAuth]);
+  const refreshAuthSession = useCallback(
+    () => syncSupabaseUser({ silent: true }),
+    [syncSupabaseUser]
+  );
 
   useEffect(() => {
     if (!isSupabaseAuth || !env.isSupabaseConfigured) {
@@ -456,19 +475,21 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     authRequestSeqRef.current += 1;
     if (isSupabaseAuth) {
       await signOutSupabase();
+      queryClient.removeQueries({ queryKey: ['supabase-admin-users'] });
       setSupabaseSessionPayload(null);
       setAuthError(null);
       setIsPasswordRecovery(false);
       setIsAuthLoading(false);
       return;
     }
+    queryClient.removeQueries({ queryKey: ['supabase-admin-users'] });
     setSessionProfileId(null);
     try {
       localStorage.removeItem(SESSION_PROFILE_KEY);
     } catch {
       // ignore
     }
-  }, [isSupabaseAuth]);
+  }, [isSupabaseAuth, queryClient]);
 
   const resetDemoData = useCallback(async () => {
     if (!isDemoMode) return;
@@ -494,6 +515,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         env,
         isDemoMode,
         isSupabaseAuth,
+        isSupabaseUsers,
         db,
         isLoading,
         isAuthLoading,
@@ -511,7 +533,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         registerDemoAccount,
         loginWithSupabase,
         registerWithSupabase,
-        refreshAuthSession: syncSupabaseUser,
+        refreshAuthSession,
         sendSupabasePasswordReset,
         updateSupabasePassword: handleUpdateSupabasePassword,
         updateSupabaseProfile,

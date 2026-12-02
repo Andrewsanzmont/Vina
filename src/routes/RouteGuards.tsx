@@ -5,8 +5,6 @@ import {
   canCreateEvent,
   canCreateMinistry,
   canManageMinistry,
-  canManageOrganization,
-  canManageUsers,
   getManageableMinistryIds,
   isGeneralAdmin,
 } from '../services/permissions';
@@ -55,11 +53,7 @@ export const ProtectedRoute: React.FC = () => {
 
 export const AdminOnlyRoute: React.FC = () => {
   const { currentUser, currentPermissions } = usePlatform();
-  if (
-    !isGeneralAdmin(currentUser, currentPermissions) &&
-    !canManageUsers(currentUser, currentPermissions) &&
-    !canManageOrganization(currentUser, currentPermissions)
-  ) {
+  if (!isGeneralAdmin(currentUser, currentPermissions)) {
     return <Navigate to="/unauthorized" replace />;
   }
   return <Outlet />;

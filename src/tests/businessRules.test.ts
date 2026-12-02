@@ -22,6 +22,13 @@ import {
   isGeneralAdmin,
 } from '../services/permissions';
 import { isValidHttpUrlOrEmpty } from '../services/supabase/supabaseAuthService';
+import {
+  computeUserStatusCounts,
+  filterSupabaseAdminUsers,
+  formatSupabasePermissionLabel,
+  translateValidateUserRpcError,
+  type SupabaseAdminUserRecord,
+} from '../services/supabase/supabaseUsersService';
 import { localSantiagoToUtcIso, utcIsoToLocalSantiago } from '../utils/datetime';
 import { createUuid } from '../lib/uuid';
 
@@ -679,5 +686,106 @@ describe('Viña Connect — Reglas de negocio críticas', () => {
     expect(isValidHttpUrlOrEmpty('https://ejemplo.cl/avatar.png')).toBe(true);
     expect(isValidHttpUrlOrEmpty('javascript:alert(1)')).toBe(false);
     expect(isValidHttpUrlOrEmpty('data:image/png;base64,abc')).toBe(false);
+  });
+
+  it('22. Administración real de usuarios (VITE_USERS_MODE=supabase): contadores, filtros, etiquetas y traducción de errores RPC vc_validate_user', () => {
+    const sampleUsers: SupabaseAdminUserRecord[] = [
+      {
+        userId: 'u-1',
+        organizationId: 'd305a995-0e4b-4b09-a095-7d02a2a17f01',
+        fullName: 'María José Pérez',
+        email: 'maria@vina.cl',
+        avatarUrl: null,
+        status: 'pending',
+        membershipCreatedAt: '2026-12-01T14:00:00Z',
+        validatedAt: null,
+        validatedBy: null,
+        profileCreatedAt: '2026-12-01T14:00:00Z',
+        profileUpdatedAt: '2026-12-01T14:00:00Z',
+        permissions: [],
+      },
+      {
+        userId: 'u-2',
+        organizationId: 'd305a995-0e4b-4b09-a095-7d02a2a17f01',
+        fullName: 'Carlos Administrador',
+        email: 'carlos@vina.cl',
+        avatarUrl: 'https://ejemplo.cl/carlos.jpg',
+        status: 'active',
+        membershipCreatedAt: '2026-11-20T10:00:00Z',
+        validatedAt: '2026-11-20T11:00:00Z',
+        validatedBy: 'u-2',
+        profileCreatedAt: '2026-11-20T10:00:00Z',
+        profileUpdatedAt: '2026-11-20T10:00:00Z',
+        permissions: [
+          {
+            id: 'p-1',
+            organization_id: 'd305a995-0e4b-4b09-a095-7d02a2a17f01',
+            user_id: 'u-2',
+            ministry_id: null,
+            team_id: null,
+            permission: 'organization_admin',
+            created_at: '2026-11-20T10:00:00Z',
+          },
+        ],
+      },
+      {
+        userId: 'u-3',
+        organizationId: 'd305a995-0e4b-4b09-a095-7d02a2a17f01',
+        fullName: 'Pedro Suspendido',
+        email: 'pedro@vina.cl',
+        avatarUrl: null,
+        status: 'suspended',
+        membershipCreatedAt: '2026-11-10T10:00:00Z',
+        validatedAt: null,
+        validatedBy: null,
+        profileCreatedAt: null,
+        profileUpdatedAt: null,
+        permissions: [],
+      },
+      {
+        userId: 'u-4',
+        organizationId: 'd305a995-0e4b-4b09-a095-7d02a2a17f01',
+        fullName: 'Ana Rechazada',
+        email: 'ana@vina.cl',
+        avatarUrl: null,
+        status: 'rejected',
+        membershipCreatedAt: '2026-11-05T10:00:00Z',
+        validatedAt: null,
+        validatedBy: null,
+        profileCreatedAt: null,
+        profileUpdatedAt: null,
+        permissions: [],
+      },
+    ];
+
+    expect(computeUserStatusCounts(sampleUsers)).toEqual({
+      all: 4,
+      pending: 1,
+      active: 1,
+      suspended: 1,
+      rejected: 1,
+    });
+    expect(computeUserStatusCounts([])).toEqual({
+      all: 0,
+      pending: 0,
+      active: 0,
+      suspended: 0,
+      rejected: 0,
+    });
+
+    expect(filterSupabaseAdminUsers(sampleUsers, 'pending', '')).toHaveLength(1);
+    expect(filterSupabaseAdminUsers(sampleUsers, 'all', 'carlos@vina')).toHaveLength(1);
+    expect(filterSupabaseAdminUsers(sampleUsers, 'active', 'maría')).toHaveLength(0);
+
+    expect(formatSupabasePermissionLabel('organization_admin')).toBe('Administrador general');
+    expect(formatSupabasePermissionLabel('ministry_leader')).toBe('Líder de ministerio');
+    expect(formatSupabasePermissionLabel('team_leader')).toBe('Jefe de equipo');
+
+    expect(translateValidateUserRpcError('User email is not confirmed')).toContain(
+      'no ha verificado su correo electrónico'
+    );
+    expect(translateValidateUserRpcError('permission denied for function vc_validate_user')).toContain(
+      'administrador general'
+    );
   });
 });

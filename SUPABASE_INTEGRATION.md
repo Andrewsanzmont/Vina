@@ -6,10 +6,11 @@ Este documento describe la arquitectura híbrida implementada para conectar **Vi
 
 ## 1. Variables de Entorno
 
-| Variable | Valor Recomendado (Etapa 1) | Propósito |
+| Variable | Valor Recomendado (Etapa 2) | Propósito |
 | --- | --- | --- |
 | `VITE_APP_MODE` | `demo` | Mantiene los repositorios operativos (ministerios, eventos, turnos, reemplazos, notificaciones) en `localStorage`. |
-| `VITE_AUTH_MODE` | `supabase` | Activa exclusivamente la autenticación, sesión, membresía, permisos reales y perfil/preferencias contra Supabase. |
+| `VITE_AUTH_MODE` | `supabase` | Activa autenticación, sesión, membresía, permisos reales y perfil/preferencias contra Supabase. |
+| `VITE_USERS_MODE` | `supabase` | Activa la administración real de usuarios, validaciones y consulta de permisos contra Supabase sin usuarios ficticios. |
 | `VITE_SUPABASE_URL` | URL del proyecto Supabase | Endpoint público del proyecto (`https://...supabase.co`). |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Clave publishable (`sb_publishable_...`) | Clave pública de cliente controlada por políticas RLS (nunca `service_role`). |
 
@@ -32,7 +33,7 @@ Este documento describe la arquitectura híbrida implementada para conectar **Vi
 4. Se consulta `organization_memberships` por `organization_id = 'd305a995-0e4b-4b09-a095-7d02a2a17f01'` y `user_id = user.id`.
 5. **Solo si `status === 'active'`**, se consulta `permission_assignments` filtrando por `organization_id` y `user_id`.
 6. Los guards (`RouteGuards.tsx`) y permisos (`currentPermissions` en `PlatformContext.tsx`) evalúan exclusivamente los permisos reales obtenidos de Supabase:
-   - `pending` -> `/pending-validation`
+   - `pending` -> `/pending-validation` (con botón `Verificar estado nuevamente` que reconsulta la membresía e ingresa automáticamente a `/inicio` al pasar a `active`)
    - `suspended` -> `/suspended`
    - `rejected` -> `/rejected`
    - Sin fila de membresía -> `/no-membership`
@@ -55,20 +56,37 @@ Este documento describe la arquitectura híbrida implementada para conectar **Vi
 
 ---
 
-## 4. Tablas y Funciones RPC Utilizadas en esta Etapa
+## 4. Administración Real de Usuarios y Permisos (`VITE_USERS_MODE=supabase`)
+
+- **Acceso restringido:** Solo administradores generales (`organization_admin` vía `AdminOnlyRoute`) acceden a `/admin/usuarios`, `/admin/validaciones` y `/admin/permisos`. Un servidor común no puede consultar correos privados ni administrar usuarios.
+- **Consulta real (`fetchOrganizationUsersFromSupabase`):**
+  1. Consulta `organization_memberships` filtrando por `organization_id = 'd305a995-0e4b-4b09-a095-7d02a2a17f01'`.
+  2. Ejecuta consultas paralelas en `profiles`, `profile_private` y `permission_assignments` por los UUIDs obtenidos y combina los registros en TypeScript (nunca consulta `auth.users` ni mezcla `mockRepository`).
+- **Validación mediante RPC (`validateOrganizationUserViaRpc`):**
+  - Invoca exclusivamente `supabase.rpc('vc_validate_user', { p_organization_id, p_user_id, p_status })` para aprobar (`active`), rechazar (`rejected`), suspender (`suspended`) o devolver a pendiente (`pending`). Nunca realiza `UPDATE` directo sobre `organization_memberships`.
+  - Si Supabase rechaza la aprobación porque el usuario no ha confirmado su correo, muestra un mensaje explícito en español.
+  - Rechazar y suspender requieren confirmación previa mediante diálogo modal; tras cada acción se reconsultan las tablas y se actualizan contadores reales.
+- **Permisos (`/admin/permisos`):**
+  - Muestra en **modo lectura** los registros reales de `permission_assignments` (`organization_admin`, `ministry_leader`, `team_leader`) sin permitir editar ni asignar permisos sobre ministerios ficticios.
+
+---
+
+## 5. Tablas y Funciones RPC Utilizadas
 
 - **Tablas consultadas/actualizadas:**
   - `profiles` (`id`, `full_name`, `avatar_url`, `created_at`, `updated_at`)
   - `profile_private` (`user_id`, `email`, `theme_preference`, `notification_preferences`, `updated_at`)
   - `organization_memberships` (`organization_id`, `user_id`, `status`, `validated_at`, `validated_by`, `created_at`)
   - `permission_assignments` (`id`, `organization_id`, `user_id`, `ministry_id`, `team_id`, `permission`, `created_at`)
-- **Funciones RPC invocadas desde el frontend:** Ninguna en esta etapa (`0`).
+- **Funciones RPC invocadas desde el frontend:**
+  - `vc_validate_user(p_organization_id, p_user_id, p_status)`
 
 ---
 
-## 5. Aislamiento entre Datos Reales y Datos Demo
+## 6. Aislamiento entre Datos Reales y Datos Demo
 
-- Cuando `VITE_AUTH_MODE=supabase` y `VITE_APP_MODE=demo`:
+- Cuando `VITE_AUTH_MODE=supabase`, `VITE_USERS_MODE=supabase` y `VITE_APP_MODE=demo`:
   - El selector rápido de personas de prueba (`DEMO_PERSONAS`) queda deshabilitado y oculto.
-  - `currentUser` y `currentPermissions` provienen **exclusivamente** de Supabase.
+  - `currentUser`, `currentPermissions`, `/admin/usuarios`, `/admin/validaciones`, `/admin/permisos` y los contadores de usuarios del panel administrativo provienen **exclusivamente** de Supabase.
+  - Si una consulta real devuelve lista vacía o error, nunca se generan datos de ejemplo ni se cae en `mockRepository`.
   - Ninguna acción de los módulos demo escribe registros ficticios en Supabase.

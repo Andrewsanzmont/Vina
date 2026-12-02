@@ -113,8 +113,10 @@ export const ResetPasswordPage: React.FC = () => {
     <AuthLayout>
       <div className="w-full max-w-md rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg">
         <div className="text-center flex flex-col gap-gutter-xs">
-          <h1 className="font-headline text-headline-lg">Restablecer contraseña</h1>
-          <p className="text-body-md text-light-on-surface-muted">
+          <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+            Restablecer contraseña
+          </h1>
+          <p className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
             Define una nueva contraseña segura para tu cuenta.
           </p>
         </div>
@@ -201,13 +203,18 @@ export const VerifyEmailPage: React.FC = () => {
   return (
     <AuthLayout>
       <div className="w-full max-w-md rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center flex flex-col gap-gutter-md">
-        <div className="mx-auto w-12 h-12 rounded-full bg-light-primary-container text-light-on-primary-container flex items-center justify-center">
+        <div className="mx-auto w-12 h-12 rounded-full bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container flex items-center justify-center">
           <MailCheck className="w-6 h-6" />
         </div>
-        <h1 className="font-headline text-headline-lg">Verifica tu correo electrónico</h1>
-        <p className="text-body-md text-light-on-surface-muted">
+        <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+          Verifica tu correo electrónico
+        </h1>
+        <p className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
           Enviamos un correo de confirmación a{' '}
-          <strong>{currentUser?.email ?? 'tu dirección registrada'}</strong>.
+          <strong className="text-light-on-surface dark:text-dark-on-surface">
+            {currentUser?.email ?? 'tu dirección registrada'}
+          </strong>
+          .
           {isSupabaseAuth
             ? ' Abre el enlace de confirmación en tu bandeja de entrada y luego inicia sesión.'
             : ' Confirma tu correo para continuar con la configuración inicial.'}
@@ -319,8 +326,10 @@ export const OnboardingPage: React.FC = () => {
     <AuthLayout>
       <div className="w-full max-w-md rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl flex flex-col gap-gutter-md">
         <div>
-          <h1 className="font-headline text-headline-lg">Configuración inicial</h1>
-          <p className="text-body-md text-light-on-surface-muted">
+          <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+            Configuración inicial
+          </h1>
+          <p className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
             Personaliza tus preferencias antes de comenzar.
           </p>
         </div>
@@ -444,16 +453,20 @@ export const PendingValidationPage: React.FC = () => {
   return (
     <AuthLayout>
       <div className="w-full max-w-md rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center flex flex-col gap-gutter-md">
-        <div className="mx-auto w-12 h-12 rounded-full bg-light-warning-container text-light-on-warning-container flex items-center justify-center">
+        <div className="mx-auto w-12 h-12 rounded-full bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container flex items-center justify-center">
           <Clock className="w-6 h-6" />
         </div>
-        <h1 className="font-headline text-headline-lg">Tu cuenta está esperando validación</h1>
-        <p className="text-body-md text-light-on-surface-muted">
+        <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+          Tu cuenta está esperando validación
+        </h1>
+        <p className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
           Hola{currentUser ? `, ${currentUser.full_name}` : ''}. Un administrador de la Iglesia Viña Los Ángeles revisará tu registro antes de habilitar el acceso al calendario general y a los ministerios.
         </p>
         <div className="rounded border border-light-outline dark:border-dark-outline bg-light-surface-subtle dark:bg-dark-surface p-gutter-md text-left">
-          <p className="font-label text-label-md">¿Qué puedes hacer mientras tanto?</p>
-          <p className="text-body-md text-light-on-surface-muted mt-1">
+          <p className="font-label text-label-md text-light-on-surface dark:text-dark-on-surface">
+            ¿Qué puedes hacer mientras tanto?
+          </p>
+          <p className="text-body-md text-light-on-surface-muted dark:text-zinc-300 mt-1">
             En cuanto un administrador valide tu membresía, presiona «Verificar estado nuevamente» o recarga la aplicación para ingresar.
           </p>
         </div>
@@ -464,7 +477,7 @@ export const PendingValidationPage: React.FC = () => {
               type="button"
               disabled={checking}
               onClick={() => void handleRefreshStatus()}
-              className="w-full inline-flex items-center justify-center gap-gutter-xs py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-50"
+              className="w-full inline-flex items-center justify-center gap-gutter-xs py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-50"
             >
               <RefreshCw className={`w-4 h-4 ${checking ? 'animate-spin' : ''}`} />
               <span>{checking ? 'Consultando estado...' : 'Verificar estado nuevamente'}</span>
@@ -499,7 +512,9 @@ export const RejectedAccountPage: React.FC = () => {
   if (isAuthLoading) {
     return (
       <AuthLayout>
-        <div className="text-body-md text-light-on-surface-muted">Cargando Viña Connect...</div>
+        <div className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
+          Cargando Viña Connect...
+        </div>
       </AuthLayout>
     );
   }
@@ -515,14 +530,20 @@ export const RejectedAccountPage: React.FC = () => {
   return (
     <AuthLayout>
       <div className="w-full max-w-md rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center flex flex-col gap-gutter-md">
-        <div className="mx-auto w-12 h-12 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center">
+        <div className="mx-auto w-12 h-12 rounded-full bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container flex items-center justify-center">
           <XCircle className="w-6 h-6" />
         </div>
-        <h1 className="font-headline text-headline-lg">Solicitud rechazada</h1>
-        <p className="text-body-md text-light-on-surface-muted">
-          La solicitud de acceso de <strong>{currentUser.full_name}</strong> fue rechazada por la administración de Iglesia Viña Los Ángeles.
+        <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+          Solicitud rechazada
+        </h1>
+        <p className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
+          La solicitud de acceso de{' '}
+          <strong className="text-light-on-surface dark:text-dark-on-surface">
+            {currentUser.full_name}
+          </strong>{' '}
+          fue rechazada por la administración de Iglesia Viña Los Ángeles.
         </p>
-        <p className="text-body-md text-light-on-surface-muted">
+        <p className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
           Si crees que corresponde a un error, ponte en contacto con tu líder o con la administración general.
         </p>
         <div className="flex flex-col gap-gutter-xs">
@@ -572,7 +593,9 @@ export const NoMembershipPage: React.FC = () => {
   if (isAuthLoading) {
     return (
       <AuthLayout>
-        <div className="text-body-md text-light-on-surface-muted">Cargando Viña Connect...</div>
+        <div className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
+          Cargando Viña Connect...
+        </div>
       </AuthLayout>
     );
   }
@@ -588,12 +611,18 @@ export const NoMembershipPage: React.FC = () => {
   return (
     <AuthLayout>
       <div className="w-full max-w-md rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center flex flex-col gap-gutter-md">
-        <div className="mx-auto w-12 h-12 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center">
+        <div className="mx-auto w-12 h-12 rounded-full bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container flex items-center justify-center">
           <ShieldAlert className="w-6 h-6" />
         </div>
-        <h1 className="font-headline text-headline-lg">Sin membresía en la organización</h1>
-        <p className="text-body-md text-light-on-surface-muted">
-          La cuenta <strong>{currentUser.email || 'actual'}</strong> no tiene una membresía registrada en Iglesia Viña Los Ángeles, por lo que no puede acceder a la plataforma interna.
+        <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+          Sin membresía en la organización
+        </h1>
+        <p className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
+          La cuenta{' '}
+          <strong className="text-light-on-surface dark:text-dark-on-surface">
+            {currentUser.email || 'actual'}
+          </strong>{' '}
+          no tiene una membresía registrada en Iglesia Viña Los Ángeles, por lo que no puede acceder a la plataforma interna.
         </p>
         <StatusSignOutButton label="Cerrar sesión e intentar con otra cuenta" variant="primary" />
       </div>
@@ -607,7 +636,9 @@ export const SuspendedAccountPage: React.FC = () => {
   if (isAuthLoading) {
     return (
       <AuthLayout>
-        <div className="text-body-md text-light-on-surface-muted">Cargando Viña Connect...</div>
+        <div className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
+          Cargando Viña Connect...
+        </div>
       </AuthLayout>
     );
   }
@@ -623,14 +654,20 @@ export const SuspendedAccountPage: React.FC = () => {
   return (
     <AuthLayout>
       <div className="w-full max-w-md rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center flex flex-col gap-gutter-md">
-        <div className="mx-auto w-12 h-12 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center">
+        <div className="mx-auto w-12 h-12 rounded-full bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container flex items-center justify-center">
           <Ban className="w-6 h-6" />
         </div>
-        <h1 className="font-headline text-headline-lg">Cuenta suspendida</h1>
-        <p className="text-body-md text-light-on-surface-muted">
-          La cuenta de <strong>{currentUser.full_name}</strong> se encuentra temporalmente suspendida y no puede acceder a la plataforma ni recibir nuevas asignaciones.
+        <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+          Cuenta suspendida
+        </h1>
+        <p className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
+          La cuenta de{' '}
+          <strong className="text-light-on-surface dark:text-dark-on-surface">
+            {currentUser.full_name}
+          </strong>{' '}
+          se encuentra temporalmente suspendida y no puede acceder a la plataforma ni recibir nuevas asignaciones.
         </p>
-        <p className="text-body-md text-light-on-surface-muted">
+        <p className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
           Si crees que se trata de un error, comunícate con la administración de la iglesia.
         </p>
         <StatusSignOutButton />
@@ -643,11 +680,13 @@ export const UnauthorizedPage: React.FC = () => {
   return (
     <AuthLayout>
       <div className="w-full max-w-md rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center flex flex-col gap-gutter-md">
-        <div className="mx-auto w-12 h-12 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center">
+        <div className="mx-auto w-12 h-12 rounded-full bg-light-error-container text-light-on-error-container dark:bg-dark-error-container dark:text-dark-on-error-container flex items-center justify-center">
           <ShieldAlert className="w-6 h-6" />
         </div>
-        <h1 className="font-headline text-headline-lg">Acceso no autorizado</h1>
-        <p className="text-body-md text-light-on-surface-muted">
+        <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
+          Acceso no autorizado
+        </h1>
+        <p className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
           No cuentas con los permisos necesarios en este ámbito para ver o modificar esta sección.
         </p>
         <Link

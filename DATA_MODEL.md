@@ -4,7 +4,8 @@ Todas las entidades definidas en `src/types/domain.ts` utilizan identificadores 
 
 > **Estado actual (Integración progresiva híbrida):**
 > - `VITE_AUTH_MODE=supabase`: Las tablas reales de autenticación, perfil, membresía y permisos (`profiles`, `profile_private`, `organization_memberships`, `permission_assignments`) se consultan y actualizan directamente en **Supabase**.
-> - `VITE_APP_MODE=demo`: Los módulos operativos (ministerios, eventos, planificación, disponibilidad, reemplazos, notificaciones y auditoría) permanecen en el repositorio de demostración local (`localStorage`).
+> - `VITE_USERS_MODE=supabase`: La administración real de usuarios, validaciones (`vc_validate_user`) y consulta de permisos (`/admin/usuarios`, `/admin/validaciones`, `/admin/permisos` y KPIs del panel) operan exclusivamente contra **Supabase**, sin datos ficticios.
+> - `VITE_APP_MODE=demo`: Los demás módulos operativos (ministerios, eventos, planificación, disponibilidad, reemplazos, notificaciones y auditoría) permanecen en el repositorio de demostración local (`localStorage`).
 
 ---
 

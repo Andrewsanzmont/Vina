@@ -26,6 +26,7 @@ import {
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
+import { useSupabaseAdminUsers } from '../../hooks/useSupabaseAdminUsers';
 import { DEMO_PERSONAS } from '../../services/mock/seedData';
 import {
   canManageUsers,
@@ -231,12 +232,14 @@ export const AppShell: React.FC<AppShellProps> = ({
     currentPermissions,
     isDemoMode,
     isSupabaseAuth,
+    isSupabaseUsers,
     switchDemoPersona,
     updateSupabasePreferences,
     updateDatabase,
     logout,
     unreadNotificationsCount,
   } = usePlatform();
+  const { counts: supabaseUserCounts } = useSupabaseAdminUsers();
   const { theme, resolvedTheme, setTheme } = useTheme();
   const { showToast } = useToast();
   const location = useLocation();
@@ -298,8 +301,11 @@ export const AppShell: React.FC<AppShellProps> = ({
   const isLeaderOrTeamLead = manageableMinistryIds.length > 0;
   const canSeeUsers = canManageUsers(currentUser, permissions);
   const roleLabels = getUserRoleSummaryLabels(currentUser, permissions);
-  const pendingValidationsCount =
-    db?.profiles.filter((p) => p.account_status === 'pending').length ?? 0;
+  const pendingValidationsCount = isSupabaseUsers
+    ? isAdmin
+      ? supabaseUserCounts.pending
+      : 0
+    : db?.profiles.filter((p) => p.account_status === 'pending').length ?? 0;
 
   const navItems = [
     { to: '/inicio', label: 'Inicio', icon: Home, visible: true },
@@ -436,16 +442,18 @@ export const AppShell: React.FC<AppShellProps> = ({
       {isDemoMode && (
         <div className="no-print bg-light-secondary dark:bg-dark-surface-elevated text-light-on-secondary dark:text-dark-on-surface border-b border-light-outline dark:border-dark-outline px-gutter-md py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm text-label-sm">
           <div className="flex flex-wrap items-center gap-gutter-sm">
-            {isSupabaseAuth && (
+            {(isSupabaseAuth || isSupabaseUsers) && (
               <span className="px-gutter-sm py-0.5 rounded bg-light-success text-white font-label font-semibold">
-                Supabase Auth conectado
+                {isSupabaseUsers ? 'Supabase Auth y Usuarios' : 'Supabase Auth conectado'}
               </span>
             )}
             <span className="px-gutter-sm py-0.5 rounded bg-light-primary text-light-on-primary font-label font-semibold">
-              {isSupabaseAuth ? 'Módulos en demostración' : 'Modo demostración'}
+              {isSupabaseAuth || isSupabaseUsers ? 'Otros módulos en demostración' : 'Modo demostración'}
             </span>
             <span className="text-light-on-secondary/80 dark:text-dark-on-surface-muted hidden sm:inline">
-              {isSupabaseAuth
+              {isSupabaseUsers
+                ? 'Sesión, perfil y usuarios reales en Supabase; ministerios, eventos y turnos usan datos locales temporales.'
+                : isSupabaseAuth
                 ? 'Sesión y perfil reales en Supabase; ministerios, eventos y turnos usan datos locales temporales.'
                 : 'Datos locales temporales en tu navegador (sin conexión a Supabase).'}
             </span>

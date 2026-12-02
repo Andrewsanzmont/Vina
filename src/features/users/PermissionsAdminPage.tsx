@@ -1,26 +1,292 @@
 import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Info, Plus, RefreshCw, Shield, Trash2 } from 'lucide-react';
+import { format, parseISO } from 'date-fns';
+import { es } from 'date-fns/locale';
+import { toZonedTime } from 'date-fns-tz';
 import { AppShell } from '../../components/layout/AppShell';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { AccountStatusBadge } from '../../components/ui/StatusBadge';
+import { UserAvatar } from '../../components/ui/UserAvatar';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
-import { isGeneralAdmin } from '../../services/permissions';
+import { useSupabaseAdminUsers } from '../../hooks/useSupabaseAdminUsers';
 import { createUuid } from '../../lib/uuid';
+import { isGeneralAdmin } from '../../services/permissions';
+import { formatSupabasePermissionLabel } from '../../services/supabase/supabaseUsersService';
 import type { PermissionRoleType } from '../../types/domain';
+import { CHURCH_TIMEZONE } from '../../utils/datetime';
+
+function formatTimestampSantiago(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  try {
+    const zoned = toZonedTime(parseISO(iso), CHURCH_TIMEZONE);
+    return format(zoned, "d 'de' MMM yyyy, HH:mm", { locale: es });
+  } catch {
+    return iso;
+  }
+}
+
+const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = ({
+  initialProfileId,
+}) => {
+  const { users, isLoading, isFetching, error, refetch } = useSupabaseAdminUsers();
+  const [selectedUserId, setSelectedUserId] = useState(initialProfileId);
+
+  const selectedUser =
+    users.find((u) => u.userId === selectedUserId) ??
+    users.find((u) => u.permissions.length > 0) ??
+    users[0] ??
+    null;
+
+  const usersWithPermissions = users.filter((u) => u.permissions.length > 0);
+
+  return (
+    <AppShell
+      title="Permisos en Supabase"
+      subtitle="Consulta real en modo lectura de permission_assignments para Iglesia Viña Los Ángeles"
+      headerActions={
+        <div className="flex items-center gap-gutter-sm">
+          <button
+            type="button"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md hover:bg-light-surface-subtle dark:hover:bg-dark-surface disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} />
+            <span>Actualizar</span>
+          </button>
+          <Link
+            to="/admin/usuarios"
+            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md hover:bg-light-surface-subtle dark:hover:bg-dark-surface"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Usuarios</span>
+          </Link>
+        </div>
+      }
+      maxWidthClass="max-w-4xl"
+    >
+      <div className="flex flex-col gap-gutter-lg">
+        {/* Aviso de modo lectura */}
+        <section
+          role="note"
+          className="rounded-xl border border-light-primary/40 bg-light-primary-container/25 dark:bg-dark-primary-container/25 p-gutter-md flex items-start gap-gutter-sm"
+        >
+          <Info className="w-5 h-5 text-light-primary shrink-0 mt-0.5" />
+          <div className="text-body-md text-light-on-surface dark:text-dark-on-surface">
+            <p className="font-title text-title-md">
+              Visualización en modo lectura (datos reales de Supabase)
+            </p>
+            <p className="text-label-md text-light-on-surface-muted dark:text-zinc-300 mt-0.5">
+              Los permisos mostrados provienen directamente de la tabla{' '}
+              <span className="font-label">permission_assignments</span>. La asignación y
+              edición de permisos por ministerio o equipo se habilitará cuando esos módulos se
+              conecten a Supabase.
+            </p>
+          </div>
+        </section>
+
+        {isLoading ? (
+          <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center">
+            <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+              Consultando permisos reales en Supabase...
+            </p>
+          </div>
+        ) : error ? (
+          <div className="rounded-xl border border-light-error bg-light-error-container/25 dark:bg-dark-error-container/25 p-gutter-lg flex flex-col gap-gutter-sm">
+            <div className="flex items-start gap-gutter-sm text-body-md text-light-on-error-container dark:text-dark-on-error-container">
+              <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-light-error dark:text-dark-error" />
+              <div>
+                <p className="font-title text-title-md">Error al consultar permisos reales</p>
+                <p className="mt-1">{error.message}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="self-start inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-md"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Reintentar consulta</span>
+            </button>
+          </div>
+        ) : users.length === 0 ? (
+          <EmptyState
+            icon={<Shield className="w-5 h-5" />}
+            title="No hay usuarios registrados en la organización"
+            description="Supabase devolvió una lista vacía para Iglesia Viña Los Ángeles."
+          />
+        ) : (
+          <>
+            {/* Selector de persona real */}
+            <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-sm">
+              <label className="flex flex-col gap-gutter-xs">
+                <span className="font-title text-title-md">Seleccionar usuario real</span>
+                <select
+                  value={selectedUser?.userId ?? ''}
+                  onChange={(e) => setSelectedUserId(e.target.value)}
+                  className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md text-light-on-surface dark:text-dark-on-surface"
+                >
+                  {users.map((u) => (
+                    <option key={u.userId} value={u.userId}>
+                      {u.fullName} ({u.email}) —{' '}
+                      {u.permissions.length > 0
+                        ? u.permissions
+                            .map((p) => formatSupabasePermissionLabel(p.permission))
+                            .join(', ')
+                        : 'Servidor'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </section>
+
+            {/* Detalle de permisos del usuario seleccionado */}
+            {selectedUser && (
+              <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
+                <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                  <div className="flex items-center gap-gutter-sm min-w-0">
+                    <UserAvatar
+                      fullName={selectedUser.fullName}
+                      avatarUrl={selectedUser.avatarUrl}
+                      sizeClass="w-11 h-11"
+                      textClass="text-title-md"
+                    />
+                    <div className="min-w-0">
+                      <h2 className="font-title text-title-lg truncate">
+                        {selectedUser.fullName}
+                      </h2>
+                      <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted truncate">
+                        {selectedUser.email}
+                      </p>
+                    </div>
+                  </div>
+                  <AccountStatusBadge status={selectedUser.status} />
+                </div>
+
+                {selectedUser.permissions.length === 0 ? (
+                  <p className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface/50 p-gutter-md text-body-md text-light-on-surface-muted dark:text-zinc-300">
+                    Este usuario no tiene filas en{' '}
+                    <span className="font-label">permission_assignments</span>. Opera con rol
+                    estándar de servidor una vez validado.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-light-outline dark:divide-dark-outline rounded-lg border border-light-outline dark:border-dark-outline">
+                    {selectedUser.permissions.map((perm) => (
+                      <div
+                        key={perm.id}
+                        className="p-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm"
+                      >
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-title text-title-md">
+                            {formatSupabasePermissionLabel(perm.permission)}
+                          </span>
+                          <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                            Identificador de permiso: {perm.permission}
+                            {perm.ministry_id ? ` · Ministerio ID: ${perm.ministry_id}` : ''}
+                            {perm.team_id ? ` · Equipo ID: ${perm.team_id}` : ''}
+                          </span>
+                        </div>
+                        <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums">
+                          Asignado: {formatTimestampSantiago(perm.created_at)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* Resumen general de asignaciones en la organización */}
+            <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-title text-title-lg">
+                  Cuentas con permisos asignados ({usersWithPermissions.length})
+                </h2>
+              </div>
+              {usersWithPermissions.length === 0 ? (
+                <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                  No se encontraron registros en permission_assignments para esta organización.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-light-surface-subtle dark:bg-dark-surface border-b border-light-outline dark:border-dark-outline">
+                      <tr>
+                        <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                          Usuario
+                        </th>
+                        <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                          Permisos en Supabase
+                        </th>
+                        <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                          Estado
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-light-outline dark:divide-dark-outline text-body-md">
+                      {usersWithPermissions.map((u) => (
+                        <tr
+                          key={u.userId}
+                          onClick={() => setSelectedUserId(u.userId)}
+                          className={`cursor-pointer ${
+                            selectedUser?.userId === u.userId
+                              ? 'bg-light-primary-container/25 dark:bg-dark-primary-container/25'
+                              : 'hover:bg-light-surface-subtle/50 dark:hover:bg-dark-surface/50'
+                          }`}
+                        >
+                          <td className="px-gutter-md py-gutter-sm">
+                            <div className="flex items-center gap-gutter-sm">
+                              <UserAvatar fullName={u.fullName} avatarUrl={u.avatarUrl} />
+                              <div>
+                                <p className="font-title text-title-md">{u.fullName}</p>
+                                <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                                  {u.email}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-gutter-md py-gutter-sm text-label-md">
+                            {u.permissions
+                              .map((p) => formatSupabasePermissionLabel(p.permission))
+                              .join(' · ')}
+                          </td>
+                          <td className="px-gutter-md py-gutter-sm">
+                            <AccountStatusBadge status={u.status} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
+        )}
+      </div>
+    </AppShell>
+  );
+};
 
 export const PermissionsAdminPage: React.FC = () => {
   const [searchParams] = useSearchParams();
-  const { db, currentUser, currentPermissions, updateDatabase } = usePlatform();
+  const { db, currentUser, currentPermissions, isSupabaseUsers, updateDatabase } = usePlatform();
   const { showToast } = useToast();
 
+  const initialParamId = searchParams.get('profileId') ?? '';
   const activeProfiles = (db?.profiles ?? []).filter((p) => p.account_status === 'active');
-  const initialId = searchParams.get('profileId') ?? activeProfiles[1]?.id ?? activeProfiles[0]?.id ?? '';
+  const initialId = initialParamId || activeProfiles[1]?.id || activeProfiles[0]?.id || '';
   const [selectedProfileId, setSelectedProfileId] = useState(initialId);
 
   const [newRole, setNewRole] = useState<PermissionRoleType>('ministry_leader');
   const [newMinistryId, setNewMinistryId] = useState<string>(db?.ministries[0]?.id ?? '');
   const [newTeamId, setNewTeamId] = useState<string>('');
   const [canPublishTeam, setCanPublishTeam] = useState(false);
+
+  if (isSupabaseUsers) {
+    return <SupabasePermissionsReadOnlyView initialProfileId={initialParamId} />;
+  }
 
   if (!db || !currentUser) return null;
 
@@ -185,7 +451,6 @@ export const PermissionsAdminPage: React.FC = () => {
       maxWidthClass="max-w-4xl"
     >
       <div className="flex flex-col gap-gutter-lg">
-        {/* Selector de persona */}
         <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-sm">
           <label className="flex flex-col gap-gutter-xs">
             <span className="font-title text-title-md">Seleccionar persona activa</span>
@@ -205,7 +470,6 @@ export const PermissionsAdminPage: React.FC = () => {
 
         {selectedProfile && (
           <>
-            {/* Rol global */}
             <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
               <h2 className="font-title text-title-lg">Rol global de iglesia</h2>
               <label className="flex items-center justify-between p-gutter-md rounded-lg border border-light-outline dark:border-dark-outline cursor-pointer">
@@ -219,13 +483,12 @@ export const PermissionsAdminPage: React.FC = () => {
                   type="checkbox"
                   checked={isGlobalAdmin}
                   disabled={!canEditPermissions}
-                  onChange={handleToggleGlobalAdmin}
+                  onChange={() => void handleToggleGlobalAdmin()}
                   className="rounded text-light-primary"
                 />
               </label>
             </section>
 
-            {/* Responsabilidades por ministerio/equipo */}
             <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
               <h2 className="font-title text-title-lg">
                 Responsabilidades asignadas a {selectedProfile.full_name}
@@ -263,7 +526,7 @@ export const PermissionsAdminPage: React.FC = () => {
                               type="checkbox"
                               checked={Boolean(perm.can_publish)}
                               onChange={() =>
-                                handleToggleCanPublish(perm.id, Boolean(perm.can_publish))
+                                void handleToggleCanPublish(perm.id, Boolean(perm.can_publish))
                               }
                               className="rounded text-light-primary"
                             />
@@ -274,7 +537,7 @@ export const PermissionsAdminPage: React.FC = () => {
                       {perm.role !== 'server' && perm.role !== 'superadmin' && (
                         <button
                           type="button"
-                          onClick={() => handleRemovePermission(perm.id)}
+                          onClick={() => void handleRemovePermission(perm.id)}
                           aria-label="Revocar responsabilidad"
                           className="p-gutter-xs text-light-on-surface-muted hover:text-light-error"
                         >
