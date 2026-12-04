@@ -33,19 +33,19 @@ export const ProtectedRoute: React.FC = () => {
     );
   }
 
-  if (membershipStatus === 'no_membership') {
+  if (membershipStatus === 'no_membership' || !membershipStatus) {
     return <Navigate to="/no-membership" replace />;
   }
 
-  if (currentUser.account_status === 'pending') {
+  if (membershipStatus === 'pending' || currentUser.account_status === 'pending') {
     return <Navigate to="/pending-validation" replace />;
   }
 
-  if (currentUser.account_status === 'rejected') {
+  if (membershipStatus === 'rejected' || currentUser.account_status === 'rejected') {
     return <Navigate to="/rejected" replace />;
   }
 
-  if (currentUser.account_status === 'suspended') {
+  if (membershipStatus === 'suspended' || currentUser.account_status === 'suspended') {
     return <Navigate to="/suspended" replace />;
   }
 

@@ -50,8 +50,8 @@ Este documento describe la arquitectura híbrida implementada para conectar **Vi
 - `/reset-password` escucha `PASSWORD_RECOVERY` / sesión activa y actualiza la contraseña mediante `supabase.auth.updateUser({ password })`.
 
 ### D. Google OAuth
-- La función `prepareGoogleOAuthSignIn()` en `supabaseAuthService.ts` encapsula `supabase.auth.signInWithOAuth({ provider: 'google' })`.
-- Permanece deshabilitada en `/login` y `/registro` hasta completar la configuración de Google OAuth en el panel de Supabase.
+- `GoogleSignInButton.tsx` en `/login`, `/register` y `/registro` invoca `loginWithGoogle()` -> `signInWithGoogleOAuth()` (`supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: '${window.location.origin}/login', queryParams: { prompt: 'select_account' } } })`).
+- Al regresar a `/login`, el frontend espera que `Supabase Auth` resuelva sesión, consulta `profiles`, `profile_private`, `organization_memberships` y `permission_assignments` por `user.id`, limpia parámetros OAuth de la URL (`window.history.replaceState`) y redirige según el estado real (`active`, `pending`, `suspended`, `rejected`, `no_membership`). Ver `docs/GOOGLE_OAUTH_SETUP.md`.
 
 ---
 
@@ -198,3 +198,12 @@ Servicios principales: `supabaseSettingsService.ts`, `supabaseNotificationsServi
   - `production`: deshabilitado inicialmente; requiere configuración explícita, dominio institucional verificado y utiliza `vc_claim_email_jobs(10)`, `vc_check_email_job` inmediatamente antes de enviar, `Idempotency-Key` en Resend y `vc_finish_email_job`.
 - **Documentación y seguridad:** Ver `docs/RESEND_SETUP.md` y `docs/EMAIL_WORKER_SECURITY.md`.
 - **Panel administrativo (`/notificaciones` y `/admin`):** Mantiene `vc_get_notification_stats` y distingue explícitamente entre notificaciones internas disponibles, recordatorios automáticos configurados en Cron externo, motor de correo preparado en backend y envíos de producción pendientes de autorización.
+
+---
+
+## 14. Etapa 10: Inicio de Sesión Real con Google OAuth
+
+- **Flujo dinámico (`signInWithGoogleOAuth` / `GoogleSignInButton.tsx`):** utiliza `redirectTo: '${window.location.origin}/login'` y `prompt: 'select_account'` para funcionar tanto en `https://vina-2.onrender.com` como en la futura migración a hosting en Chile sin valores fijos de dominio en código.
+- **Autorización y separación de identidades:** `loadAuthenticatedUserState()` exige perfil y membresía reales en `organization_memberships` y jamás confía en `user_metadata` de Google para asignar permisos o activar cuentas.
+- **PWA y limpieza de URL:** `vite.config.ts` mantiene `NetworkOnly` sobre `accounts.google.com`, `oauth2.googleapis.com` y `*.supabase.co`; `/login` traduce errores de callback y limpia `query`/`hash` con `history.replaceState`.
+- **Documentación:** ver `docs/GOOGLE_OAUTH_SETUP.md` (incluye verificación SQL sugerida para trigger en `auth.users` y checklist de migración a Chile).

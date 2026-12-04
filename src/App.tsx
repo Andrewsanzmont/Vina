@@ -310,8 +310,13 @@ const AppRoutes: React.FC = () => {
             element={
               isAuthLoading ? (
                 <RouteLoadingFallback />
+              ) : currentUser ? (
+                <Navigate to="/inicio" replace />
               ) : (
-                <Navigate to={currentUser ? '/inicio' : '/login'} replace />
+                <Navigate
+                  to={`/login${window.location.search}${window.location.hash}`}
+                  replace
+                />
               )
             }
           />

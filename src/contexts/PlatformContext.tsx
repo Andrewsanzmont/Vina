@@ -16,9 +16,11 @@ import { supabaseRepository } from '../services/repositories/supabase/supabaseRe
 import {
   loadAuthenticatedUserState,
   sendSupabasePasswordReset,
+  signInWithGoogleOAuth,
   signInWithSupabasePassword,
   signOutSupabase,
   signUpWithSupabase,
+  translateSupabaseAuthError,
   updateOwnSupabasePrivatePreferences,
   updateOwnSupabaseProfile,
   updateSupabasePassword,
@@ -67,6 +69,7 @@ interface PlatformContextValue {
     email: string;
     password: string;
   }) => Promise<SupabaseAuthSessionPayload>;
+  loginWithGoogle: () => Promise<void>;
   registerWithSupabase: (input: {
     fullName: string;
     email: string;
@@ -141,12 +144,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (reqId !== authRequestSeqRef.current) return null;
 
         if (error) {
+          const friendlyMsg = translateSupabaseAuthError(error.message);
           if (!silent) {
             setSupabaseSessionPayload(null);
-            setAuthError(error.message);
+            setAuthError(friendlyMsg);
             return null;
           }
-          throw new Error(error.message);
+          throw new Error(friendlyMsg);
         }
 
         if (!session?.user) {
@@ -166,7 +170,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
         setSupabaseSessionPayload(null);
         setAuthError(
-          err instanceof Error ? err.message : 'Error al restaurar la sesión de Supabase.'
+          err instanceof Error
+            ? translateSupabaseAuthError(err.message)
+            : 'Error al restaurar la sesión de autenticación.'
         );
         return null;
       } finally {
@@ -411,6 +417,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     []
   );
 
+  const loginWithGoogle = useCallback(async () => {
+    if (!isSupabaseAuth || !env.isSupabaseConfigured) {
+      throw new Error(
+        'El inicio de sesión con Google requiere Supabase Auth habilitado y configurado.'
+      );
+    }
+    setAuthError(null);
+    await signInWithGoogleOAuth();
+  }, [env.isSupabaseConfigured, isSupabaseAuth]);
+
   const registerWithSupabase = useCallback(
     async (input: { fullName: string; email: string; password: string }) => {
       return signUpWithSupabase(input);
@@ -560,6 +576,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         loginWithDemoEmail,
         registerDemoAccount,
         loginWithSupabase,
+        loginWithGoogle,
         registerWithSupabase,
         refreshAuthSession,
         sendSupabasePasswordReset,

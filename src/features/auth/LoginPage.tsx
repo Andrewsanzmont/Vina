@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -9,15 +9,21 @@ import {
   Church,
   Eye,
   EyeOff,
+  Loader2,
   Lock,
   Mail,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react';
 import { AuthLayout } from './AuthLayout';
+import { GoogleSignInButton } from './GoogleSignInButton';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { DEMO_PERSONAS } from '../../services/mock/seedData';
+import {
+  extractOAuthCallbackError,
+  hasOAuthCallbackParams,
+} from '../../services/supabase/supabaseAuthService';
 import type { MembershipCheckStatus } from '../../types/domain';
 
 const loginSchema = z.object({
@@ -42,8 +48,12 @@ export const LoginPage: React.FC = () => {
   } = usePlatform();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [isHandlingOAuthReturn, setIsHandlingOAuthReturn] = useState<boolean>(() =>
+    hasOAuthCallbackParams(window.location.search, window.location.hash)
+  );
 
   const {
     register,
@@ -57,27 +67,57 @@ export const LoginPage: React.FC = () => {
     },
   });
 
-  const navigateForStatus = (status: MembershipCheckStatus) => {
-    if (status === 'no_membership') {
-      navigate('/no-membership');
-    } else if (status === 'pending') {
-      navigate('/pending-validation');
-    } else if (status === 'rejected') {
-      navigate('/rejected');
-    } else if (status === 'suspended') {
-      navigate('/suspended');
-    } else {
-      navigate('/inicio');
-    }
-  };
+  const navigateForStatus = useCallback(
+    (status: MembershipCheckStatus, options?: { replace?: boolean }) => {
+      if (status === 'no_membership') {
+        navigate('/no-membership', options);
+      } else if (status === 'pending') {
+        navigate('/pending-validation', options);
+      } else if (status === 'rejected') {
+        navigate('/rejected', options);
+      } else if (status === 'suspended') {
+        navigate('/suspended', options);
+      } else {
+        navigate('/inicio', options);
+      }
+    },
+    [navigate]
+  );
 
-  // Si ya existe sesión activa restaurada en modo Supabase, redirigir una sola vez según su estado real
+  // Procesar retorno de OAuth y redirigir solo tras verificar el estado real en Supabase
   useEffect(() => {
-    if (!isSupabaseAuth || isAuthLoading || !currentUser || !membershipStatus) return;
-    if (membershipStatus === 'active') {
-      navigate('/inicio', { replace: true });
+    if (!isSupabaseAuth) {
+      setIsHandlingOAuthReturn(false);
+      return;
     }
-  }, [currentUser, isAuthLoading, isSupabaseAuth, membershipStatus, navigate]);
+    if (isAuthLoading) return;
+
+    const urlOAuthError = extractOAuthCallbackError(location.search, location.hash);
+    if (urlOAuthError) {
+      setFormError(urlOAuthError);
+    }
+
+    if (hasOAuthCallbackParams(location.search, location.hash)) {
+      try {
+        window.history.replaceState(null, '', '/login');
+      } catch {
+        // ignore
+      }
+    }
+    setIsHandlingOAuthReturn(false);
+
+    if (currentUser && membershipStatus) {
+      navigateForStatus(membershipStatus, { replace: true });
+    }
+  }, [
+    currentUser,
+    isAuthLoading,
+    isSupabaseAuth,
+    location.hash,
+    location.search,
+    membershipStatus,
+    navigateForStatus,
+  ]);
 
   const onSubmit = async (values: LoginFormValues) => {
     setFormError(null);
@@ -178,25 +218,10 @@ export const LoginPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex flex-col gap-1">
-            <button
-              type="button"
-              disabled
-              title="Disponible cuando Google OAuth esté habilitado en Supabase"
-              className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-md py-gutter-sm rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface-subtle dark:bg-dark-surface text-light-on-surface-muted dark:text-dark-on-surface-muted font-label text-label-lg opacity-60 cursor-not-allowed"
-            >
-              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z" />
-                <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.37 24 12 24Z" />
-                <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z" />
-                <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.37 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z" />
-              </svg>
-              <span>Continuar con Google (próximamente)</span>
-            </button>
-            <p className="text-center text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-              Google OAuth se habilitará en una etapa posterior.
-            </p>
-          </div>
+          <GoogleSignInButton
+            disabled={isSubmitting || isHandlingOAuthReturn}
+            onError={(msg) => setFormError(msg)}
+          />
 
           <div className="flex items-center gap-gutter-md">
             <div className="flex-1 h-px bg-light-outline dark:bg-dark-outline" />
@@ -205,6 +230,16 @@ export const LoginPage: React.FC = () => {
             </span>
             <div className="flex-1 h-px bg-light-outline dark:bg-dark-outline" />
           </div>
+
+          {isSupabaseAuth && (isAuthLoading || isHandlingOAuthReturn) && (
+            <div
+              role="status"
+              className="rounded border border-light-outline dark:border-dark-outline bg-light-surface-subtle dark:bg-dark-surface p-gutter-sm flex items-center gap-gutter-xs text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted"
+            >
+              <Loader2 className="w-4 h-4 shrink-0 animate-spin text-light-primary" />
+              <span>Verificando autenticación y estado de membresía...</span>
+            </div>
+          )}
 
           {(formError || authError) && (
             <div

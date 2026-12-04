@@ -1,6 +1,6 @@
 # Estado de Implementación — Viña Connect
 
-Última actualización: **Etapa 9 — Motor de Correos Transaccionales (Resend + Edge Function) preparado en modo controlado** (`VITE_AUTH_MODE=supabase` + `VITE_USERS_MODE=supabase` + `VITE_MINISTRIES_MODE=supabase` + `VITE_EVENTS_MODE=supabase` + `VITE_PLANNING_MODE=supabase` + `VITE_SERVICES_MODE=supabase` + `VITE_SETTINGS_MODE=supabase` + `VITE_NOTIFICATIONS_MODE=supabase` + `VITE_APP_MODE=demo`).
+Última actualización: **Etapa 10 — Inicio de Sesión Real con Google OAuth en Supabase Auth** (`VITE_AUTH_MODE=supabase` + `VITE_USERS_MODE=supabase` + `VITE_MINISTRIES_MODE=supabase` + `VITE_EVENTS_MODE=supabase` + `VITE_PLANNING_MODE=supabase` + `VITE_SERVICES_MODE=supabase` + `VITE_SETTINGS_MODE=supabase` + `VITE_NOTIFICATIONS_MODE=supabase` + `VITE_APP_MODE=demo`).
 
 ---
 
@@ -10,8 +10,9 @@
   - Configurado con `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` (clave pública, nunca `service_role`).
   - Modos independientes (`VITE_AUTH_MODE`, `VITE_USERS_MODE`, `VITE_MINISTRIES_MODE`, `VITE_EVENTS_MODE`, `VITE_PLANNING_MODE`, `VITE_SERVICES_MODE`, `VITE_SETTINGS_MODE`, `VITE_NOTIFICATIONS_MODE`) separados de `VITE_APP_MODE=demo`.
   - Validación de variables requeridas en tiempo de ejecución sin simulación silenciosa ante errores.
-- **Autenticación, Registro, Perfil y Administración de Usuarios (`VITE_AUTH_MODE=supabase` & `VITE_USERS_MODE=supabase`):**
-  - Registro (`signUp`), inicio de sesión (`signInWithPassword`), recuperación de contraseña, cierre de sesión (`signOut` con protección contra botón Atrás), menú desplegable superior y edición de perfil/preferencias (`/perfil`, preservando claves adicionales en `profile_private.notification_preferences`).
+- **Autenticación, Registro, Google OAuth, Perfil y Administración de Usuarios (`VITE_AUTH_MODE=supabase` & `VITE_USERS_MODE=supabase`):**
+  - Registro (`signUp`), inicio de sesión con correo/contraseña (`signInWithPassword`), **inicio de sesión real con Google OAuth** (`signInWithGoogleOAuth` vía `supabase.auth.signInWithOAuth` con redirección dinámica a `${window.location.origin}/login` y `prompt: 'select_account'`), recuperación de contraseña, cierre de sesión (`signOut` con limpieza de caché React Query y protección contra botón Atrás), menú desplegable superior y edición de perfil/preferencias (`/perfil`, preservando claves adicionales en `profile_private.notification_preferences`).
+  - Tras cualquier retorno OAuth, `loadAuthenticatedUserState()` valida `profiles`, `profile_private`, `organization_memberships` y `permission_assignments` (solo si `status === 'active'`) sin confiar en `user_metadata` y redirige según el estado real (`pending`, `active`, `suspended`, `rejected`, `no_membership`). Documentado en `docs/GOOGLE_OAUTH_SETUP.md`.
   - Validación administrativa mediante `vc_validate_user` en `/admin/usuarios`, `/admin/validaciones`, `/admin/permisos` y KPIs reales en `/admin`.
 - **Estructura Ministerial Completa (`VITE_MINISTRIES_MODE=supabase`):**
   - Ministerios, subáreas jerárquicas (`buildMinistryAreaTree`), equipos, funciones dinámicas, membresías, solicitudes de ingreso y permisos de liderazgo vía RPCs (`vc_set_ministry_leader`, `vc_set_team_leader`, `vc_add_ministry_member`, `vc_archive_ministry_member`, `vc_set_team_member`, `vc_set_service_role`, `vc_resolve_join_request`).
@@ -32,7 +33,7 @@
   - **Supabase Cron de recordatorios (`docs/SUPABASE_CRON_SETUP.md`):** tarea `vina-connect-internal-reminders` configurada y verificada externamente cada 5 minutos ejecutando `vc_process_internal_jobs(100)`.
   - **Motor de correos transaccionales (`supabase/functions/vina-email-worker/`):** Edge Function Deno con autenticación `x-worker-secret` en tiempo constante, modos `disabled` (predeterminado), `test` (datos sintéticos hacia `EMAIL_TEST_RECIPIENT` con `onboarding@resend.dev` sin tocar `notification_jobs`) y `production` (`vc_claim_email_jobs`, `vc_check_email_job`, `vc_finish_email_job` + `Idempotency-Key` en Resend). Plantillas HTML responsive + texto plano en `America/Santiago` con escape estricto (`docs/RESEND_SETUP.md` y `docs/EMAIL_WORKER_SECURITY.md`).
 - **PWA, Aislamiento de Caché y Optimización de Bundle:**
-  - `vite.config.ts` configurado con `cleanupOutdatedCaches: true`, `navigateFallbackDenylist` y rutas `NetworkOnly` para `*.supabase.co` y `/rest|auth|storage|functions|realtime/v1/*`.
+  - `vite.config.ts` configurado con `cleanupOutdatedCaches: true`, `navigateFallbackDenylist` y rutas `NetworkOnly` para `*.supabase.co`, `/rest|auth|storage|functions|realtime/v1/*`, `accounts.google.com` y `oauth2.googleapis.com`.
   - `logout()` en `PlatformContext.tsx` limpia consultas `supabase-*` de React Query junto con `supabase.auth.signOut()`.
   - `React.lazy` + `Suspense` en `src/App.tsx`, chunk separado `supabase` e importación dinámica de `exportUtils` en el planificador.
 
@@ -41,13 +42,13 @@
 ## 2. Entorno Demostración y Cobertura de Pruebas
 
 - `VITE_APP_MODE=demo` permanece disponible únicamente cuando `VITE_AUTH_MODE=demo` para pruebas locales sin Supabase (`localStorage`). En sesiones Supabase nunca se consultan repositorios demo.
-- **Pruebas Unitarias (`src/tests/businessRules.test.ts` y `src/tests/emailWorker.test.ts`):** pruebas Vitest con mocks cubriendo reglas de negocio, fronteras de seguridad frontend/PWA y validación completa del motor de correos (`disabled`, `test`, `production`, autorización, idempotencia, cancelaciones, errores temporales/permanentes y plantillas) sin consumir créditos ni enviar correos reales.
+- **Pruebas Unitarias (`src/tests/businessRules.test.ts`, `src/tests/emailWorker.test.ts` y `src/tests/googleOAuth.test.ts`):** pruebas Vitest con mocks cubriendo reglas de negocio, fronteras de seguridad frontend/PWA, motor de correos Resend y flujo completo de Google OAuth (redirección dinámica, traducción de errores, estados de membresía, aislamiento contra `user_metadata`, usuarios nuevos/existentes y ausencia de secretos).
 
 ---
 
 ## 3. Funcionalidades Pendientes de Despliegue / Autorización Externa
 
-1. Despliegue manual de `vina-email-worker`, configuración de secretos en Supabase y prueba controlada en `EMAIL_WORKER_MODE=test` (`docs/RESEND_SETUP.md`).
-2. Verificación futura del dominio institucional en Resend, activación expresa de `EMAIL_WORKER_MODE=production` y programación de `vina-connect-email-worker` vía Supabase Vault.
-3. Notificaciones Push nativas del navegador (Web Push / FCM) y suscripción en tiempo real vía Supabase Realtime.
-4. Configuración de Google OAuth en Supabase Auth y Supabase Storage para avatares.
+1. Verificación real interactiva de Google OAuth en `https://vina-2.onrender.com/login` (cuenta nueva, cuenta existente, cancelación) y revisión del trigger SQL en `auth.users` (`docs/GOOGLE_OAUTH_SETUP.md`).
+2. Despliegue manual de `vina-email-worker`, configuración de secretos en Supabase y prueba controlada en `EMAIL_WORKER_MODE=test` (`docs/RESEND_SETUP.md`).
+3. Verificación futura del dominio institucional en Resend, activación expresa de `EMAIL_WORKER_MODE=production` y programación de `vina-connect-email-worker` vía Supabase Vault.
+4. Notificaciones Push nativas del navegador (Web Push / FCM), suscripción Supabase Realtime y subida de avatares a Supabase Storage.

@@ -37,16 +37,141 @@ export function translateSupabaseAuthError(message: string): string {
   if (lower.includes('new password should be different')) {
     return 'La nueva contraseña debe ser distinta a la contraseña actual.';
   }
+  if (
+    lower.includes('access_denied') ||
+    lower.includes('user denied') ||
+    lower.includes('user_cancelled') ||
+    lower.includes('popup_closed') ||
+    lower.includes('cancelled') ||
+    lower.includes('canceled')
+  ) {
+    return 'Cancelaste el inicio de sesión con Google. Puedes volver a intentarlo cuando quieras.';
+  }
+  if (
+    lower.includes('provider is not enabled') ||
+    lower.includes('unsupported provider')
+  ) {
+    return 'El inicio de sesión con Google aún no está habilitado en el servidor de autenticación.';
+  }
+  if (
+    lower.includes('org_internal') ||
+    lower.includes('access_blocked') ||
+    lower.includes('unverified') ||
+    lower.includes('test user') ||
+    lower.includes('unauthorized_client') ||
+    lower.includes('redirect_uri_mismatch') ||
+    lower.includes('disallowed_useragent')
+  ) {
+    return 'Tu cuenta de Google no está autorizada para acceder en este entorno o la aplicación se encuentra en modo de pruebas. Comunícate con la administración.';
+  }
+  if (
+    lower.includes('unable to exchange external code') ||
+    lower.includes('bad_oauth_state') ||
+    lower.includes('oauth state') ||
+    lower.includes('invalid_request') ||
+    lower.includes('server_error') ||
+    lower.includes('temporarily_unavailable') ||
+    lower.includes('unspecified_code') ||
+    lower.includes('implicit grant') ||
+    lower.includes('not a valid pkce')
+  ) {
+    return 'Ocurrió un problema durante el retorno desde Google. Por favor intenta iniciar sesión nuevamente.';
+  }
+  if (
+    lower.includes('auth session missing') ||
+    lower.includes('session_not_found') ||
+    lower.includes('refresh_token_not_found') ||
+    lower.includes('jwt expired') ||
+    lower.includes('token has expired') ||
+    lower.includes('invalid_grant') ||
+    lower.includes('code verifier') ||
+    lower.includes('pkce')
+  ) {
+    return 'Tu sesión o enlace de autenticación expiró. Inicia sesión nuevamente.';
+  }
   if (lower.includes('rate limit') || lower.includes('too many requests')) {
     return 'Demasiados intentos en poco tiempo. Espera unos minutos antes de volver a intentar.';
   }
-  if (lower.includes('network') || lower.includes('failed to fetch')) {
-    return 'No se pudo conectar con Supabase. Revisa tu conexión a internet.';
+  if (
+    lower.includes('network') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('load failed') ||
+    lower.includes('timeout')
+  ) {
+    return 'No se pudo conectar con el servicio de autenticación. Revisa tu conexión a internet.';
   }
-  if (lower.includes('auth session missing')) {
-    return 'No hay una sesión de recuperación activa. Solicita un nuevo enlace.';
+  if (lower.includes('no fue posible consultar') || lower.includes('no fue posible verificar')) {
+    return message;
   }
-  return message;
+  return 'No fue posible completar la autenticación. Intenta nuevamente en unos momentos.';
+}
+
+export function buildGoogleOAuthRedirectUrl(origin?: string): string {
+  const rawOrigin =
+    origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
+  const cleanOrigin = rawOrigin.trim().replace(/\/+$/, '');
+  if (!cleanOrigin) {
+    throw new Error('No fue posible determinar el origen actual para iniciar sesión.');
+  }
+  return `${cleanOrigin}/login`;
+}
+
+export function buildGoogleOAuthOptions(origin?: string): {
+  redirectTo: string;
+  queryParams: {
+    prompt: string;
+  };
+} {
+  return {
+    redirectTo: buildGoogleOAuthRedirectUrl(origin),
+    queryParams: {
+      prompt: 'select_account',
+    },
+  };
+}
+
+export function hasOAuthCallbackParams(search: string, hash: string): boolean {
+  const searchParams = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const hashParams = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+  const callbackKeys = [
+    'code',
+    'error',
+    'error_code',
+    'error_description',
+    'access_token',
+    'refresh_token',
+  ];
+  return callbackKeys.some((k) => searchParams.has(k) || hashParams.has(k));
+}
+
+export function extractOAuthCallbackError(search: string, hash: string): string | null {
+  const searchParams = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const hashParams = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+  const rawParts = [
+    searchParams.get('error_description'),
+    hashParams.get('error_description'),
+    searchParams.get('error_code'),
+    hashParams.get('error_code'),
+    searchParams.get('error'),
+    hashParams.get('error'),
+  ].filter((part): part is string => Boolean(part && part.trim()));
+
+  if (rawParts.length === 0) return null;
+  return translateSupabaseAuthError(rawParts.join(' '));
+}
+
+function readDisplayNameFallback(user: User): string {
+  const meta = user.user_metadata as Record<string, unknown> | undefined;
+  const fromFullName =
+    typeof meta?.full_name === 'string' && meta.full_name.trim()
+      ? meta.full_name.trim()
+      : null;
+  if (fromFullName) return fromFullName;
+  const fromName =
+    typeof meta?.name === 'string' && meta.name.trim() ? meta.name.trim() : null;
+  if (fromName) return fromName;
+  if (user.email?.trim()) return user.email.trim();
+  return 'Usuario';
 }
 
 export function isValidHttpUrlOrEmpty(raw: string): boolean {
@@ -143,11 +268,11 @@ export async function loadAuthenticatedUserState(
     .maybeSingle<SupabaseProfileRow>();
 
   if (profileError) {
-    throw new Error(`No fue posible consultar tu perfil: ${profileError.message}`);
+    throw new Error('No fue posible consultar tu perfil en este momento. Intenta nuevamente.');
   }
   if (!profileRow) {
     throw new Error(
-      'Tu usuario existe en autenticación, pero aún no tiene perfil creado en la base de datos.'
+      'Tu usuario autenticó correctamente, pero aún no tiene perfil creado en la organización. Comunícate con la administración.'
     );
   }
 
@@ -159,7 +284,7 @@ export async function loadAuthenticatedUserState(
 
   if (privateError) {
     throw new Error(
-      `No fue posible consultar tus preferencias privadas: ${privateError.message}`
+      'No fue posible consultar tus preferencias privadas. Intenta nuevamente.'
     );
   }
 
@@ -172,7 +297,7 @@ export async function loadAuthenticatedUserState(
 
   if (membershipError) {
     throw new Error(
-      `No fue posible verificar tu membresía en la iglesia: ${membershipError.message}`
+      'No fue posible verificar tu membresía en la iglesia. Por seguridad, el acceso permanece restringido.'
     );
   }
 
@@ -189,7 +314,7 @@ export async function loadAuthenticatedUserState(
       .eq('user_id', user.id);
 
     if (permError) {
-      throw new Error(`No fue posible consultar tus permisos: ${permError.message}`);
+      throw new Error('No fue posible consultar tus permisos ministeriales. Intenta nuevamente.');
     }
 
     const typedRows = (permRows ?? []) as SupabasePermissionAssignmentRow[];
@@ -209,7 +334,7 @@ export async function loadAuthenticatedUserState(
 
   const profile: Profile = {
     id: profileRow.id,
-    full_name: profileRow.full_name,
+    full_name: profileRow.full_name?.trim() || readDisplayNameFallback(user),
     email: user.email ?? privateRow?.email ?? '',
     avatar_url: profileRow.avatar_url ?? undefined,
     account_status: effectiveStatus,
@@ -314,21 +439,23 @@ export async function updateSupabasePassword(newPassword: string): Promise<void>
 }
 
 /**
- * Integración preparada para Google OAuth en Supabase Auth.
- * Debe permanecer deshabilitada en la UI hasta configurar el proveedor Google en el proyecto Supabase.
+ * Inicia el flujo oficial de Google OAuth mediante Supabase Auth.
+ * Redirige dinámicamente a `${window.location.origin}/login` para procesar el retorno
+ * antes de enrutar según membresía real en organization_memberships.
  */
-export async function prepareGoogleOAuthSignIn(): Promise<void> {
+export async function signInWithGoogleOAuth(origin?: string): Promise<void> {
   const client = getSupabaseClient();
+  const options = buildGoogleOAuthOptions(origin);
   const { error } = await client.auth.signInWithOAuth({
     provider: 'google',
-    options: {
-      redirectTo: `${window.location.origin}/inicio`,
-    },
+    options,
   });
   if (error) {
     throw new Error(translateSupabaseAuthError(error.message));
   }
 }
+
+export const prepareGoogleOAuthSignIn = signInWithGoogleOAuth;
 
 export async function updateOwnSupabaseProfile(params: {
   userId: string;

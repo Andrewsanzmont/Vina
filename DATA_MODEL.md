@@ -145,4 +145,5 @@ Las siguientes capacidades permanecen claramente identificadas en la interfaz y 
 
 - **Despacho productivo de correos (Resend + Edge Function `vina-email-worker`):** Código implementado y deshabilitado por defecto (`EMAIL_WORKER_MODE=disabled`), pendiente de pruebas controladas (`EMAIL_WORKER_MODE=test`), verificación del dominio institucional en Resend, programación futura del cron `vina-connect-email-worker` mediante Supabase Vault (`docs/RESEND_SETUP.md`) y autorización expresa de producción.
 - **Notificaciones Push nativas** del navegador/dispositivo y suscripción **Supabase Realtime** (actualmente se usa sondeo cada 60 s con control de visibilidad).
-- **Google OAuth en Supabase Auth** y subida de avatares a Supabase Storage.
+- **Google OAuth en Supabase Auth:** conectado vía `signInWithOAuth({ provider: 'google' })` respetando `profiles`, `profile_private`, `organization_memberships` y `permission_assignments` sin duplicar filas desde frontend (`docs/GOOGLE_OAUTH_SETUP.md`).
+- **Subida de avatares a Supabase Storage:** actualmente `profiles.avatar_url` acepta URL externa `http://`/`https://` o URL entregada por el proveedor al crearse el perfil.
