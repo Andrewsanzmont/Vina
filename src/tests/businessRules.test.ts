@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createDemoSeedState, createEmptyOrganizationState, DEMO_IDS } from '../services/mock/seedData';
 import { validateAssignmentCandidate, doesAvailabilityBlockInterval } from '../services/conflictEngine';
@@ -21,7 +23,11 @@ import {
   getUserRoleSummaryLabels,
   isGeneralAdmin,
 } from '../services/permissions';
-import { isValidHttpUrlOrEmpty } from '../services/supabase/supabaseAuthService';
+import {
+  isValidHttpUrlOrEmpty,
+  mergeNotificationPreferencesJson,
+  normalizeNotificationPreferences,
+} from '../services/supabase/supabaseAuthService';
 import {
   computeUserStatusCounts,
   filterSupabaseAdminUsers,
@@ -86,6 +92,28 @@ import {
   getEligibleReplacementCandidates,
   REPLACEMENT_REQUEST_SELECT_COLUMNS,
 } from '../services/supabase/supabaseReplacementsService';
+import {
+  buildSetRoleCompatibilityRpcParams,
+  buildUpdateSettingsRpcParams,
+  DEFAULT_ORGANIZATION_SETTINGS,
+  findExistingCompatibilityRule,
+  normalizeSupabaseOrganizationSettings,
+  ORGANIZATION_FULL_SELECT_COLUMNS,
+  ROLE_COMPATIBILITY_SELECT_COLUMNS,
+  validateOrganizationSettingsInput,
+  validateRoleCompatibilityInput,
+} from '../services/supabase/supabaseSettingsService';
+import {
+  buildGetNotificationStatsRpcParams,
+  formatNotificationTypeLabel,
+  normalizeNotificationStatsResult,
+  NOTIFICATION_SELECT_COLUMNS,
+  resolveSafeNotificationDestination,
+} from '../services/supabase/supabaseNotificationsService';
+import {
+  AUDIT_LOG_SAFE_SELECT_COLUMNS,
+  buildAuditDateUtcBounds,
+} from '../services/supabase/supabaseAuditService';
 import type {
   SupabaseAvailabilityRow,
   SupabaseEventRequirementRow,
@@ -95,6 +123,7 @@ import type {
   SupabasePlanningRevisionRow,
   SupabaseProfileRow,
   SupabasePublicAssignmentRow,
+  SupabaseRoleCompatibilityRow,
   SupabaseTeamMembershipRow,
   SupabaseUserServiceRoleRow,
 } from '../types/domain';
@@ -1585,4 +1614,368 @@ describe('Viña Connect — Reglas de negocio críticas', () => {
     });
     expect(teamScoped.map((p) => p.id)).toEqual(['u-2']);
   });
+
+  it('30. Etapa 7 Configuración general: defaults reales, validación de rangos y parámetros exactos de vc_update_settings', () => {
+    expect(ORGANIZATION_FULL_SELECT_COLUMNS).not.toContain('*');
+    expect(DEFAULT_ORGANIZATION_SETTINGS).toEqual({
+      availability_deadline_day: 25,
+      monthly_turn_warning: 6,
+      consecutive_weeks_warning: 3,
+      reminder_hours: 48,
+      warn_double_meeting: false,
+    });
+
+    const normalizedFallback = normalizeSupabaseOrganizationSettings(null);
+    expect(normalizedFallback).toEqual(DEFAULT_ORGANIZATION_SETTINGS);
+
+    const normalizedCustom = normalizeSupabaseOrganizationSettings({
+      availability_deadline_day: 31,
+      monthly_turn_warning: 10,
+      consecutive_weeks_warning: 4,
+      reminder_hours: 48,
+      warn_double_meeting: true,
+    });
+    expect(normalizedCustom.availability_deadline_day).toBe(31);
+    expect(normalizedCustom.warn_double_meeting).toBe(true);
+
+    expect(
+      validateOrganizationSettingsInput({
+        availabilityDeadlineDay: 0,
+        monthlyTurnWarning: 6,
+        consecutiveWeeksWarning: 3,
+        warnDoubleMeeting: false,
+      })
+    ).toContain('entre 1 y 31');
+
+    expect(
+      validateOrganizationSettingsInput({
+        availabilityDeadlineDay: 25,
+        monthlyTurnWarning: 101,
+        consecutiveWeeksWarning: 3,
+        warnDoubleMeeting: false,
+      })
+    ).toContain('1 y 100');
+
+    expect(
+      validateOrganizationSettingsInput({
+        availabilityDeadlineDay: 25,
+        monthlyTurnWarning: 6,
+        consecutiveWeeksWarning: 53,
+        warnDoubleMeeting: false,
+      })
+    ).toContain('1 y 52');
+
+    const rpcParams = buildUpdateSettingsRpcParams({
+      availabilityDeadlineDay: 20,
+      monthlyTurnWarning: 5,
+      consecutiveWeeksWarning: 2,
+      warnDoubleMeeting: true,
+    });
+    expect(rpcParams).toEqual({
+      p_organization_id: 'd305a995-0e4b-4b09-a095-7d02a2a17f01',
+      p_availability_deadline_day: 20,
+      p_monthly_turn_warning: 5,
+      p_consecutive_weeks_warning: 2,
+      p_warn_double_meeting: true,
+    });
+  });
+
+  it('31. Etapa 7 Compatibilidad de funciones: impide par duplicado/igual y construye vc_set_role_compatibility', () => {
+    expect(ROLE_COMPATIBILITY_SELECT_COLUMNS).not.toContain('*');
+
+    expect(
+      validateRoleCompatibilityInput({
+        firstRoleId: 'role-a',
+        secondRoleId: 'role-a',
+        isCompatible: true,
+      })
+    ).toContain('misma función');
+
+    const rules: SupabaseRoleCompatibilityRow[] = [
+      {
+        id: 'compat-1',
+        organization_id: 'org-1',
+        ministry_a_id: 'min-1',
+        ministry_b_id: 'min-2',
+        role_a_id: 'role-a',
+        role_b_id: 'role-b',
+        is_compatible: true,
+        description: 'Acompañamiento simultáneo',
+        created_by: 'u-1',
+        created_at: '2026-12-01T10:00:00Z',
+        updated_at: '2026-12-01T10:00:00Z',
+      },
+    ];
+
+    expect(findExistingCompatibilityRule(rules, 'role-a', 'role-b')?.id).toBe('compat-1');
+    expect(findExistingCompatibilityRule(rules, 'role-b', 'role-a')?.id).toBe('compat-1');
+    expect(findExistingCompatibilityRule(rules, 'role-a', 'role-c')).toBeNull();
+
+    expect(
+      buildSetRoleCompatibilityRpcParams({
+        firstRoleId: 'role-a',
+        secondRoleId: 'role-b',
+        isCompatible: false,
+        description: '  Regla desactivada  ',
+      })
+    ).toEqual({
+      p_organization_id: 'd305a995-0e4b-4b09-a095-7d02a2a17f01',
+      p_role_a_id: 'role-a',
+      p_role_b_id: 'role-b',
+      p_is_compatible: false,
+      p_description: 'Regla desactivada',
+    });
+  });
+
+  it('32. Etapa 7 Preferencias personales JSONB: preserva claves existentes al alternar email_enabled y reminders_enabled', () => {
+    const existing = {
+      email_enabled: true,
+      reminders_enabled: true,
+      custom_backend_flag: 'preserve-me',
+      digest: { weekly: false },
+    };
+
+    const updated = mergeNotificationPreferencesJson(existing, {
+      email_enabled: false,
+    });
+    expect(updated.email_enabled).toBe(false);
+    expect(updated.reminders_enabled).toBe(true);
+    expect(updated.custom_backend_flag).toBe('preserve-me');
+    expect(updated.digest).toEqual({ weekly: false });
+
+    const normalized = normalizeNotificationPreferences(updated);
+    expect(normalized.email_enabled).toBe(false);
+    expect(normalized.reminders_enabled).toBe(true);
+    expect(normalized.custom_backend_flag).toBe('preserve-me');
+  });
+
+  it('33. Etapa 7 Notificaciones: validación segura de action_url, tipos abiertos y stats vc_get_notification_stats', () => {
+    expect(NOTIFICATION_SELECT_COLUMNS).not.toContain('*');
+
+    const db = createDemoSeedState();
+    const normalUser = db.profiles.find((p) => p.id === DEMO_IDS.USER_MATIAS)!;
+    const leaderUser = db.profiles.find((p) => p.id === DEMO_IDS.USER_CAMILA)!;
+    const adminPerms = [
+      {
+        id: 'p-admin',
+        organization_id: 'org-1',
+        profile_id: normalUser.id,
+        role: 'organization_admin' as const,
+        ministry_id: null,
+        team_id: null,
+        created_at: '',
+      },
+    ];
+    const leaderPerms = [
+      {
+        id: 'p-leader',
+        organization_id: 'org-1',
+        profile_id: leaderUser.id,
+        role: 'ministry_leader' as const,
+        ministry_id: 'min-adoracion',
+        team_id: null,
+        created_at: '',
+      },
+    ];
+
+    expect(
+      resolveSafeNotificationDestination({
+        actionUrl: 'javascript:alert(1)',
+        currentUser: normalUser,
+        permissions: adminPerms,
+        activeMinistryIds: ['min-adoracion'],
+      }).allowed
+    ).toBe(false);
+    expect(
+      resolveSafeNotificationDestination({
+        actionUrl: 'https://externo.malicioso.cl/phish',
+        currentUser: normalUser,
+        permissions: adminPerms,
+        activeMinistryIds: ['min-adoracion'],
+      }).allowed
+    ).toBe(false);
+    expect(
+      resolveSafeNotificationDestination({
+        actionUrl: '//externo.cl',
+        currentUser: normalUser,
+        permissions: adminPerms,
+        activeMinistryIds: ['min-adoracion'],
+      }).allowed
+    ).toBe(false);
+
+    // Rutas administrativas restringidas para no-admin
+    expect(
+      resolveSafeNotificationDestination({
+        actionUrl: '/admin/configuracion',
+        currentUser: leaderUser,
+        permissions: leaderPerms,
+        activeMinistryIds: ['min-adoracion'],
+      }).allowed
+    ).toBe(false);
+    expect(
+      resolveSafeNotificationDestination({
+        actionUrl: '/admin/configuracion',
+        currentUser: normalUser,
+        permissions: adminPerms,
+        activeMinistryIds: ['min-adoracion'],
+      })
+    ).toEqual({ allowed: true, path: '/admin/configuracion' });
+
+    // Rutas de planificación restringidas para servidor común
+    expect(
+      resolveSafeNotificationDestination({
+        actionUrl: '/planificacion/ev-1',
+        currentUser: normalUser,
+        permissions: [],
+        activeMinistryIds: ['min-adoracion'],
+      }).allowed
+    ).toBe(false);
+    expect(
+      resolveSafeNotificationDestination({
+        actionUrl: '/planificacion/ev-1',
+        currentUser: leaderUser,
+        permissions: leaderPerms,
+        activeMinistryIds: ['min-adoracion'],
+      })
+    ).toEqual({ allowed: true, path: '/planificacion/ev-1' });
+
+    // Rutas de servidor permitidas
+    expect(
+      resolveSafeNotificationDestination({
+        actionUrl: '/mi-calendario?tab=pending',
+        currentUser: normalUser,
+        permissions: [],
+        activeMinistryIds: [],
+      })
+    ).toEqual({ allowed: true, path: '/mi-calendario?tab=pending' });
+
+    // Tipos abiertos no rompen
+    expect(formatNotificationTypeLabel('planning_published')).toBe('Planificación publicada');
+    expect(formatNotificationTypeLabel('future_custom_event')).toBe('Aviso del sistema');
+
+    expect(buildGetNotificationStatsRpcParams()).toEqual({
+      p_organization_id: 'd305a995-0e4b-4b09-a095-7d02a2a17f01',
+    });
+    expect(
+      normalizeNotificationStatsResult([{ pending: '2', sent: 15, emails_sent: '4', internal_sent: 11 }])
+    ).toEqual({
+      pending: 2,
+      processing: 0,
+      sent: 15,
+      failed: 0,
+      cancelled: 0,
+      emails_sent: 4,
+      internal_sent: 11,
+    });
+  });
+
+  it('34. Etapa 7 Auditoría: proyección segura sin JSON pesados y rango de fechas en America/Santiago', () => {
+    expect(AUDIT_LOG_SAFE_SELECT_COLUMNS).not.toContain('*');
+    expect(AUDIT_LOG_SAFE_SELECT_COLUMNS).not.toMatch(/\bold_values\b/);
+    expect(AUDIT_LOG_SAFE_SELECT_COLUMNS).not.toMatch(/\bnew_values\b/);
+    expect(AUDIT_LOG_SAFE_SELECT_COLUMNS).not.toMatch(/\bmetadata\b/);
+
+    const summerBounds = buildAuditDateUtcBounds({
+      dateFrom: '2026-12-01',
+      dateTo: '2026-12-02',
+    });
+    expect(summerBounds).toEqual({
+      startUtc: '2026-12-01T03:00:00.000Z',
+      endExclusiveUtc: '2026-12-03T03:00:00.000Z',
+    });
+
+    const winterBounds = buildAuditDateUtcBounds({
+      dateFrom: '2027-07-10',
+      dateTo: '2027-07-10',
+    });
+    expect(winterBounds).toEqual({
+      startUtc: '2027-07-10T04:00:00.000Z',
+      endExclusiveUtc: '2027-07-11T04:00:00.000Z',
+    });
+
+    expect(() =>
+      buildAuditDateUtcBounds({
+        dateFrom: '2026-12-10',
+        dateTo: '2026-12-05',
+      })
+    ).toThrow(/igual o posterior/i);
+  });
+
+  it('35. Etapa 7 Frontera de seguridad: el frontend nunca consulta notification_jobs ni invoca RPCs de worker ni ejecuta DELETE en compatibilidad/notificaciones/auditoría', () => {
+    const servicesDir = path.resolve(process.cwd(), 'src/services/supabase');
+    const files = fs.readdirSync(servicesDir).filter((f) => f.endsWith('.ts'));
+    expect(files.length).toBeGreaterThan(0);
+
+    const forbiddenPatterns = [
+      /\bnotification_jobs\b/,
+      /\bvc_claim_email_jobs\b/,
+      /\bvc_check_email_job\b/,
+      /\bvc_finish_email_job\b/,
+      /\bvc_process_internal_jobs\b/,
+      /\bservice_role\b/,
+    ];
+
+    for (const fileName of files) {
+      const content = fs.readFileSync(path.join(servicesDir, fileName), 'utf8');
+      for (const pattern of forbiddenPatterns) {
+        expect(content).not.toMatch(pattern);
+      }
+      expect(content).not.toMatch(/from\(['"]role_compatibility['"]\)[\s\S]{0,120}\.delete\(/);
+      expect(content).not.toMatch(/from\(['"]notifications['"]\)[\s\S]{0,120}\.delete\(/);
+      expect(content).not.toMatch(/from\(['"]audit_logs['"]\)[\s\S]{0,120}\.delete\(/);
+    }
+  });
+
+  it('36. Etapa 8 Producción y PWA: ningún código fuente invoca RPCs de worker/Cron ni expone secretos, y Vite PWA mantiene NetworkOnly para Supabase', () => {
+    const srcRoot = path.resolve(process.cwd(), 'src');
+    const collectSourceFiles = (dir: string): string[] => {
+      const results: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === 'tests') continue;
+          results.push(...collectSourceFiles(fullPath));
+        } else if (entry.isFile() && /\.(ts|tsx)$/.test(entry.name)) {
+          results.push(fullPath);
+        }
+      }
+      return results;
+    };
+
+    const sourceFiles = collectSourceFiles(srcRoot);
+    expect(sourceFiles.length).toBeGreaterThan(20);
+
+    const forbiddenInvocations = [
+      /\.from\(['"]notification_jobs['"]\)/,
+      /\.rpc\(['"]vc_process_internal_jobs['"]/,
+      /\.rpc\(['"]vc_claim_email_jobs['"]/,
+      /\.rpc\(['"]vc_check_email_job['"]/,
+      /\.rpc\(['"]vc_finish_email_job['"]/,
+      /RESEND_API_KEY/,
+      /SUPABASE_SERVICE_ROLE_KEY/,
+      /\bservice_role\b/,
+      /\bre_[A-Za-z0-9_]{20,}\b/,
+    ];
+
+    for (const filePath of sourceFiles) {
+      const content = fs.readFileSync(filePath, 'utf8');
+      for (const pattern of forbiddenInvocations) {
+        expect(content).not.toMatch(pattern);
+      }
+    }
+
+    const viteConfig = fs.readFileSync(path.resolve(process.cwd(), 'vite.config.ts'), 'utf8');
+    expect(viteConfig).toContain('cleanupOutdatedCaches: true');
+    expect(viteConfig).toContain('navigateFallbackDenylist');
+    expect(viteConfig).toContain("handler: 'NetworkOnly'");
+    expect(viteConfig).toContain('supabase\\.co');
+
+    const platformContext = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/contexts/PlatformContext.tsx'),
+      'utf8'
+    );
+    expect(platformContext).toContain("queryClient.removeQueries");
+    expect(platformContext).toContain("'supabase-'");
+  });
 });
+

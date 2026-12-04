@@ -65,14 +65,66 @@ function normalizeThemePreference(value: string | null | undefined): ThemePrefer
   return 'system';
 }
 
-function normalizeNotificationPreferences(
-  raw: Partial<NotificationPreferences> | null | undefined
+export function normalizeNotificationPreferences(
+  raw: Record<string, unknown> | Partial<NotificationPreferences> | null | undefined
 ): NotificationPreferences {
+  const source = raw && typeof raw === 'object' ? { ...raw } : {};
+  const emailEnabled =
+    typeof source.email_enabled === 'boolean'
+      ? source.email_enabled
+      : typeof source.email_summary === 'boolean'
+      ? source.email_summary
+      : true;
+  const remindersEnabled =
+    typeof source.reminders_enabled === 'boolean'
+      ? source.reminders_enabled
+      : typeof source.reminder_48h === 'boolean'
+      ? source.reminder_48h
+      : true;
+  const inApp = typeof source.in_app === 'boolean' ? source.in_app : true;
+
   return {
-    in_app: typeof raw?.in_app === 'boolean' ? raw.in_app : true,
-    email_summary: typeof raw?.email_summary === 'boolean' ? raw.email_summary : true,
-    reminder_48h: typeof raw?.reminder_48h === 'boolean' ? raw.reminder_48h : true,
+    ...source,
+    in_app: inApp,
+    email_summary: emailEnabled,
+    reminder_48h: remindersEnabled,
+    email_enabled: emailEnabled,
+    reminders_enabled: remindersEnabled,
   };
+}
+
+export function mergeNotificationPreferencesJson(
+  existingRaw: Record<string, unknown> | null | undefined,
+  updates: Partial<NotificationPreferences>
+): Record<string, unknown> {
+  const base = existingRaw && typeof existingRaw === 'object' ? { ...existingRaw } : {};
+  const merged: Record<string, unknown> = { ...base };
+
+  if (typeof updates.email_enabled === 'boolean') {
+    merged.email_enabled = updates.email_enabled;
+    if ('email_summary' in base) {
+      merged.email_summary = updates.email_enabled;
+    }
+  } else if (typeof updates.email_summary === 'boolean') {
+    merged.email_enabled = updates.email_summary;
+    merged.email_summary = updates.email_summary;
+  }
+
+  if (typeof updates.reminders_enabled === 'boolean') {
+    merged.reminders_enabled = updates.reminders_enabled;
+    if ('reminder_48h' in base) {
+      merged.reminder_48h = updates.reminders_enabled;
+    }
+  } else if (typeof updates.reminder_48h === 'boolean') {
+    merged.reminders_enabled = updates.reminder_48h;
+    merged.reminder_48h = updates.reminder_48h;
+  }
+
+  if (typeof updates.in_app === 'boolean') {
+    merged.in_app = updates.in_app;
+  }
+
+  return merged;
 }
 
 /**
@@ -311,23 +363,42 @@ export async function updateOwnSupabaseProfile(params: {
 export async function updateOwnSupabasePrivatePreferences(params: {
   userId: string;
   themePreference?: ThemePreference;
-  notificationPreferences?: NotificationPreferences;
-}): Promise<void> {
+  notificationPreferences?: Partial<NotificationPreferences>;
+}): Promise<{ notificationPreferences?: NotificationPreferences }> {
   const client = getSupabaseClient();
   const nowIso = new Date().toISOString();
   const payload: {
     theme_preference?: ThemePreference;
-    notification_preferences?: NotificationPreferences;
+    notification_preferences?: Record<string, unknown>;
     updated_at: string;
   } = {
     updated_at: nowIso,
   };
 
+  let normalizedNext: NotificationPreferences | undefined;
+
   if (params.themePreference !== undefined) {
     payload.theme_preference = params.themePreference;
   }
+
   if (params.notificationPreferences !== undefined) {
-    payload.notification_preferences = params.notificationPreferences;
+    // Leemos el JSON vigente para conservar cualquier propiedad adicional o desconocida existente en BD
+    const { data: currentRow, error: readErr } = await client
+      .from('profile_private')
+      .select('notification_preferences')
+      .eq('user_id', params.userId)
+      .maybeSingle<{ notification_preferences: Record<string, unknown> | null }>();
+
+    if (readErr) {
+      throw new Error(`No se pudieron leer tus preferencias actuales: ${readErr.message}`);
+    }
+
+    const mergedJson = mergeNotificationPreferencesJson(
+      currentRow?.notification_preferences ?? null,
+      params.notificationPreferences
+    );
+    payload.notification_preferences = mergedJson;
+    normalizedNext = normalizeNotificationPreferences(mergedJson);
   }
 
   const { error } = await client
@@ -338,4 +409,6 @@ export async function updateOwnSupabasePrivatePreferences(params: {
   if (error) {
     throw new Error(`No se pudieron guardar tus preferencias: ${error.message}`);
   }
+
+  return { notificationPreferences: normalizedNext };
 }

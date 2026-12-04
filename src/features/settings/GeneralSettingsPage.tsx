@@ -6,9 +6,14 @@ import { ModuleNotEnabledNotice } from '../../components/ui/ModuleNotEnabledNoti
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { createUuid } from '../../lib/uuid';
+import { SupabaseGeneralSettingsView } from './SupabaseGeneralSettingsView';
 
 export const GeneralSettingsPage: React.FC = () => {
-  const { isSupabaseAuth, currentUser } = usePlatform();
+  const { isSupabaseAuth, isSupabaseSettings, currentUser } = usePlatform();
+  if (isSupabaseSettings) {
+    if (!currentUser) return null;
+    return <SupabaseGeneralSettingsView />;
+  }
   if (isSupabaseAuth) {
     if (!currentUser) return null;
     return (

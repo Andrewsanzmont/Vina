@@ -6,15 +6,17 @@ Este documento describe la arquitectura híbrida implementada para conectar **Vi
 
 ## 1. Variables de Entorno
 
-| Variable | Valor Recomendado (Etapa 6) | Propósito |
+| Variable | Valor Recomendado (Etapa 7) | Propósito |
 | --- | --- | --- |
-| `VITE_APP_MODE` | `demo` | Mantiene los módulos aún no conectados en modo local cuando `VITE_AUTH_MODE=demo`. En sesiones reales (`VITE_AUTH_MODE=supabase`), sus pantallas muestran estado pendiente sin datos ficticios. |
+| `VITE_APP_MODE` | `demo` | Mantiene los módulos en modo local únicamente cuando `VITE_AUTH_MODE=demo`. En sesiones reales (`VITE_AUTH_MODE=supabase`) nunca se utilizan repositorios demo. |
 | `VITE_AUTH_MODE` | `supabase` | Activa autenticación, sesión, membresía, permisos reales y perfil/preferencias contra Supabase. |
 | `VITE_USERS_MODE` | `supabase` | Activa la administración real de usuarios, validaciones y consulta de permisos contra Supabase sin usuarios ficticios. |
 | `VITE_MINISTRIES_MODE` | `supabase` | Conecta ministerios, subáreas jerárquicas, equipos, funciones dinámicas, membresías, solicitudes de ingreso y liderazgo contra Supabase. |
 | `VITE_EVENTS_MODE` | `supabase` | Conecta calendario general, listado/detalle/edición/cancelación de reuniones, creación masiva recurrente y lectura de equipos publicados contra Supabase. |
 | `VITE_PLANNING_MODE` | `supabase` | Conecta el planificador real de turnos, borradores, asignación manual, advertencias de sobrecarga y publicación por lotes contra Supabase. |
 | `VITE_SERVICES_MODE` | `supabase` | Conecta calendario personal (`/mi-calendario`), confirmaciones individuales/lote, ausencias y recurrencias (`/disponibilidad`), reemplazos (`/reemplazos`) y resúmenes en dashboards. |
+| `VITE_SETTINGS_MODE` | `supabase` | Conecta configuración operativa (`organizations`, `vc_update_settings`), reglas de compatibilidad (`role_compatibility`, `vc_set_role_compatibility`) y auditoría administrativa (`audit_logs`). |
+| `VITE_NOTIFICATIONS_MODE` | `supabase` | Conecta campana superior, centro `/notificaciones`, conteo real no leído, marcado de lectura, rutas seguras (`action_url`) y estadísticas administrativas (`vc_get_notification_stats`). |
 | `VITE_SUPABASE_URL` | URL del proyecto Supabase | Endpoint público del proyecto (`https://...supabase.co`). |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Clave publishable (`sb_publishable_...`) | Clave pública de cliente controlada por políticas RLS (nunca `service_role`). |
 
@@ -56,7 +58,7 @@ Este documento describe la arquitectura híbrida implementada para conectar **Vi
 ## 3. Perfil y Preferencias Personales (`/perfil`)
 
 - **`profiles`:** actualización de `full_name` y `avatar_url` (validando esquema `http://` o `https://`).
-- **`profile_private`:** actualización de `theme_preference` (`system` | `light` | `dark`) y `notification_preferences` (`in_app`, `email_summary`, `reminder_48h`).
+- **`profile_private`:** actualización de `theme_preference` (`system` | `light` | `dark`) y `notification_preferences` (`email_enabled`, `reminders_enabled` mediante mezcla no destructiva `mergeNotificationPreferencesJson` que conserva otras claves existentes en PostgreSQL). Clarifica que el envío externo por correo depende del worker backend cuando sea habilitado.
 - **Mis ministerios y funciones habilitadas:** consulta en tiempo real los ministerios y funciones activas del usuario desde `useSupabaseMinistries()`. En sesiones reales (`VITE_AUTH_MODE=supabase`), las opciones de reinicio del entorno demo quedan ocultas.
 
 ---
@@ -122,25 +124,77 @@ Servicios principales: `supabasePersonalCalendarService.ts`, `supabaseAvailabili
 
 ---
 
-## 9. Tablas y Funciones RPC Utilizadas
+## 9. Configuración, Compatibilidades, Notificaciones y Auditoría (`VITE_SETTINGS_MODE=supabase` & `VITE_NOTIFICATIONS_MODE=supabase`)
+
+Servicios principales: `supabaseSettingsService.ts`, `supabaseNotificationsService.ts` y `supabaseAuditService.ts`.
+
+- **Configuración general y compatibilidades (`/admin/configuracion`):**
+  - Solo `organization_admin` edita `availability_deadline_day` (1..31, orientativo), `monthly_turn_warning` (1..100, no bloqueante), `consecutive_weeks_warning` (1..52, no bloqueante) y `warn_double_meeting` vía `vc_update_settings`. `reminder_hours` (48 h) e identidad (`name`, `logo_url`, `timezone`) se muestran en solo lectura.
+  - Reglas de compatibilidad simultánea en `role_compatibility` gestionadas vía `vc_set_role_compatibility` (nunca `DELETE`), impidiendo elegir la misma función dos veces y detectando pares existentes en orden `A+B` o `B+A`.
+- **Centro de notificaciones y campana (`/notificaciones` y `AppShell`):**
+  - Conteo real (`count: 'exact', head: true`) + vista previa de 5 elementos + sondeo cada 60 s con pausa automática en pestañas inactivas.
+  - Actualización exclusiva de `is_read` y `read_at`.
+  - Validación estricta de rutas internas en `action_url` (`resolveSafeNotificationDestination`) verificando esquema relativo y permisos vigentes antes de navegar.
+  - Pestaña informativa de comunicaciones y estadísticas administrativas (`vc_get_notification_stats`), sin consultar `notification_jobs` ni invocar RPCs exclusivas de worker (`vc_claim_email_jobs`, `vc_check_email_job`, `vc_finish_email_job`, `vc_process_internal_jobs`).
+- **Historial administrativo (`/admin/auditoria`):**
+  - Tabla en solo lectura paginada sobre `audit_logs` con proyección segura (excluye `old_values`, `new_values` y `metadata`), resolviendo actores hacia `profiles` (`null` -> `Sistema`) y filtrando por fechas en `America/Santiago`, acción y ministerio.
+
+---
+
+## 10. Tablas y Funciones RPC Utilizadas
 
 - **Tablas consultadas/actualizadas:**
   - Autenticación y usuarios: `profiles`, `profile_private`, `organization_memberships`, `permission_assignments`.
   - Ministerios y operación interna: `ministries`, `ministry_areas`, `teams`, `service_roles`, `ministry_memberships`, `team_memberships`, `user_service_roles`, `ministry_join_requests`.
   - Eventos, calendario y planificación: `events`, `event_series`, `event_ministries`, `planning_revisions`, `event_requirements`, `assignments` (sin columna privada `notes`), `publication_batches`.
-  - Experiencia del servidor: `availability`, `replacement_requests`, `organizations` (`id, settings`).
+  - Experiencia del servidor: `availability`, `replacement_requests`, `organizations`.
+  - Configuración, notificaciones y auditoría: `organizations`, `role_compatibility`, `notifications`, `audit_logs` (solo lectura segura).
 - **Funciones RPC invocadas desde el frontend:**
   - `vc_validate_user`, `vc_set_ministry_leader`, `vc_set_team_leader`, `vc_add_ministry_member`, `vc_archive_ministry_member`, `vc_set_team_member`, `vc_set_service_role`, `vc_resolve_join_request`
   - `vc_create_event`, `vc_create_recurring_events`, `vc_update_event`, `vc_manage_recurring_events`, `vc_cancel_event`
   - `vc_create_planning_draft`, `vc_save_event_requirement`, `vc_get_available_servers`, `vc_get_assignment_warnings`, `vc_assign_server`, `vc_remove_assignment`, `vc_discard_planning_draft`, `vc_publish_planning`
   - `vc_get_my_calendar`, `vc_respond_assignment`, `vc_respond_assignments`, `vc_save_availability`, `vc_cancel_availability`, `vc_save_recurring_availability`, `vc_cancel_recurring_availability`, `vc_request_replacement`, `vc_resolve_replacement`, `vc_replace_assignment`
+  - `vc_update_settings`, `vc_set_role_compatibility`, `vc_get_notification_stats`
+- **Funciones RPC exclusivas del backend/worker (prohibidas en frontend):**
+  - `vc_claim_email_jobs`, `vc_check_email_job`, `vc_finish_email_job`, `vc_process_internal_jobs`
 
 ---
 
-## 10. Aislamiento Total entre Datos Reales y Datos Demo
+## 11. Aislamiento Total entre Datos Reales y Datos Demo
 
 - Cuando `VITE_AUTH_MODE=supabase`:
   - El selector rápido de personas de prueba (`DEMO_PERSONAS`) y las opciones de reinicio demo en `/perfil` quedan deshabilitados y ocultos.
   - Los dashboards (`/inicio`, `/admin`, `/lider`) muestran únicamente datos reales desde Supabase, sin métricas ni turnos ficticios.
-  - Los módulos pendientes de conexión (`/notificaciones`, `/admin/configuracion`, `/admin/auditoria`) muestran `ModuleNotEnabledNotice` sin consultar ni renderizar `demoRepository` / `mockRepository`.
+  - Todos los módulos principales (`auth`, `users`, `ministries`, `events`, `planning`, `services`, `settings`, `notifications`) operan directamente contra Supabase sin consultar `demoRepository` / `mockRepository`.
   - Si una consulta real devuelve lista vacía o error, nunca se generan datos de ejemplo ni se reemplazan con datos ficticios.
+
+---
+
+## 12. Etapa 8: Supabase Cron, Aislamiento PWA y Despliegue en Render
+
+- **Documentación operativa (`docs/SUPABASE_CRON_SETUP.md`):**
+  - Detalla la verificación previa en Supabase de `public.vc_process_internal_jobs(integer)`, detección de duplicados en `cron.job`, alta de `vina-connect-internal-reminders` (`*/5 * * * *`), tolerancia de sondeo (~5 min) y lista de protecciones backend pendientes de verificación SQL.
+  - Documenta la arquitectura futura para Resend (`vc_claim_email_jobs`, `vc_check_email_job`, `vc_finish_email_job`) exclusivamente en Edge Functions / backend privado.
+- **Claridad de canales y preferencias:**
+  - `/notificaciones` (pestaña Administración) y `/admin` muestran estados honestos por canal (*Notificaciones internas*, *Recordatorios 48 h — Estado no verificado*, *Correos electrónicos — Pendiente Resend*) distinguiendo trabajos de cola (`vc_get_notification_stats`) de bandejas individuales (`is_read`).
+  - `/perfil#preferencias` explica el alcance de las preferencias en `profile_private.notification_preferences` (sin Web Push ni FCM) y detalla las 6 categorías operativas.
+- **PWA y limpieza de sesión:**
+  - `vite.config.ts` fuerza `NetworkOnly` para `*.supabase.co` y endpoints `/rest|auth|storage|functions|realtime/v1/*`, excluyéndolos además de `navigateFallbackDenylist` y habilitando `cleanupOutdatedCaches: true`.
+  - `logout()` en `PlatformContext.tsx` cancela y remueve consultas React Query (`supabase-*`) junto al cierre en `supabase.auth.signOut()`.
+- **Render Static Site & Code Splitting:**
+  - `src/App.tsx` carga las páginas mediante `React.lazy` + `Suspense`, y `vite.config.ts` separa el paquete `supabase`, optimizando el tamaño de carga inicial para `bun install --frozen-lockfile && bun run build` (`dist/`).
+
+---
+
+## 13. Etapa 9: Motor de Correos Transaccionales (`vina-email-worker` + Resend)
+
+- **Ubicación exclusiva de backend (`supabase/functions/`):**
+  - `supabase/functions/vina-email-worker/index.ts` (entrypoint Deno protegido con `x-worker-secret` y sin CORS abierto).
+  - `supabase/functions/_shared/email-types.ts`, `email-templates.ts`, `resend-client.ts` y `email-worker.ts`.
+  - Ninguno de estos módulos se importa desde la aplicación React (`src/`).
+- **Modos controlados (`EMAIL_WORKER_MODE`):**
+  - `disabled` por defecto: no reclama trabajos ni envía correos.
+  - `test`: datos 100 % sintéticos (`assignment` / `reminder`) enviados únicamente a `EMAIL_TEST_RECIPIENT` desde `Viña Connect <onboarding@resend.dev>` sin leer ni modificar `notification_jobs`.
+  - `production`: deshabilitado inicialmente; requiere configuración explícita, dominio institucional verificado y utiliza `vc_claim_email_jobs(10)`, `vc_check_email_job` inmediatamente antes de enviar, `Idempotency-Key` en Resend y `vc_finish_email_job`.
+- **Documentación y seguridad:** Ver `docs/RESEND_SETUP.md` y `docs/EMAIL_WORKER_SECURITY.md`.
+- **Panel administrativo (`/notificaciones` y `/admin`):** Mantiene `vc_get_notification_stats` y distingue explícitamente entre notificaciones internas disponibles, recordatorios automáticos configurados en Cron externo, motor de correo preparado en backend y envíos de producción pendientes de autorización.

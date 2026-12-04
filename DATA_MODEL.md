@@ -2,14 +2,16 @@
 
 Todas las entidades definidas en `src/types/domain.ts` utilizan identificadores `uuid`, campos en `snake_case` y marcas temporales `timestamptz` en PostgreSQL.
 
-> **Estado actual (Integración progresiva híbrida — Etapa 6):**
+> **Estado actual (Integración progresiva completa — Etapa 8):**
 > - `VITE_AUTH_MODE=supabase`: Las tablas reales de autenticación, perfil, membresía y permisos (`profiles`, `profile_private`, `organization_memberships`, `permission_assignments`) se consultan y actualizan directamente en **Supabase**.
 > - `VITE_USERS_MODE=supabase`: La administración real de usuarios, validaciones (`vc_validate_user`) y consulta de permisos (`/admin/usuarios`, `/admin/validaciones`, `/admin/permisos` y KPIs del panel) operan exclusivamente contra **Supabase**, sin datos ficticios.
 > - `VITE_MINISTRIES_MODE=supabase`: Toda la estructura ministerial (`ministries`, `ministry_areas`, `teams`, `service_roles`, `ministry_memberships`, `team_memberships`, `user_service_roles`, `ministry_join_requests` y asignaciones de liderazgo vía RPCs `vc_*`) opera directamente contra **Supabase**, sin datos ficticios.
 > - `VITE_EVENTS_MODE=supabase`: El calendario general (`/calendario`), administración de reuniones (`/eventos`, `/eventos/nuevo`, `/eventos/recurrentes`, `/eventos/:id`) y próximas reuniones en dashboards operan directamente contra **Supabase** vía funciones RPC `vc_*`, mostrando en lectura solo equipos pertenecientes a `planning_revisions.status = 'published'` y sin consultar columnas privadas como `assignments.notes`.
 > - `VITE_PLANNING_MODE=supabase`: El planificador de turnos (`/planificacion`, `/planificacion/:eventId`), borradores, requerimientos por reunión, asignación manual cupo por cupo, advertencias de sobrecarga y publicación de lotes operan directamente contra **Supabase** vía las 8 funciones RPC `vc_*`, protegiendo estrictamente `assignments.notes`.
 > - `VITE_SERVICES_MODE=supabase`: La experiencia completa del servidor (`/mi-calendario`, `/mis-turnos`, `/disponibilidad`, `/reemplazos` y resúmenes en `/inicio`, `/lider`, `/admin`) opera directamente contra **Supabase** vía 10 funciones RPC `vc_*`, sin exponer `assignments.notes`, indisponibilidad privada de terceros ni motivos privados de reemplazo a usuarios no autorizados.
-> - `VITE_APP_MODE=demo`: Cuando `VITE_AUTH_MODE=supabase`, los módulos aún no conectados (notificaciones, configuración operativa editable y auditoría) **nunca** muestran datos de demostración y presentan avisos limpios de módulo pendiente. En sesiones pure-demo (`VITE_AUTH_MODE=demo`), continúan operando con `localStorage`.
+> - `VITE_SETTINGS_MODE=supabase`: Configuración general editable (`organizations`, `vc_update_settings`), reglas de compatibilidad (`role_compatibility`, `vc_set_role_compatibility`), preferencias privadas extendidas (`profile_private.notification_preferences`) e historial administrativo en solo lectura (`audit_logs`) operan directamente contra **Supabase**.
+> - `VITE_NOTIFICATIONS_MODE=supabase`: Campana superior con sondeo cada 60 s, centro `/notificaciones`, marcado de lectura (`is_read`, `read_at`), validación de rutas seguras (`action_url`), estadísticas de cola (`vc_get_notification_stats`) y documentación operativa para Supabase Cron (`docs/SUPABASE_CRON_SETUP.md`) operan sin consultar `notification_jobs` ni cachear respuestas en PWA.
+> - `VITE_APP_MODE=demo`: Mantiene únicamente compatibilidad para sesiones pure-demo (`VITE_AUTH_MODE=demo`) usando `localStorage`. En sesiones reales (`VITE_AUTH_MODE=supabase`) nunca se utilizan datos ni repositorios de demostración.
 
 ---
 
@@ -40,7 +42,7 @@ Todas las entidades definidas en `src/types/domain.ts` utilizan identificadores 
 | `user_id` | `uuid` (PK/FK -> `auth.users.id`) | Clave de consulta/actualización del usuario autenticado. |
 | `email` | `text` | Solo lectura de respaldo; el correo principal proviene de `Supabase Auth` (`user.email`) y no se modifica directamente en esta tabla. |
 | `theme_preference` | `text` (`system` \| `light` \| `dark`) | Sincroniza el tema visual de la app y se edita en `/perfil`. |
-| `notification_preferences` | `jsonb` | Preferencias (`in_app`, `email_summary`, `reminder_48h`) editables en `/perfil`. |
+| `notification_preferences` | `jsonb` | Preferencias personales (`email_enabled`, `reminders_enabled`, preservando cualquier otra clave existente en el JSON) editables en `/perfil#preferencias`. |
 | `updated_at` | `timestamptz` | Marca de actualización al guardar preferencias. |
 
 ### `organization_memberships` (Validación de membresía en la iglesia)
@@ -116,18 +118,31 @@ Todas las operaciones de respuesta a turnos, ausencias y reemplazos se ejecutan 
 
 ---
 
-## 7. Convenciones Temporales
+## 7. Tablas Reales Conectadas a Supabase (Configuración, Notificaciones y Auditoría — Etapa 7)
+
+- **`organizations`**: `id`, `name`, `description`, `logo_url`, `timezone`, `settings` (`availability_deadline_day`, `monthly_turn_warning`, `consecutive_weeks_warning`, `reminder_hours`, `warn_double_meeting`), `created_at`, `updated_at`. Las modificaciones operativas se ejecutan exclusivamente mediante `vc_update_settings` (sin alterar `reminder_hours`, `name`, `logo_url` ni `timezone`).
+- **`role_compatibility`**: `id`, `organization_id`, `ministry_a_id`, `ministry_b_id`, `role_a_id`, `role_b_id`, `is_compatible`, `description`, `created_by`, `created_at`, `updated_at`. Toda creación/edición se realiza exclusivamente mediante `vc_set_role_compatibility` (nunca `DELETE`).
+- **`notifications`**: `id`, `organization_id`, `user_id`, `type`, `title`, `message`, `action_url`, `event_id`, `assignment_id`, `ministry_id`, `metadata`, `is_read`, `read_at`, `deduplication_key`, `created_at`. El frontend únicamente consulta las propias y actualiza `is_read` y `read_at`.
+- **`audit_logs` (solo lectura admin):** proyección segura `id, organization_id, actor_user_id, ministry_id, action, entity_type, entity_id, description, created_at` (excluyendo `old_values`, `new_values` y `metadata` en el listado principal).
+- **Estadísticas agregadas de notificaciones (solo admin):** consultadas exclusivamente mediante `vc_get_notification_stats(p_organization_id)` sin consultar directamente `notification_jobs`.
+- **RPCs exclusivas de backend (nunca invocadas desde frontend):** `vc_claim_email_jobs`, `vc_check_email_job`, `vc_finish_email_job`, `vc_process_internal_jobs`. En `supabase/functions/vina-email-worker/` el backend ya implementa el consumidor seguro con modos `disabled` (predeterminado), `test` (datos sintéticos hacia `EMAIL_TEST_RECIPIENT`) y `production` (pendiente de autorización y dominio verificado).
+
+---
+
+## 8. Convenciones Temporales
 
 - **Instantes absolutos (`timestamptz`):** `starts_at`, `ends_at`, `arrival_at`, `rehearsal_starts_at`, `rehearsal_ends_at` convertidos entre UTC y `America/Santiago` respetando cambios de horario de verano (`UTC-3`) e invierno (`UTC-4`).
 - **Ausencias de día completo:** se almacenan con inicio a las `00:00:00` local de `America/Santiago` del primer día y término exclusivo a las `00:00:00` local del día posterior al último día.
 - **Recurrencias de ausencia (`vc_save_recurring_availability`):** `p_local_start` / `p_local_end` en formato local `YYYY-MM-DDTHH:mm:ss` sin offset UTC ni sufijo `Z`.
 - **Fechas y horarios de series de eventos:** `start_date`, `end_date`, `exceptions` (`YYYY-MM-DD`) y `meeting_times` (`HH:mm:ss`).
+- **Filtros de auditoría (`audit_logs`):** límites diarios en `America/Santiago` desde `00:00` local del día inicial hasta `< 00:00` local del día posterior al día final.
 
 ---
 
-## 8. Entidades Pendientes de Conexión (Aún en Modo Demostración)
+## 9. Capacidades Pendientes de Activación / Infraestructura Externa
 
-Las siguientes entidades aún no están conectadas para escritura o gestión operativa en Supabase (cuando `VITE_AUTH_MODE=supabase`, sus pantallas permanecen aisladas sin datos ficticios):
+Las siguientes capacidades permanecen claramente identificadas en la interfaz y documentación:
 
-- **Configuración operativa editable y auditoría:** edición avanzada de `organizations.settings`, `role_compatibilities`, `audit_logs`.
-- **Notificaciones y correos:** `notifications`, `scheduled_reminder_jobs`, `email_queue_items`.
+- **Despacho productivo de correos (Resend + Edge Function `vina-email-worker`):** Código implementado y deshabilitado por defecto (`EMAIL_WORKER_MODE=disabled`), pendiente de pruebas controladas (`EMAIL_WORKER_MODE=test`), verificación del dominio institucional en Resend, programación futura del cron `vina-connect-email-worker` mediante Supabase Vault (`docs/RESEND_SETUP.md`) y autorización expresa de producción.
+- **Notificaciones Push nativas** del navegador/dispositivo y suscripción **Supabase Realtime** (actualmente se usa sondeo cada 60 s con control de visibilidad).
+- **Google OAuth en Supabase Auth** y subida de avatares a Supabase Storage.

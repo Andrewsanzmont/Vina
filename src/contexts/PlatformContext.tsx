@@ -46,6 +46,8 @@ interface PlatformContextValue {
   isSupabaseEvents: boolean;
   isSupabasePlanning: boolean;
   isSupabaseServices: boolean;
+  isSupabaseSettings: boolean;
+  isSupabaseNotifications: boolean;
   db: AppDatabaseState | undefined;
   isLoading: boolean;
   isAuthLoading: boolean;
@@ -76,7 +78,7 @@ interface PlatformContextValue {
   updateSupabaseProfile: (input: { fullName: string; avatarUrl: string }) => Promise<void>;
   updateSupabasePreferences: (input: {
     themePreference?: ThemePreference;
-    notificationPreferences?: NotificationPreferences;
+    notificationPreferences?: Partial<NotificationPreferences>;
   }) => Promise<void>;
   logout: () => Promise<void>;
   updateDatabase: (updater: (prev: AppDatabaseState) => AppDatabaseState) => Promise<AppDatabaseState>;
@@ -95,6 +97,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const isSupabaseEvents = env.eventsMode === 'supabase';
   const isSupabasePlanning = env.planningMode === 'supabase';
   const isSupabaseServices = env.servicesMode === 'supabase';
+  const isSupabaseSettings = env.settingsMode === 'supabase';
+  const isSupabaseNotifications = env.notificationsMode === 'supabase';
   const repository = isDemoMode ? demoRepository : supabaseRepository;
   const queryClient = useQueryClient();
 
@@ -445,12 +449,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const updateSupabasePreferences = useCallback(
     async (input: {
       themePreference?: ThemePreference;
-      notificationPreferences?: NotificationPreferences;
+      notificationPreferences?: Partial<NotificationPreferences>;
     }) => {
       if (!supabaseSessionPayload) {
         throw new Error('No hay una sesión autenticada activa.');
       }
-      await updateOwnSupabasePrivatePreferences({
+      const res = await updateOwnSupabasePrivatePreferences({
         userId: supabaseSessionPayload.profile.id,
         themePreference: input.themePreference,
         notificationPreferences: input.notificationPreferences,
@@ -464,7 +468,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 ...prev.profile,
                 theme_preference: input.themePreference ?? prev.profile.theme_preference,
                 notification_preferences:
-                  input.notificationPreferences ?? prev.profile.notification_preferences,
+                  res.notificationPreferences ?? prev.profile.notification_preferences,
                 updated_at: nowIso,
               },
             }
@@ -483,16 +487,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const logout = useCallback(async () => {
     authRequestSeqRef.current += 1;
     const clearSupabaseCaches = () => {
-      queryClient.removeQueries({ queryKey: ['supabase-admin-users'] });
-      queryClient.removeQueries({ queryKey: ['supabase-ministries'] });
-      queryClient.removeQueries({ queryKey: ['supabase-events'] });
-      queryClient.removeQueries({ queryKey: ['supabase-event-detail'] });
-      queryClient.removeQueries({ queryKey: ['supabase-planning'] });
-      queryClient.removeQueries({ queryKey: ['supabase-my-calendar'] });
-      queryClient.removeQueries({ queryKey: ['supabase-availability'] });
-      queryClient.removeQueries({ queryKey: ['supabase-replacements'] });
-      queryClient.removeQueries({ queryKey: ['supabase-org-settings'] });
-      queryClient.removeQueries({ queryKey: ['supabase-leader-ops'] });
+      void queryClient.cancelQueries({
+        predicate: (query) => String(query.queryKey[0] ?? '').startsWith('supabase-'),
+      });
+      queryClient.removeQueries({
+        predicate: (query) => String(query.queryKey[0] ?? '').startsWith('supabase-'),
+      });
+      setLastSavedAt(null);
     };
     if (isSupabaseAuth) {
       await signOutSupabase();
@@ -541,6 +542,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         isSupabaseEvents,
         isSupabasePlanning,
         isSupabaseServices,
+        isSupabaseSettings,
+        isSupabaseNotifications,
         db,
         isLoading,
         isAuthLoading,

@@ -62,6 +62,9 @@ export interface NotificationPreferences {
   in_app: boolean;
   email_summary: boolean;
   reminder_48h: boolean;
+  email_enabled?: boolean;
+  reminders_enabled?: boolean;
+  [key: string]: unknown;
 }
 
 export interface OrganizationSettings {
@@ -460,6 +463,71 @@ export interface SupabaseReplacementRequestRow {
   created_at: string;
   resolved_at: string | null;
   updated_at: string;
+}
+
+export interface SupabaseOrganizationRow {
+  id: UUID;
+  name: string;
+  description: string | null;
+  logo_url: string | null;
+  timezone: string;
+  settings: SupabaseOrganizationSettings | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabaseRoleCompatibilityRow {
+  id: UUID;
+  organization_id: UUID;
+  ministry_a_id: UUID;
+  ministry_b_id: UUID;
+  role_a_id: UUID;
+  role_b_id: UUID;
+  is_compatible: boolean;
+  description: string | null;
+  created_by: UUID | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SupabaseNotificationRow {
+  id: UUID;
+  organization_id: UUID;
+  user_id: UUID;
+  type: string;
+  title: string;
+  message: string;
+  action_url: string | null;
+  event_id: UUID | null;
+  assignment_id: UUID | null;
+  ministry_id: UUID | null;
+  metadata: Record<string, unknown> | null;
+  is_read: boolean;
+  read_at: string | null;
+  deduplication_key: string | null;
+  created_at: string;
+}
+
+export interface SupabaseNotificationStatsResult {
+  pending: number;
+  processing: number;
+  sent: number;
+  failed: number;
+  cancelled: number;
+  emails_sent: number;
+  internal_sent: number;
+}
+
+export interface SupabaseAuditLogRow {
+  id: UUID;
+  organization_id: UUID;
+  actor_user_id: UUID | null;
+  ministry_id: UUID | null;
+  action: string;
+  entity_type: string;
+  entity_id: UUID | null;
+  description: string | null;
+  created_at: string;
 }
 
 export interface OrganizationMembership {

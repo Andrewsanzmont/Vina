@@ -29,6 +29,7 @@ import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
 import { useSupabasePlanning } from '../../hooks/useSupabasePlanning';
+import { useSupabaseOrganizationSettingsReadOnly } from '../../hooks/useSupabaseSettings';
 import { getManageableMinistryIds, isGeneralAdmin } from '../../services/permissions';
 import {
   derivePlanningStatus,
@@ -50,7 +51,6 @@ import {
   getTodayLocalSantiago,
   utcIsoToLocalSantiago,
 } from '../../utils/datetime';
-import { exportSupabasePlannerToExcel, triggerPrintablePdfReport } from '../../utils/exportUtils';
 import {
   CopyStructureModal,
   PublishPreviewModal,
@@ -95,6 +95,7 @@ export const SupabasePlannerView: React.FC = () => {
     error: ministriesError,
     refetch: refetchMinistries,
   } = useSupabaseMinistries();
+  const { settings: orgSettings } = useSupabaseOrganizationSettingsReadOnly();
 
   const todayLocal = getTodayLocalSantiago();
   const initialMinistryParam = searchParams.get('ministryId');
@@ -554,7 +555,7 @@ export const SupabasePlannerView: React.FC = () => {
     }
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (!currentMinistry || visibleMeetings.length === 0) return;
     const displayedReqs: SupabaseEventRequirementRow[] = [];
     const displayedAssignments: SupabasePublicAssignmentRow[] = [];
@@ -564,6 +565,7 @@ export const SupabasePlannerView: React.FC = () => {
       displayedReqs.push(...(requirementsByRevisionId[rev.id] ?? []));
       displayedAssignments.push(...(assignmentsByRevisionId[rev.id] ?? []));
     }
+    const { exportSupabasePlannerToExcel } = await import('../../utils/exportUtils');
     exportSupabasePlannerToExcel({
       ministryName: currentMinistry.name,
       events: visibleMeetings.map((m) => ({
@@ -796,7 +798,7 @@ export const SupabasePlannerView: React.FC = () => {
           <button
             type="button"
             disabled={!currentMinistry || visibleMeetings.length === 0}
-            onClick={handleExportExcel}
+            onClick={() => void handleExportExcel()}
             className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-sm disabled:opacity-40"
           >
             <FileSpreadsheet className="w-4 h-4" />
@@ -806,7 +808,11 @@ export const SupabasePlannerView: React.FC = () => {
           <button
             type="button"
             disabled={visibleMeetings.length === 0}
-            onClick={triggerPrintablePdfReport}
+            onClick={() => {
+              void import('../../utils/exportUtils').then(({ triggerPrintablePdfReport }) => {
+                triggerPrintablePdfReport();
+              });
+            }}
             className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-sm disabled:opacity-40"
           >
             <Printer className="w-4 h-4" />
@@ -893,6 +899,19 @@ export const SupabasePlannerView: React.FC = () => {
               </span>
             </div>
           )}
+
+          <div className="no-print rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface/60 px-gutter-sm py-gutter-xs text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted flex flex-wrap items-center justify-between gap-2 tabular-nums">
+            <span>
+              Umbrales referenciales de sobrecarga: <strong>{orgSettings.monthly_turn_warning}</strong> turnos/mes ·{' '}
+              <strong>{orgSettings.consecutive_weeks_warning}</strong> semanas consecutivas · Doble reunión en el día:{' '}
+              <strong>{orgSettings.warn_double_meeting ? 'advertir' : 'sin advertencia'}</strong>
+            </span>
+            {isAdmin && (
+              <Link to="/admin/configuracion" className="text-light-primary hover:underline font-label">
+                Ajustar en configuración
+              </Link>
+            )}
+          </div>
 
           {/* Barra de filtros y selector de vistas */}
           <section className="no-print rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-sm">
@@ -1736,6 +1755,7 @@ export const SupabasePlannerView: React.FC = () => {
         target={slotPickerTarget}
         activeTeams={ministryTeams}
         teamMemberships={teamMemberships}
+        orgSettings={orgSettings}
         isMutating={isMutating}
         onClose={() => setSlotPickerTarget(null)}
         onAssign={async (input) => {

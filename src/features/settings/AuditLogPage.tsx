@@ -5,9 +5,14 @@ import { AppShell } from '../../components/layout/AppShell';
 import { ModuleNotEnabledNotice } from '../../components/ui/ModuleNotEnabledNotice';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { utcIsoToLocalSantiago } from '../../utils/datetime';
+import { SupabaseAuditLogView } from './SupabaseAuditLogView';
 
 export const AuditLogPage: React.FC = () => {
-  const { isSupabaseAuth, currentUser } = usePlatform();
+  const { isSupabaseAuth, isSupabaseSettings, currentUser } = usePlatform();
+  if (isSupabaseSettings) {
+    if (!currentUser) return null;
+    return <SupabaseAuditLogView />;
+  }
   if (isSupabaseAuth) {
     if (!currentUser) return null;
     return (

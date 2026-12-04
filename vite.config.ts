@@ -44,10 +44,26 @@ export default defineConfig({
       },
       workbox: {
         // Solo precachear assets estáticos de la shell; nunca cachear respuestas privadas o datos personales.
+        cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
         navigateFallback: '/index.html',
+        navigateFallbackDenylist: [
+          /^\/rest\//,
+          /^\/auth\//,
+          /^\/storage\//,
+          /^\/functions\//,
+          /^\/realtime\//,
+        ],
         runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/[a-z0-9-]+\.supabase\.co\/.*/i,
+            handler: 'NetworkOnly',
+          },
+          {
+            urlPattern: /\/(?:rest|auth|storage|functions|realtime)\/v1\/.*/i,
+            handler: 'NetworkOnly',
+          },
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
             handler: 'CacheFirst',
@@ -84,6 +100,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id: string) {
+          if (id.includes('node_modules/@supabase')) return 'supabase';
           if (id.includes('node_modules/lucide-react')) return 'icons';
           if (id.includes('node_modules/date-fns')) return 'dates';
           if (

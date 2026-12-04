@@ -60,13 +60,21 @@ export function useSupabaseMinistries() {
 
   const invalidateMinistries = useCallback(
     async (options?: { includePermissionsAndUsers?: boolean }) => {
-      await queryClient.invalidateQueries({ queryKey: SUPABASE_MINISTRIES_QUERY_KEY });
+      const tasks: Promise<unknown>[] = [
+        queryClient.invalidateQueries({ queryKey: SUPABASE_MINISTRIES_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ['supabase-notifications'] }),
+        queryClient.invalidateQueries({ queryKey: ['supabase-notifications-unread-count'] }),
+        queryClient.invalidateQueries({ queryKey: ['supabase-notifications-recent'] }),
+        queryClient.invalidateQueries({ queryKey: ['supabase-notification-stats'] }),
+        queryClient.invalidateQueries({ queryKey: ['supabase-audit-logs'] }),
+      ];
       if (options?.includePermissionsAndUsers) {
-        await Promise.all([
+        tasks.push(
           queryClient.invalidateQueries({ queryKey: SUPABASE_ADMIN_USERS_QUERY_KEY }),
-          refreshAuthSession().catch(() => null),
-        ]);
+          refreshAuthSession().catch(() => null)
+        );
       }
+      await Promise.all(tasks);
     },
     [queryClient, refreshAuthSession]
   );

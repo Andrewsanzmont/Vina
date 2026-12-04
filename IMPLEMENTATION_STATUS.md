@@ -1,6 +1,6 @@
 # Estado de Implementación — Viña Connect
 
-Última actualización: **Etapa 6 de Integración Real con Supabase completada** (`VITE_AUTH_MODE=supabase` + `VITE_USERS_MODE=supabase` + `VITE_MINISTRIES_MODE=supabase` + `VITE_EVENTS_MODE=supabase` + `VITE_PLANNING_MODE=supabase` + `VITE_SERVICES_MODE=supabase` + `VITE_APP_MODE=demo`).
+Última actualización: **Etapa 9 — Motor de Correos Transaccionales (Resend + Edge Function) preparado en modo controlado** (`VITE_AUTH_MODE=supabase` + `VITE_USERS_MODE=supabase` + `VITE_MINISTRIES_MODE=supabase` + `VITE_EVENTS_MODE=supabase` + `VITE_PLANNING_MODE=supabase` + `VITE_SERVICES_MODE=supabase` + `VITE_SETTINGS_MODE=supabase` + `VITE_NOTIFICATIONS_MODE=supabase` + `VITE_APP_MODE=demo`).
 
 ---
 
@@ -8,10 +8,10 @@
 
 - **Cliente Centralizado (`src/lib/supabaseClient.ts` y `src/lib/env.ts`):**
   - Configurado con `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` (clave pública, nunca `service_role`).
-  - Modos independientes (`VITE_AUTH_MODE`, `VITE_USERS_MODE`, `VITE_MINISTRIES_MODE`, `VITE_EVENTS_MODE`, `VITE_PLANNING_MODE`, `VITE_SERVICES_MODE`) separados de `VITE_APP_MODE=demo`.
+  - Modos independientes (`VITE_AUTH_MODE`, `VITE_USERS_MODE`, `VITE_MINISTRIES_MODE`, `VITE_EVENTS_MODE`, `VITE_PLANNING_MODE`, `VITE_SERVICES_MODE`, `VITE_SETTINGS_MODE`, `VITE_NOTIFICATIONS_MODE`) separados de `VITE_APP_MODE=demo`.
   - Validación de variables requeridas en tiempo de ejecución sin simulación silenciosa ante errores.
 - **Autenticación, Registro, Perfil y Administración de Usuarios (`VITE_AUTH_MODE=supabase` & `VITE_USERS_MODE=supabase`):**
-  - Registro (`signUp`), inicio de sesión (`signInWithPassword`), recuperación de contraseña, cierre de sesión (`signOut` con protección contra botón Atrás), menú desplegable superior y edición de perfil (`/perfil`).
+  - Registro (`signUp`), inicio de sesión (`signInWithPassword`), recuperación de contraseña, cierre de sesión (`signOut` con protección contra botón Atrás), menú desplegable superior y edición de perfil/preferencias (`/perfil`, preservando claves adicionales en `profile_private.notification_preferences`).
   - Validación administrativa mediante `vc_validate_user` en `/admin/usuarios`, `/admin/validaciones`, `/admin/permisos` y KPIs reales en `/admin`.
 - **Estructura Ministerial Completa (`VITE_MINISTRIES_MODE=supabase`):**
   - Ministerios, subáreas jerárquicas (`buildMinistryAreaTree`), equipos, funciones dinámicas, membresías, solicitudes de ingreso y permisos de liderazgo vía RPCs (`vc_set_ministry_leader`, `vc_set_team_leader`, `vc_add_ministry_member`, `vc_archive_ministry_member`, `vc_set_team_member`, `vc_set_service_role`, `vc_resolve_join_request`).
@@ -20,26 +20,34 @@
   - Calendario General (`/calendario`), creación puntual (`vc_create_event`), creación masiva recurrente (`vc_create_recurring_events`), edición/cancelación (`vc_update_event`, `vc_manage_recurring_events`, `vc_cancel_event`), detalle (`/eventos/:id`) con acceso directo a `/planificacion/:id` y lectura estricta de equipos publicados.
 - **Planificador Real de Turnos, Borradores y Publicación (`VITE_PLANNING_MODE=supabase`):**
   - Servicio `src/services/supabase/supabasePlanningService.ts`, hook `src/hooks/useSupabasePlanning.ts`, `src/features/scheduling/SupabasePlannerView.tsx` y `src/features/scheduling/SupabasePlannerModals.tsx`.
-  - Vistas mensual, semanal, por reunión, día y personalizado; borradores (`vc_create_planning_draft`), requerimientos `1..100` (`vc_save_event_requirement`), candidatos disponibles (`vc_get_available_servers`), advertencias (`vc_get_assignment_warnings`), asignación/retiro (`vc_assign_server`, `vc_remove_assignment`), descarte (`vc_discard_planning_draft`) y publicación por lotes (`vc_publish_planning`), protegiendo estrictamente `assignments.notes`.
+  - Vistas mensual, semanal, por reunión, día y personalizado; borradores (`vc_create_planning_draft`), requerimientos `1..100` (`vc_save_event_requirement`), candidatos disponibles (`vc_get_available_servers`), advertencias (`vc_get_assignment_warnings`), asignación/retiro (`vc_assign_server`, `vc_remove_assignment`), descarte (`vc_discard_planning_draft`) y publicación por lotes (`vc_publish_planning`), protegiendo estrictamente `assignments.notes` y mostrando umbrales referenciales reales desde `organizations.settings`.
 - **Experiencia Completa del Servidor (`VITE_SERVICES_MODE=supabase`):**
   - **Calendario personal y confirmaciones (`/mi-calendario`, `/mis-turnos`):** `src/services/supabase/supabasePersonalCalendarService.ts`, `src/hooks/useSupabasePersonalCalendar.ts` y `src/features/calendar/SupabasePersonalCalendarView.tsx` conectados a `vc_get_my_calendar`, `vc_respond_assignment` y `vc_respond_assignments` (1..200 turnos, transaccional), modal de detalle completo, exportación Google Calendar / `.ICS` y control estricto de versiones optimistas.
   - **Ausencias e indisponibilidades recurrentes (`/disponibilidad`):** `src/services/supabase/supabaseAvailabilityService.ts`, `src/hooks/useSupabaseAvailability.ts` y `src/features/availability/SupabaseAvailabilityView.tsx` conectados a `availability`, `organizations.settings` (fecha límite orientativa sin bloqueo), `vc_save_availability`, `vc_cancel_availability`, `vc_save_recurring_availability` y `vc_cancel_recurring_availability`, con alertas no destructivas ante turnos ya asignados.
   - **Reemplazos (`/reemplazos`):** `src/services/supabase/supabaseReplacementsService.ts`, `src/hooks/useSupabaseReplacements.ts` y `src/features/replacements/SupabaseReplacementsView.tsx` conectados a `replacement_requests`, `vc_request_replacement`, `vc_resolve_replacement` y `vc_replace_assignment`, respetando privacidad de motivos y disponibilidad de terceros.
-  - **Dashboards y navegación móvil (`/inicio`, `/lider`, `/admin`, barra inferior móvil):** resumen real del próximo turno con hora de llegada destacada, KPIs reales permitidos por RLS y navegación inferior móvil fija (`Inicio`, `Calendario`, `Mis turnos`, `Ausencias`, `Más`).
+- **Configuración General, Compatibilidades, Notificaciones, Auditoría y Preparación Cron (`VITE_SETTINGS_MODE=supabase` & `VITE_NOTIFICATIONS_MODE=supabase`):**
+  - **Configuración general y compatibilidades (`/admin/configuracion`):** `organizations` (`vc_update_settings`), `role_compatibility` (`vc_set_role_compatibility`, sin `DELETE`) y referencia a `docs/SUPABASE_CRON_SETUP.md`.
+  - **Centro de notificaciones y campana (`/notificaciones` y encabezado):** `notifications`, vista previa de 5 elementos, marcado de lectura, rutas seguras (`action_url`), sondeo cada 60 s con visibilidad, estado explícito por canal (*Notificaciones internas disponibles*, *Recordatorios 48 h en Cron externo* y *Correos electrónicos: motor preparado en backend pendiente de autorización*) y contadores de cola (`vc_get_notification_stats`).
+  - **Historial de auditoría (`/admin/auditoria`):** `audit_logs` en solo lectura sin exponer `old_values`, `new_values` ni `metadata`.
+  - **Supabase Cron de recordatorios (`docs/SUPABASE_CRON_SETUP.md`):** tarea `vina-connect-internal-reminders` configurada y verificada externamente cada 5 minutos ejecutando `vc_process_internal_jobs(100)`.
+  - **Motor de correos transaccionales (`supabase/functions/vina-email-worker/`):** Edge Function Deno con autenticación `x-worker-secret` en tiempo constante, modos `disabled` (predeterminado), `test` (datos sintéticos hacia `EMAIL_TEST_RECIPIENT` con `onboarding@resend.dev` sin tocar `notification_jobs`) y `production` (`vc_claim_email_jobs`, `vc_check_email_job`, `vc_finish_email_job` + `Idempotency-Key` en Resend). Plantillas HTML responsive + texto plano en `America/Santiago` con escape estricto (`docs/RESEND_SETUP.md` y `docs/EMAIL_WORKER_SECURITY.md`).
+- **PWA, Aislamiento de Caché y Optimización de Bundle:**
+  - `vite.config.ts` configurado con `cleanupOutdatedCaches: true`, `navigateFallbackDenylist` y rutas `NetworkOnly` para `*.supabase.co` y `/rest|auth|storage|functions|realtime/v1/*`.
+  - `logout()` en `PlatformContext.tsx` limpia consultas `supabase-*` de React Query junto con `supabase.auth.signOut()`.
+  - `React.lazy` + `Suspense` en `src/App.tsx`, chunk separado `supabase` e importación dinámica de `exportUtils` en el planificador.
 
 ---
 
-## 2. Módulos Aislados / En Modo Demostración (`VITE_APP_MODE=demo`)
+## 2. Entorno Demostración y Cobertura de Pruebas
 
-Cuando `VITE_AUTH_MODE=supabase`, los módulos aún no conectados permanecen sin datos ficticios y con sus accesos protegidos o informativos:
-
-- **Notificaciones (`/notificaciones`), configuración operativa editable (`/admin/configuracion`) y auditoría (`/admin/auditoria`).**
-- **Pruebas Unitarias (`src/tests/businessRules.test.ts`):** 29 pruebas Vitest cubriendo reglas de negocio, permisos, usuarios, jerarquía ministerial, eventos recurrentes, planificación Etapa 5 y experiencia del servidor Etapa 6 (10 RPCs, DST en `America/Santiago`, recurrencias sin offset UTC, reemplazos y protección de `notes`).
+- `VITE_APP_MODE=demo` permanece disponible únicamente cuando `VITE_AUTH_MODE=demo` para pruebas locales sin Supabase (`localStorage`). En sesiones Supabase nunca se consultan repositorios demo.
+- **Pruebas Unitarias (`src/tests/businessRules.test.ts` y `src/tests/emailWorker.test.ts`):** pruebas Vitest con mocks cubriendo reglas de negocio, fronteras de seguridad frontend/PWA y validación completa del motor de correos (`disabled`, `test`, `production`, autorización, idempotencia, cancelaciones, errores temporales/permanentes y plantillas) sin consumir créditos ni enviar correos reales.
 
 ---
 
-## 3. Funcionalidades Pendientes de Conexión Real a Supabase
+## 3. Funcionalidades Pendientes de Despliegue / Autorización Externa
 
-1. Centro de notificaciones en tiempo real y recordatorios automáticos 48 h.
-2. Configuración operativa editable de organización y registro de auditoría en Supabase.
-3. Configuración de Google OAuth en Supabase Auth y Supabase Storage para avatares.
+1. Despliegue manual de `vina-email-worker`, configuración de secretos en Supabase y prueba controlada en `EMAIL_WORKER_MODE=test` (`docs/RESEND_SETUP.md`).
+2. Verificación futura del dominio institucional en Resend, activación expresa de `EMAIL_WORKER_MODE=production` y programación de `vina-connect-email-worker` vía Supabase Vault.
+3. Notificaciones Push nativas del navegador (Web Push / FCM) y suscripción en tiempo real vía Supabase Realtime.
+4. Configuración de Google OAuth en Supabase Auth y Supabase Storage para avatares.

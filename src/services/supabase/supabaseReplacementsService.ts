@@ -311,6 +311,7 @@ export interface SupabaseLeaderOperationalSnapshot {
   pendingConfirmationsCount: number;
   rejectedShiftsCount: number;
   vacanciesCount: number;
+  pendingPlanningsCount: number;
   pendingReplacementRequestsCount: number;
   recentPendingReplacements: Array<{
     request: SupabaseReplacementRequestRow;
@@ -332,6 +333,7 @@ export async function fetchSupabaseLeaderOperationalSnapshot(input: {
       pendingConfirmationsCount: 0,
       rejectedShiftsCount: 0,
       vacanciesCount: 0,
+      pendingPlanningsCount: 0,
       pendingReplacementRequestsCount: 0,
       recentPendingReplacements: [],
     };
@@ -345,12 +347,20 @@ export async function fetchSupabaseLeaderOperationalSnapshot(input: {
     .eq('organization_id', orgId)
     .in('status', ['published', 'draft']);
 
+  let emQuery = client
+    .from('event_ministries')
+    .select('event_id, ministry_id')
+    .eq('organization_id', orgId)
+    .eq('status', 'active');
+
   if (!input.isAdmin && input.manageableMinistryIds.length > 0) {
     revQuery = revQuery.in('ministry_id', input.manageableMinistryIds);
+    emQuery = emQuery.in('ministry_id', input.manageableMinistryIds);
   }
 
-  const [revRes, pendingRepRes, eventsRes] = await Promise.all([
+  const [revRes, emRes, pendingRepRes, eventsRes] = await Promise.all([
     revQuery,
+    emQuery,
     client
       .from('replacement_requests')
       .select(REPLACEMENT_REQUEST_SELECT_COLUMNS)
@@ -365,6 +375,9 @@ export async function fetchSupabaseLeaderOperationalSnapshot(input: {
 
   if (revRes.error) {
     throw new Error(translateSupabaseServiceError(revRes.error.message));
+  }
+  if (emRes.error) {
+    throw new Error(translateSupabaseServiceError(emRes.error.message));
   }
   if (pendingRepRes.error) {
     throw new Error(translateSupabaseServiceError(pendingRepRes.error.message));
@@ -389,6 +402,17 @@ export async function fetchSupabaseLeaderOperationalSnapshot(input: {
   const publishedRevIds = revisions
     .filter((r) => r.status === 'published')
     .map((r) => r.id);
+
+  const publishedPairKeys = new Set(
+    revisions
+      .filter((r) => r.status === 'published')
+      .map((r) => `${r.event_id}::${r.ministry_id}`)
+  );
+  const upcomingActivePairs = ((emRes.data ?? []) as Array<{ event_id: UUID; ministry_id: UUID }>)
+    .filter((em) => upcomingEventIds.has(em.event_id));
+  const pendingPlanningsCount = upcomingActivePairs.filter(
+    (em) => !publishedPairKeys.has(`${em.event_id}::${em.ministry_id}`)
+  ).length;
 
   // Para vacantes usamos la revisión activa más reciente por (evento, ministerio): draft si existe, sino published
   const latestRevByKey = new Map<string, SupabasePlanningRevisionRow>();
@@ -487,6 +511,7 @@ export async function fetchSupabaseLeaderOperationalSnapshot(input: {
     pendingConfirmationsCount,
     rejectedShiftsCount,
     vacanciesCount,
+    pendingPlanningsCount,
     pendingReplacementRequestsCount: scopedPendingReqs.length,
     recentPendingReplacements: scopedPendingReqs.slice(0, 5).map((req) => {
       const a = pubById[req.assignment_id] ?? null;

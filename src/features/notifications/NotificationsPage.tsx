@@ -7,9 +7,14 @@ import { ModuleNotEnabledNotice } from '../../components/ui/ModuleNotEnabledNoti
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { utcIsoToLocalSantiago } from '../../utils/datetime';
+import { SupabaseNotificationsView } from './SupabaseNotificationsView';
 
 export const NotificationsPage: React.FC = () => {
-  const { isSupabaseAuth, currentUser } = usePlatform();
+  const { isSupabaseAuth, isSupabaseNotifications, currentUser } = usePlatform();
+  if (isSupabaseNotifications) {
+    if (!currentUser) return null;
+    return <SupabaseNotificationsView />;
+  }
   if (isSupabaseAuth) {
     if (!currentUser) return null;
     return (

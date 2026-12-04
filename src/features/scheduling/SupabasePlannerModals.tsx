@@ -20,6 +20,7 @@ import {
   getAvailableServersViaRpc,
   type PublishPreviewSummary,
 } from '../../services/supabase/supabasePlanningService';
+import type { NormalizedOrganizationSettings } from '../../services/supabase/supabaseSettingsService';
 import type {
   SupabaseAssignmentWarningsResult,
   SupabaseAvailableServerRow,
@@ -361,6 +362,7 @@ interface ServerPickerModalProps {
   target: SupabaseSlotPickerTarget | null;
   activeTeams: SupabaseTeamRow[];
   teamMemberships: SupabaseTeamMembershipRow[];
+  orgSettings?: NormalizedOrganizationSettings;
   isMutating: boolean;
   onClose: () => void;
   onAssign: (input: { requirementId: UUID; userId: UUID; slotNumber: number }) => Promise<void>;
@@ -371,6 +373,7 @@ export const ServerPickerModal: React.FC<ServerPickerModalProps> = ({
   target,
   activeTeams,
   teamMemberships,
+  orgSettings,
   isMutating,
   onClose,
   onAssign,
@@ -648,6 +651,14 @@ export const ServerPickerModal: React.FC<ServerPickerModalProps> = ({
                     <p className="text-label-md text-light-success flex items-center gap-1.5">
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>Sin advertencias de sobrecarga registradas.</span>
+                    </p>
+                  )}
+
+                  {orgSettings && (
+                    <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums">
+                      Referencia de la iglesia: {orgSettings.monthly_turn_warning} turnos/mes ·{' '}
+                      {orgSettings.consecutive_weeks_warning} semanas seguidas · Doble reunión:{' '}
+                      {orgSettings.warn_double_meeting ? 'advertir' : 'sin advertencia'}.
                     </p>
                   )}
                 </div>

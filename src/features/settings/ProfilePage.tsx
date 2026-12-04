@@ -43,6 +43,7 @@ export const ProfilePage: React.FC = () => {
   const [avatarUrl, setAvatarUrl] = useState(currentUser?.avatar_url ?? '');
   const [phone, setPhone] = useState(currentUser?.phone ?? '');
   const [savingProfile, setSavingProfile] = useState(false);
+  const [savingPref, setSavingPref] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [confirmEmptyOpen, setConfirmEmptyOpen] = useState(false);
@@ -137,29 +138,35 @@ export const ProfilePage: React.FC = () => {
     showToast('Perfil actualizado.', 'success');
   };
 
+  const handleUpdateSupabasePref = async (
+    key: 'email_enabled' | 'reminders_enabled',
+    value: boolean
+  ) => {
+    setSavingPref(true);
+    try {
+      await updateSupabasePreferences({
+        notificationPreferences: { [key]: value },
+      });
+      showToast('Preferencia de notificación guardada en Supabase.', 'success');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'No se pudieron guardar las preferencias.',
+        'error'
+      );
+    } finally {
+      setSavingPref(false);
+    }
+  };
+
   const handleUpdatePref = async (
     key: 'in_app' | 'email_summary' | 'reminder_48h',
     value: boolean
   ) => {
+    if (isSupabaseAuth) return;
     const nextPrefs = {
       ...currentUser.notification_preferences,
       [key]: value,
     };
-
-    if (isSupabaseAuth) {
-      try {
-        await updateSupabasePreferences({
-          notificationPreferences: nextPrefs,
-        });
-        showToast('Preferencia de notificación guardada en Supabase.', 'success');
-      } catch (err) {
-        showToast(
-          err instanceof Error ? err.message : 'No se pudieron guardar las preferencias.',
-          'error'
-        );
-      }
-      return;
-    }
 
     const nowIso = new Date().toISOString();
     await updateDatabase((prev) => ({
@@ -450,34 +457,99 @@ export const ProfilePage: React.FC = () => {
           id="preferencias"
           className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-sm scroll-mt-20"
         >
-          <h2 className="font-title text-title-md">Notificaciones</h2>
-          <label className="flex items-center justify-between py-gutter-xs">
-            <span>Notificaciones dentro de la aplicación</span>
-            <input
-              type="checkbox"
-              checked={currentUser.notification_preferences.in_app}
-              onChange={(e) => void handleUpdatePref('in_app', e.target.checked)}
-              className="rounded text-light-primary"
-            />
-          </label>
-          <label className="flex items-center justify-between py-gutter-xs">
-            <span>Resumen agrupado de turnos por correo</span>
-            <input
-              type="checkbox"
-              checked={currentUser.notification_preferences.email_summary}
-              onChange={(e) => void handleUpdatePref('email_summary', e.target.checked)}
-              className="rounded text-light-primary"
-            />
-          </label>
-          <label className="flex items-center justify-between py-gutter-xs">
-            <span>Recordatorios 48 h antes del servicio</span>
-            <input
-              type="checkbox"
-              checked={currentUser.notification_preferences.reminder_48h}
-              onChange={(e) => void handleUpdatePref('reminder_48h', e.target.checked)}
-              className="rounded text-light-primary"
-            />
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-title text-title-md">Preferencias de notificación</h2>
+            {isSupabaseAuth && (
+              <span className="px-gutter-sm py-0.5 rounded bg-light-success-container dark:bg-dark-success-container text-label-sm font-label text-light-on-success-container dark:text-dark-on-success-container">
+                Supabase
+              </span>
+            )}
+          </div>
+
+          {isSupabaseAuth ? (
+            <>
+              <label className="flex items-start justify-between gap-gutter-md py-gutter-xs cursor-pointer">
+                <div>
+                  <span className="font-medium block">Recibir correos electrónicos</span>
+                  <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
+                    Preferencia personal (`email_enabled`) para resúmenes y avisos por correo.
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  disabled={savingPref}
+                  checked={currentUser.notification_preferences.email_enabled ?? true}
+                  onChange={(e) => void handleUpdateSupabasePref('email_enabled', e.target.checked)}
+                  className="mt-1 rounded text-light-primary"
+                />
+              </label>
+
+              <label className="flex items-start justify-between gap-gutter-md py-gutter-xs cursor-pointer">
+                <div>
+                  <span className="font-medium block">
+                    Recibir recordatorios de servicio (48 h antes)
+                  </span>
+                  <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
+                    Preferencia personal (`reminders_enabled`) para recordatorios previos a tus turnos publicados.
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  disabled={savingPref}
+                  checked={currentUser.notification_preferences.reminders_enabled ?? true}
+                  onChange={(e) =>
+                    void handleUpdateSupabasePref('reminders_enabled', e.target.checked)
+                  }
+                  className="mt-1 rounded text-light-primary"
+                />
+              </label>
+
+              <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/60 dark:bg-dark-surface/60 p-gutter-sm text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted flex flex-col gap-1">
+                <p className="font-label text-light-on-surface dark:text-dark-on-surface">
+                  Alcance de avisos y notificaciones
+                </p>
+                <p>
+                  • <strong>Avisos operativos internos en la app (siempre activos):</strong> nuevas asignaciones, cambios en turnos, cancelaciones y solicitudes de reemplazo permanecen visibles en tu bandeja aunque desactives los recordatorios.
+                </p>
+                <p>
+                  • <strong>Recordatorios programados (48 h) y correos:</strong> corresponden a preferencias guardadas en <code>profile_private.notification_preferences</code>. Los recordatorios automáticos dependen de Supabase Cron y los correos externos dependen de la futura integración con Resend.
+                </p>
+                <p>
+                  • <strong>Sin notificaciones push del navegador:</strong> esta plataforma no utiliza Web Push ni Firebase Cloud Messaging en esta etapa.
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              <label className="flex items-center justify-between py-gutter-xs">
+                <span>Notificaciones dentro de la aplicación</span>
+                <input
+                  type="checkbox"
+                  checked={currentUser.notification_preferences.in_app}
+                  onChange={(e) => void handleUpdatePref('in_app', e.target.checked)}
+                  className="rounded text-light-primary"
+                />
+              </label>
+              <label className="flex items-center justify-between py-gutter-xs">
+                <span>Resumen agrupado de turnos por correo</span>
+                <input
+                  type="checkbox"
+                  checked={currentUser.notification_preferences.email_summary}
+                  onChange={(e) => void handleUpdatePref('email_summary', e.target.checked)}
+                  className="rounded text-light-primary"
+                />
+              </label>
+              <label className="flex items-center justify-between py-gutter-xs">
+                <span>Recordatorios 48 h antes del servicio</span>
+                <input
+                  type="checkbox"
+                  checked={currentUser.notification_preferences.reminder_48h}
+                  onChange={(e) => void handleUpdatePref('reminder_48h', e.target.checked)}
+                  className="rounded text-light-primary"
+                />
+              </label>
+            </>
+          )}
         </section>
 
         {/* Controles exclusivos del modo demostración */}

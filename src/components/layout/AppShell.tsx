@@ -6,6 +6,7 @@ import {
   CalendarCheck,
   CalendarHeart,
   CalendarOff,
+  CheckCheck,
   ChevronDown,
   Home,
   Layers,
@@ -28,6 +29,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseAdminUsers } from '../../hooks/useSupabaseAdminUsers';
 import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
+import { useSupabaseNotificationBell } from '../../hooks/useSupabaseNotifications';
 import { MAIN_ORGANIZATION_NAME } from '../../lib/env';
 import { DEMO_PERSONAS } from '../../services/mock/seedData';
 import {
@@ -37,7 +39,12 @@ import {
   isGeneralAdmin,
 } from '../../services/permissions';
 import { isValidHttpUrlOrEmpty } from '../../services/supabase/supabaseAuthService';
-import type { Profile, ThemePreference } from '../../types/domain';
+import {
+  formatNotificationTypeLabel,
+  resolveSafeNotificationDestination,
+} from '../../services/supabase/supabaseNotificationsService';
+import type { Profile, SupabaseNotificationRow, ThemePreference } from '../../types/domain';
+import { formatDateShortEs, utcIsoToLocalSantiago } from '../../utils/datetime';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
 
 interface AppShellProps {
@@ -239,14 +246,17 @@ export const AppShell: React.FC<AppShellProps> = ({
     isSupabaseEvents,
     isSupabasePlanning,
     isSupabaseServices,
+    isSupabaseSettings,
+    isSupabaseNotifications,
     switchDemoPersona,
     updateSupabasePreferences,
     updateDatabase,
     logout,
-    unreadNotificationsCount,
+    unreadNotificationsCount: demoUnreadCount,
   } = usePlatform();
   const { counts: supabaseUserCounts } = useSupabaseAdminUsers();
   const { ministries: supabaseMinistries } = useSupabaseMinistries();
+  const sbBell = useSupabaseNotificationBell();
   const { theme, resolvedTheme, setTheme } = useTheme();
   const { showToast } = useToast();
   const location = useLocation();
@@ -256,19 +266,26 @@ export const AppShell: React.FC<AppShellProps> = ({
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [sidebarMenuOpen, setSidebarMenuOpen] = useState(false);
+  const [bellMenuOpen, setBellMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const sidebarMenuRef = useRef<HTMLDivElement | null>(null);
+  const bellMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const unreadNotificationsCount = isSupabaseNotifications
+    ? sbBell.unreadCount
+    : demoUnreadCount;
 
   useEffect(() => {
     setHeaderMenuOpen(false);
     setSidebarMenuOpen(false);
+    setBellMenuOpen(false);
     setMobileDrawerOpen(false);
   }, [location.pathname, location.hash]);
 
   useEffect(() => {
-    if (!headerMenuOpen && !sidebarMenuOpen) return;
+    if (!headerMenuOpen && !sidebarMenuOpen && !bellMenuOpen) return;
 
     const handlePointerDown = (event: MouseEvent | TouchEvent) => {
       const target = event.target as Node | null;
@@ -278,12 +295,16 @@ export const AppShell: React.FC<AppShellProps> = ({
       if (sidebarMenuOpen && sidebarMenuRef.current && !sidebarMenuRef.current.contains(target)) {
         setSidebarMenuOpen(false);
       }
+      if (bellMenuOpen && bellMenuRef.current && !bellMenuRef.current.contains(target)) {
+        setBellMenuOpen(false);
+      }
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setHeaderMenuOpen(false);
         setSidebarMenuOpen(false);
+        setBellMenuOpen(false);
       }
     };
 
@@ -295,7 +316,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       document.removeEventListener('touchstart', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [headerMenuOpen, sidebarMenuOpen]);
+  }, [headerMenuOpen, sidebarMenuOpen, bellMenuOpen]);
 
   const permissions = currentPermissions;
   const allMinistryIds = isSupabaseMinistries
@@ -443,10 +464,77 @@ export const AppShell: React.FC<AppShellProps> = ({
     { to: '/disponibilidad', label: 'Ausencias', icon: CalendarOff },
   ];
 
+  const handleOpenSupabaseNotification = async (item: SupabaseNotificationRow) => {
+    if (!item.is_read) {
+      try {
+        await sbBell.markAsRead(item.id);
+      } catch (err) {
+        showToast({
+          variant: 'error',
+          title: 'No se pudo marcar la notificación',
+          description: err instanceof Error ? err.message : 'Intenta nuevamente.',
+        });
+      }
+    }
+
+    if (!item.action_url) {
+      return;
+    }
+
+    const destination = resolveSafeNotificationDestination({
+      actionUrl: item.action_url,
+      currentUser,
+      permissions,
+      activeMinistryIds: allMinistryIds,
+    });
+
+    if (!destination.allowed || !destination.path) {
+      showToast({
+        variant: 'warning',
+        title: 'Acceso restringido o enlace no disponible',
+        description:
+          destination.reason ?? 'No es posible abrir el destino indicado en esta notificación.',
+      });
+      return;
+    }
+
+    setBellMenuOpen(false);
+    navigate(destination.path);
+  };
+
+  const handleMarkDemoRead = async (id: string) => {
+    if (isSupabaseAuth) return;
+    const nowIso = new Date().toISOString();
+    await updateDatabase((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) =>
+        n.id === id && !n.read_at ? { ...n, read_at: nowIso } : n
+      ),
+    }));
+  };
+
+  const recentDemoNotifications =
+    !isSupabaseAuth && db && currentUser
+      ? db.notifications
+          .filter((n) => n.recipient_profile_id === currentUser.id)
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))
+          .slice(0, 5)
+      : [];
+
+  const allStage7SupabaseConnected =
+    isSupabaseAuth &&
+    isSupabaseUsers &&
+    isSupabaseMinistries &&
+    isSupabaseEvents &&
+    isSupabasePlanning &&
+    isSupabaseServices &&
+    isSupabaseSettings &&
+    isSupabaseNotifications;
+
   return (
     <div className="min-h-screen flex flex-col bg-light-surface-subtle text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
       {/* Banner explícito de entorno activo */}
-      {isDemoMode && (
+      {isDemoMode && !allStage7SupabaseConnected && (
         <div className="no-print bg-light-secondary dark:bg-dark-surface-elevated text-light-on-secondary dark:text-dark-on-surface border-b border-light-outline dark:border-dark-outline px-gutter-md py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm text-label-sm">
           <div className="flex flex-wrap items-center gap-gutter-sm">
             {(isSupabaseAuth ||
@@ -454,9 +542,13 @@ export const AppShell: React.FC<AppShellProps> = ({
               isSupabaseMinistries ||
               isSupabaseEvents ||
               isSupabasePlanning ||
-              isSupabaseServices) && (
+              isSupabaseServices ||
+              isSupabaseSettings ||
+              isSupabaseNotifications) && (
               <span className="px-gutter-sm py-0.5 rounded bg-light-success text-white font-label font-semibold">
-                {isSupabaseServices
+                {isSupabaseSettings || isSupabaseNotifications
+                  ? 'Supabase: Auth, Usuarios, Ministerios, Eventos, Planificación, Turnos, Configuración y Notificaciones'
+                  : isSupabaseServices
                   ? 'Supabase: Auth, Usuarios, Ministerios, Eventos, Planificación y Turnos'
                   : isSupabasePlanning
                   ? 'Supabase: Auth, Usuarios, Ministerios, Eventos y Planificación'
@@ -689,16 +781,193 @@ export const AppShell: React.FC<AppShellProps> = ({
 
             <div className="flex flex-wrap items-center gap-gutter-sm">
               {headerActions}
-              <Link
-                to="/notificaciones"
-                aria-label={`Notificaciones (${unreadNotificationsCount} sin leer)`}
-                className="lg:hidden relative inline-flex items-center justify-center w-9 h-9 rounded border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface text-light-on-surface-muted"
-              >
-                <Bell className="w-4 h-4" />
-                {unreadNotificationsCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-light-primary" />
-                )}
-              </Link>
+              {currentUser && (
+                <div ref={bellMenuRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderMenuOpen(false);
+                      setSidebarMenuOpen(false);
+                      setBellMenuOpen((open) => !open);
+                    }}
+                    aria-haspopup="dialog"
+                    aria-expanded={bellMenuOpen}
+                    aria-label={`Notificaciones (${unreadNotificationsCount} sin leer)`}
+                    className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface text-light-on-surface-muted hover:border-light-primary hover:text-light-on-surface dark:hover:text-dark-on-surface transition-colors"
+                  >
+                    <Bell className="w-4 h-4" />
+                    {unreadNotificationsCount > 0 && (
+                      <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-light-primary text-light-on-primary font-label text-[11px] font-semibold flex items-center justify-center tabular-nums">
+                        {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {bellMenuOpen && (
+                    <div
+                      role="dialog"
+                      aria-label="Notificaciones recientes"
+                      className="absolute right-0 top-full mt-2 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated shadow-[0_10px_30px_rgba(32,32,32,0.14)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] overflow-hidden"
+                    >
+                      <div className="px-gutter-md py-gutter-sm border-b border-light-outline dark:border-dark-outline bg-light-surface-subtle/60 dark:bg-dark-surface/60 flex items-center justify-between gap-2">
+                        <div>
+                          <p className="font-title text-title-md">Notificaciones</p>
+                          <p className="text-label-sm text-light-on-surface-muted tabular-nums">
+                            {unreadNotificationsCount} sin leer
+                          </p>
+                        </div>
+                        {isSupabaseNotifications && unreadNotificationsCount > 0 && (
+                          <button
+                            type="button"
+                            disabled={sbBell.isMarking}
+                            onClick={() => void sbBell.markAllAsRead()}
+                            className="inline-flex items-center gap-1 px-gutter-xs py-1 rounded border border-light-outline-strong dark:border-dark-outline-strong text-label-sm font-label hover:border-light-primary disabled:opacity-50"
+                          >
+                            <CheckCheck className="w-3.5 h-3.5" />
+                            <span>Marcar todas</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="max-h-80 overflow-y-auto divide-y divide-light-outline dark:divide-dark-outline">
+                        {isSupabaseNotifications ? (
+                          sbBell.isLoading ? (
+                            <p className="p-gutter-md text-body-md text-light-on-surface-muted text-center">
+                              Cargando notificaciones...
+                            </p>
+                          ) : sbBell.error ? (
+                            <div className="p-gutter-md text-label-md text-light-error">
+                              {sbBell.error.message}
+                            </div>
+                          ) : sbBell.recentNotifications.length === 0 ? (
+                            <div className="p-gutter-md text-center text-body-md text-light-on-surface-muted">
+                              Estás al día. No tienes notificaciones recientes.
+                            </div>
+                          ) : (
+                            sbBell.recentNotifications.map((item) => {
+                              const local = utcIsoToLocalSantiago(item.created_at);
+                              return (
+                                <div
+                                  key={item.id}
+                                  className={`p-gutter-sm flex flex-col gap-1 transition-colors ${
+                                    !item.is_read
+                                      ? 'bg-light-primary-container/15 dark:bg-dark-primary-container/15'
+                                      : ''
+                                  }`}
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0 flex items-start gap-1.5">
+                                      {!item.is_read && (
+                                        <span className="w-2 h-2 rounded-full bg-light-primary shrink-0 mt-1.5" />
+                                      )}
+                                      <div className="min-w-0">
+                                        <span className="text-[11px] font-label text-light-on-surface-muted block">
+                                          {formatNotificationTypeLabel(item.type)}
+                                        </span>
+                                        <p
+                                          className={`text-label-md truncate ${
+                                            !item.is_read ? 'font-semibold' : 'font-medium'
+                                          }`}
+                                        >
+                                          {item.title}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <span className="text-[11px] text-light-on-surface-muted tabular-nums shrink-0">
+                                      {formatDateShortEs(local.dateLocal)}
+                                    </span>
+                                  </div>
+                                  <p className="text-label-sm text-light-on-surface-muted line-clamp-2">
+                                    {item.message}
+                                  </p>
+                                  <div className="flex items-center justify-end gap-2 pt-0.5">
+                                    {!item.is_read && (
+                                      <button
+                                        type="button"
+                                        disabled={sbBell.isMarking}
+                                        onClick={() => void sbBell.markAsRead(item.id)}
+                                        className="text-label-sm text-light-primary hover:underline disabled:opacity-50"
+                                      >
+                                        Marcar leída
+                                      </button>
+                                    )}
+                                    {item.action_url && (
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleOpenSupabaseNotification(item)}
+                                        className="px-gutter-xs py-0.5 rounded bg-light-primary text-light-on-primary text-label-sm font-label"
+                                      >
+                                        Abrir
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })
+                          )
+                        ) : isSupabaseAuth ? (
+                          <div className="p-gutter-md text-body-md text-light-on-surface-muted">
+                            Centro de notificaciones no habilitado en esta configuración.
+                          </div>
+                        ) : recentDemoNotifications.length === 0 ? (
+                          <div className="p-gutter-md text-center text-body-md text-light-on-surface-muted">
+                            No tienes notificaciones recientes.
+                          </div>
+                        ) : (
+                          recentDemoNotifications.map((n) => (
+                            <div
+                              key={n.id}
+                              className={`p-gutter-sm flex flex-col gap-1 ${
+                                !n.read_at
+                                  ? 'bg-light-primary-container/15 dark:bg-dark-primary-container/15'
+                                  : ''
+                              }`}
+                            >
+                              <p className="text-label-md font-semibold truncate">{n.title}</p>
+                              <p className="text-label-sm text-light-on-surface-muted line-clamp-2">
+                                {n.body}
+                              </p>
+                              <div className="flex items-center justify-end gap-2">
+                                {!n.read_at && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleMarkDemoRead(n.id)}
+                                    className="text-label-sm text-light-primary hover:underline"
+                                  >
+                                    Marcar leída
+                                  </button>
+                                )}
+                                {n.link_path && (
+                                  <Link
+                                    to={n.link_path}
+                                    onClick={() => {
+                                      void handleMarkDemoRead(n.id);
+                                      setBellMenuOpen(false);
+                                    }}
+                                    className="px-gutter-xs py-0.5 rounded bg-light-primary text-light-on-primary text-label-sm font-label"
+                                  >
+                                    Abrir
+                                  </Link>
+                                )}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      <div className="p-gutter-xs border-t border-light-outline dark:border-dark-outline bg-light-surface-subtle/40 dark:bg-dark-surface/40">
+                        <Link
+                          to="/notificaciones"
+                          onClick={() => setBellMenuOpen(false)}
+                          className="block w-full text-center py-1.5 rounded font-label text-label-md text-light-primary hover:bg-light-surface-subtle dark:hover:bg-dark-surface transition-colors"
+                        >
+                          Ver todas las notificaciones
+                        </Link>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
               {currentUser && (
                 <div ref={headerMenuRef} className="relative">
                   <button

@@ -32,7 +32,6 @@ import {
   type PublishPreflightSummary,
 } from '../../services/schedulingService';
 import { addMinutesLocal, formatDateShortEs, getTodayLocalSantiago } from '../../utils/datetime';
-import { exportPlannerToExcel, triggerPrintablePdfReport } from '../../utils/exportUtils';
 import { createUuid } from '../../lib/uuid';
 import type { Assignment, Event, ServiceRole } from '../../types/domain';
 
@@ -573,16 +572,18 @@ const DemoPlannerPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={() =>
-              currentMinistry &&
-              exportPlannerToExcel({
-                ministryName: currentMinistry.name,
-                events: visibleEvents,
-                roles: ministryRoles,
-                assignments: db.assignments.filter((a) => a.ministry_id === activeMinistryId),
-                profiles: db.profiles,
-              })
-            }
+            onClick={() => {
+              if (!currentMinistry) return;
+              void import('../../utils/exportUtils').then(({ exportPlannerToExcel }) => {
+                exportPlannerToExcel({
+                  ministryName: currentMinistry.name,
+                  events: visibleEvents,
+                  roles: ministryRoles,
+                  assignments: db.assignments.filter((a) => a.ministry_id === activeMinistryId),
+                  profiles: db.profiles,
+                });
+              });
+            }}
             disabled={!currentMinistry || visibleEvents.length === 0}
             className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-md disabled:opacity-40"
           >
@@ -592,7 +593,11 @@ const DemoPlannerPage: React.FC = () => {
 
           <button
             type="button"
-            onClick={triggerPrintablePdfReport}
+            onClick={() => {
+              void import('../../utils/exportUtils').then(({ triggerPrintablePdfReport }) => {
+                triggerPrintablePdfReport();
+              });
+            }}
             disabled={visibleEvents.length === 0}
             className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-md disabled:opacity-40"
           >

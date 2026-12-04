@@ -1,5 +1,5 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   CalendarCheck,
@@ -15,13 +15,19 @@ import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseEvents } from '../../hooks/useSupabaseEvents';
 import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
+import { useSupabaseAvailabilityConflictNotices } from '../../hooks/useSupabaseNotifications';
 import { useSupabaseLeaderOperationalSnapshot } from '../../hooks/useSupabaseReplacements';
 import { createUuid } from '../../lib/uuid';
 import { doesAvailabilityBlockInterval } from '../../services/conflictEngine';
 import { getManageableMinistryIds } from '../../services/permissions';
 import { formatSupabaseEventLocalTimes } from '../../services/supabase/supabaseEventsService';
+import { resolveSafeNotificationDestination } from '../../services/supabase/supabaseNotificationsService';
 import type { PlanningStatus } from '../../types/domain';
-import { formatDateShortEs, getTodayLocalSantiago } from '../../utils/datetime';
+import {
+  formatDateShortEs,
+  getTodayLocalSantiago,
+  utcIsoToLocalSantiago,
+} from '../../utils/datetime';
 
 export const LeaderDashboardPage: React.FC = () => {
   const {
@@ -33,6 +39,7 @@ export const LeaderDashboardPage: React.FC = () => {
     isSupabaseEvents,
     isSupabasePlanning,
     isSupabaseServices,
+    isSupabaseNotifications,
     updateDatabase,
   } = usePlatform();
   const {
@@ -51,10 +58,7 @@ export const LeaderDashboardPage: React.FC = () => {
   const { snapshot: sbLeaderOps, isLoading: sbLeaderOpsLoading } =
     useSupabaseLeaderOperationalSnapshot();
   const { showToast } = useToast();
-
-  if (!currentUser || (!isSupabaseAuth && !db)) return null;
-
-  const todayLocal = getTodayLocalSantiago();
+  const navigate = useNavigate();
 
   const activeMinistriesSource = isSupabaseMinistries
     ? sbMinistries.filter((m) => m.status === 'active')
@@ -62,13 +66,23 @@ export const LeaderDashboardPage: React.FC = () => {
     ? db.ministries.filter((m) => m.status === 'active')
     : [];
 
-  const manageableIds = getManageableMinistryIds(
-    currentUser,
-    currentPermissions,
-    activeMinistriesSource.map((m) => m.id)
-  );
+  const manageableIds = currentUser
+    ? getManageableMinistryIds(
+        currentUser,
+        currentPermissions,
+        activeMinistriesSource.map((m) => m.id)
+      )
+    : [];
   const manageableMinistries = activeMinistriesSource.filter((m) => manageableIds.includes(m.id));
   const manageableSet = new Set(manageableIds);
+
+  const { notices: sbConflictNotices } = useSupabaseAvailabilityConflictNotices(
+    manageableMinistries.length > 0
+  );
+
+  if (!currentUser || (!isSupabaseAuth && !db)) return null;
+
+  const todayLocal = getTodayLocalSantiago();
 
   const sbUpcomingEvents = isSupabaseEvents
     ? sbEvents
@@ -297,7 +311,9 @@ export const LeaderDashboardPage: React.FC = () => {
                   to="/planificacion"
                   className="font-label text-label-sm text-light-primary hover:underline"
                 >
-                  Revisar en planificador
+                  {isSupabaseServices
+                    ? `${sbLeaderOps?.pendingPlanningsCount ?? 0} planif. pendientes`
+                    : 'Revisar en planificador'}
                 </Link>
               ) : (
                 <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
@@ -659,10 +675,61 @@ export const LeaderDashboardPage: React.FC = () => {
                   );
                 })}
 
+              {isSupabaseNotifications &&
+                sbConflictNotices.map((notice) => {
+                  const local = utcIsoToLocalSantiago(notice.created_at);
+                  return (
+                    <div
+                      key={notice.id}
+                      className="rounded-lg border border-light-warning bg-light-warning-container/25 dark:bg-dark-warning-container/20 p-gutter-md flex flex-wrap items-start justify-between gap-gutter-sm"
+                    >
+                      <div className="flex items-start gap-gutter-sm min-w-0 flex-1">
+                        <AlertTriangle className="w-4 h-4 text-light-warning shrink-0 mt-0.5" />
+                        <div className="min-w-0">
+                          <p className="font-title text-title-md">{notice.title}</p>
+                          <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                            {notice.message}
+                          </p>
+                          <span className="text-label-sm text-light-on-surface-muted tabular-nums block mt-0.5">
+                            {formatDateShortEs(local.dateLocal)} · {local.timeLocal}
+                            {notice.is_read ? '' : ' · Sin leer'}
+                          </span>
+                        </div>
+                      </div>
+                      {notice.action_url && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const dest = resolveSafeNotificationDestination({
+                              actionUrl: notice.action_url,
+                              currentUser,
+                              permissions: currentPermissions,
+                              activeMinistryIds: activeMinistriesSource.map((m) => m.id),
+                            });
+                            if (!dest.allowed || !dest.path) {
+                              showToast(
+                                dest.reason ??
+                                  'No tienes permisos para abrir el destino de este aviso.',
+                                'warning'
+                              );
+                              return;
+                            }
+                            navigate(dest.path);
+                          }}
+                          className="px-gutter-sm py-gutter-xs rounded border border-light-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-sm shrink-0"
+                        >
+                          Revisar
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+
               {(isSupabaseMinistries
                 ? supabasePendingJoinRequests.length === 0 &&
                   (!isSupabaseServices ||
-                    (sbLeaderOps?.recentPendingReplacements.length ?? 0) === 0)
+                    (sbLeaderOps?.recentPendingReplacements.length ?? 0) === 0) &&
+                  (!isSupabaseNotifications || sbConflictNotices.length === 0)
                 : activeAvailabilityConflicts.length === 0 &&
                   pendingReplacements.length === 0 &&
                   demoPendingJoinRequests.length === 0) && (

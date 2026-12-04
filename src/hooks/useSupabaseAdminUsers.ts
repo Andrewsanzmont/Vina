@@ -43,7 +43,10 @@ export function useSupabaseAdminUsers() {
         status,
       }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: SUPABASE_ADMIN_USERS_QUERY_KEY });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: SUPABASE_ADMIN_USERS_QUERY_KEY }),
+        queryClient.invalidateQueries({ queryKey: ['supabase-audit-logs'] }),
+      ]);
       await queryClient.refetchQueries({ queryKey: SUPABASE_ADMIN_USERS_QUERY_KEY });
     },
   });

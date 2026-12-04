@@ -46,6 +46,11 @@ export function useSupabaseAvailability() {
       queryClient.invalidateQueries({ queryKey: ['supabase-my-calendar'] }),
       queryClient.invalidateQueries({ queryKey: ['supabase-planning'] }),
       queryClient.invalidateQueries({ queryKey: ['supabase-replacements'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-notifications'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-notifications-unread-count'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-notifications-recent'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-notification-stats'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-audit-logs'] }),
     ]);
   }, [queryClient]);
 

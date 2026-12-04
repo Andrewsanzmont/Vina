@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
@@ -14,48 +14,150 @@ import {
   ProtectedRoute,
 } from './routes/RouteGuards';
 
-import { LoginPage } from './features/auth/LoginPage';
-import { RegisterPage } from './features/auth/RegisterPage';
-import { ForgotPasswordPage } from './features/auth/ForgotPasswordPage';
-import {
-  NoMembershipPage,
-  OnboardingPage,
-  PendingValidationPage,
-  RejectedAccountPage,
-  ResetPasswordPage,
-  SupabaseConfigErrorPage,
-  SuspendedAccountPage,
-  UnauthorizedPage,
-  VerifyEmailPage,
-} from './features/auth/AuthStatusPages';
+const LoginPage = lazy(() =>
+  import('./features/auth/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const RegisterPage = lazy(() =>
+  import('./features/auth/RegisterPage').then((m) => ({ default: m.RegisterPage }))
+);
+const ForgotPasswordPage = lazy(() =>
+  import('./features/auth/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage }))
+);
+const NoMembershipPage = lazy(() =>
+  import('./features/auth/AuthStatusPages').then((m) => ({ default: m.NoMembershipPage }))
+);
+const OnboardingPage = lazy(() =>
+  import('./features/auth/AuthStatusPages').then((m) => ({ default: m.OnboardingPage }))
+);
+const PendingValidationPage = lazy(() =>
+  import('./features/auth/AuthStatusPages').then((m) => ({ default: m.PendingValidationPage }))
+);
+const RejectedAccountPage = lazy(() =>
+  import('./features/auth/AuthStatusPages').then((m) => ({ default: m.RejectedAccountPage }))
+);
+const ResetPasswordPage = lazy(() =>
+  import('./features/auth/AuthStatusPages').then((m) => ({ default: m.ResetPasswordPage }))
+);
+const SupabaseConfigErrorPage = lazy(() =>
+  import('./features/auth/AuthStatusPages').then((m) => ({
+    default: m.SupabaseConfigErrorPage,
+  }))
+);
+const SuspendedAccountPage = lazy(() =>
+  import('./features/auth/AuthStatusPages').then((m) => ({ default: m.SuspendedAccountPage }))
+);
+const UnauthorizedPage = lazy(() =>
+  import('./features/auth/AuthStatusPages').then((m) => ({ default: m.UnauthorizedPage }))
+);
+const VerifyEmailPage = lazy(() =>
+  import('./features/auth/AuthStatusPages').then((m) => ({ default: m.VerifyEmailPage }))
+);
 
-import { HomePage } from './features/dashboard/HomePage';
-import { LeaderDashboardPage } from './features/dashboard/LeaderDashboardPage';
-import { AdminDashboardPage } from './features/dashboard/AdminDashboardPage';
+const HomePage = lazy(() =>
+  import('./features/dashboard/HomePage').then((m) => ({ default: m.HomePage }))
+);
+const LeaderDashboardPage = lazy(() =>
+  import('./features/dashboard/LeaderDashboardPage').then((m) => ({
+    default: m.LeaderDashboardPage,
+  }))
+);
+const AdminDashboardPage = lazy(() =>
+  import('./features/dashboard/AdminDashboardPage').then((m) => ({
+    default: m.AdminDashboardPage,
+  }))
+);
 
-import { MinistriesListPage } from './features/ministries/MinistriesListPage';
-import { CreateMinistryWizardPage } from './features/ministries/CreateMinistryWizardPage';
-import { MinistryDetailPage } from './features/ministries/MinistryDetailPage';
+const MinistriesListPage = lazy(() =>
+  import('./features/ministries/MinistriesListPage').then((m) => ({
+    default: m.MinistriesListPage,
+  }))
+);
+const CreateMinistryWizardPage = lazy(() =>
+  import('./features/ministries/CreateMinistryWizardPage').then((m) => ({
+    default: m.CreateMinistryWizardPage,
+  }))
+);
+const MinistryDetailPage = lazy(() =>
+  import('./features/ministries/MinistryDetailPage').then((m) => ({
+    default: m.MinistryDetailPage,
+  }))
+);
 
-import { EventsListPage } from './features/events/EventsListPage';
-import { CreateEventPage } from './features/events/CreateEventPage';
-import { RecurringEventsPage } from './features/events/RecurringEventsPage';
-import { EventDetailPage } from './features/events/EventDetailPage';
+const EventsListPage = lazy(() =>
+  import('./features/events/EventsListPage').then((m) => ({ default: m.EventsListPage }))
+);
+const CreateEventPage = lazy(() =>
+  import('./features/events/CreateEventPage').then((m) => ({ default: m.CreateEventPage }))
+);
+const RecurringEventsPage = lazy(() =>
+  import('./features/events/RecurringEventsPage').then((m) => ({
+    default: m.RecurringEventsPage,
+  }))
+);
+const EventDetailPage = lazy(() =>
+  import('./features/events/EventDetailPage').then((m) => ({ default: m.EventDetailPage }))
+);
 
-import { GeneralCalendarPage } from './features/calendar/GeneralCalendarPage';
-import { PersonalCalendarPage } from './features/calendar/PersonalCalendarPage';
-import { AvailabilityPage } from './features/availability/AvailabilityPage';
+const GeneralCalendarPage = lazy(() =>
+  import('./features/calendar/GeneralCalendarPage').then((m) => ({
+    default: m.GeneralCalendarPage,
+  }))
+);
+const PersonalCalendarPage = lazy(() =>
+  import('./features/calendar/PersonalCalendarPage').then((m) => ({
+    default: m.PersonalCalendarPage,
+  }))
+);
+const AvailabilityPage = lazy(() =>
+  import('./features/availability/AvailabilityPage').then((m) => ({
+    default: m.AvailabilityPage,
+  }))
+);
 
-import { PlannerPage } from './features/scheduling/PlannerPage';
-import { ReplacementsPage } from './features/replacements/ReplacementsPage';
+const PlannerPage = lazy(() =>
+  import('./features/scheduling/PlannerPage').then((m) => ({ default: m.PlannerPage }))
+);
+const ReplacementsPage = lazy(() =>
+  import('./features/replacements/ReplacementsPage').then((m) => ({
+    default: m.ReplacementsPage,
+  }))
+);
 
-import { NotificationsPage } from './features/notifications/NotificationsPage';
-import { ProfilePage } from './features/settings/ProfilePage';
-import { GeneralSettingsPage } from './features/settings/GeneralSettingsPage';
-import { AuditLogPage } from './features/settings/AuditLogPage';
-import { UsersAdminPage } from './features/users/UsersAdminPage';
-import { AccountValidationsPage } from './features/users/AccountValidationsPage';
-import { PermissionsAdminPage } from './features/users/PermissionsAdminPage';
+const NotificationsPage = lazy(() =>
+  import('./features/notifications/NotificationsPage').then((m) => ({
+    default: m.NotificationsPage,
+  }))
+);
+const ProfilePage = lazy(() =>
+  import('./features/settings/ProfilePage').then((m) => ({ default: m.ProfilePage }))
+);
+const GeneralSettingsPage = lazy(() =>
+  import('./features/settings/GeneralSettingsPage').then((m) => ({
+    default: m.GeneralSettingsPage,
+  }))
+);
+const AuditLogPage = lazy(() =>
+  import('./features/settings/AuditLogPage').then((m) => ({ default: m.AuditLogPage }))
+);
+const UsersAdminPage = lazy(() =>
+  import('./features/users/UsersAdminPage').then((m) => ({ default: m.UsersAdminPage }))
+);
+const AccountValidationsPage = lazy(() =>
+  import('./features/users/AccountValidationsPage').then((m) => ({
+    default: m.AccountValidationsPage,
+  }))
+);
+const PermissionsAdminPage = lazy(() =>
+  import('./features/users/PermissionsAdminPage').then((m) => ({
+    default: m.PermissionsAdminPage,
+  }))
+);
+
+const RouteLoadingFallback: React.FC = () => (
+  <div className="min-h-screen flex items-center justify-center bg-light-surface-subtle dark:bg-dark-surface text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+    Cargando Viña Connect...
+  </div>
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -90,135 +192,141 @@ const AppRoutes: React.FC = () => {
   const { env, loadError, currentUser, isAuthLoading } = usePlatform();
 
   if (env.configError) {
-    return <SupabaseConfigErrorPage message={env.configError} />;
+    return (
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <SupabaseConfigErrorPage message={env.configError} />
+      </Suspense>
+    );
   }
 
   if (loadError) {
-    return <SupabaseConfigErrorPage message={loadError.message} />;
+    return (
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <SupabaseConfigErrorPage message={loadError.message} />
+      </Suspense>
+    );
   }
 
   return (
     <>
       <ThemeSync />
-      <Routes>
-        {/* Rutas públicas / autenticación */}
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
-        <Route path="/registro" element={<RegisterPage />} />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/recuperar" element={<ForgotPasswordPage />} />
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
-        <Route path="/verify-email" element={<VerifyEmailPage />} />
-        <Route path="/onboarding" element={<OnboardingPage />} />
-        <Route path="/pending-validation" element={<PendingValidationPage />} />
-        <Route path="/rejected" element={<RejectedAccountPage />} />
-        <Route path="/no-membership" element={<NoMembershipPage />} />
-        <Route path="/suspended" element={<SuspendedAccountPage />} />
-        <Route path="/unauthorized" element={<UnauthorizedPage />} />
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <Routes>
+          {/* Rutas públicas / autenticación */}
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/registro" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/recuperar" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/onboarding" element={<OnboardingPage />} />
+          <Route path="/pending-validation" element={<PendingValidationPage />} />
+          <Route path="/rejected" element={<RejectedAccountPage />} />
+          <Route path="/no-membership" element={<NoMembershipPage />} />
+          <Route path="/suspended" element={<SuspendedAccountPage />} />
+          <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
-      {/* Rutas protegidas (requiere sesión activa y cuenta validada) */}
-      <Route element={<ProtectedRoute />}>
-        <Route path="/inicio" element={<HomePage />} />
-        <Route path="/calendario" element={<GeneralCalendarPage />} />
-        <Route path="/mi-calendario" element={<PersonalCalendarPage />} />
-        <Route path="/mis-turnos" element={<PersonalCalendarPage />} />
-        <Route path="/disponibilidad" element={<AvailabilityPage />} />
-        <Route path="/reemplazos" element={<ReplacementsPage />} />
-        <Route path="/notificaciones" element={<NotificationsPage />} />
-        <Route path="/perfil" element={<ProfilePage />} />
+          {/* Rutas protegidas (requiere sesión activa y cuenta validada) */}
+          <Route element={<ProtectedRoute />}>
+            <Route path="/inicio" element={<HomePage />} />
+            <Route path="/calendario" element={<GeneralCalendarPage />} />
+            <Route path="/mi-calendario" element={<PersonalCalendarPage />} />
+            <Route path="/mis-turnos" element={<PersonalCalendarPage />} />
+            <Route path="/disponibilidad" element={<AvailabilityPage />} />
+            <Route path="/reemplazos" element={<ReplacementsPage />} />
+            <Route path="/notificaciones" element={<NotificationsPage />} />
+            <Route path="/perfil" element={<ProfilePage />} />
 
-        {/* Ministerios */}
-        <Route path="/ministerios" element={<MinistriesListPage />} />
-        <Route element={<CreateMinistryRoute />}>
-          <Route path="/ministerios/nuevo" element={<CreateMinistryWizardPage />} />
-        </Route>
-        <Route path="/ministerios/:id" element={<MinistryDetailPage />} />
-        <Route
-          path="/ministerios/:id/servidores"
-          element={
-            <MinistryManageGuard>
-              <MinistryDetailPage />
-            </MinistryManageGuard>
-          }
-        />
-        <Route
-          path="/ministerios/:id/subareas"
-          element={
-            <MinistryManageGuard>
-              <MinistryDetailPage />
-            </MinistryManageGuard>
-          }
-        />
-        <Route
-          path="/ministerios/:id/equipos"
-          element={
-            <MinistryManageGuard>
-              <MinistryDetailPage />
-            </MinistryManageGuard>
-          }
-        />
-        <Route
-          path="/ministerios/:id/funciones"
-          element={
-            <MinistryManageGuard>
-              <MinistryDetailPage />
-            </MinistryManageGuard>
-          }
-        />
+            {/* Ministerios */}
+            <Route path="/ministerios" element={<MinistriesListPage />} />
+            <Route element={<CreateMinistryRoute />}>
+              <Route path="/ministerios/nuevo" element={<CreateMinistryWizardPage />} />
+            </Route>
+            <Route path="/ministerios/:id" element={<MinistryDetailPage />} />
+            <Route
+              path="/ministerios/:id/servidores"
+              element={
+                <MinistryManageGuard>
+                  <MinistryDetailPage />
+                </MinistryManageGuard>
+              }
+            />
+            <Route
+              path="/ministerios/:id/subareas"
+              element={
+                <MinistryManageGuard>
+                  <MinistryDetailPage />
+                </MinistryManageGuard>
+              }
+            />
+            <Route
+              path="/ministerios/:id/equipos"
+              element={
+                <MinistryManageGuard>
+                  <MinistryDetailPage />
+                </MinistryManageGuard>
+              }
+            />
+            <Route
+              path="/ministerios/:id/funciones"
+              element={
+                <MinistryManageGuard>
+                  <MinistryDetailPage />
+                </MinistryManageGuard>
+              }
+            />
 
-        {/* Eventos */}
-        <Route path="/eventos" element={<EventsListPage />} />
-        <Route element={<CreateEventRoute />}>
-          <Route path="/eventos/nuevo" element={<CreateEventPage />} />
-          <Route path="/eventos/recurrentes" element={<RecurringEventsPage />} />
-        </Route>
-        <Route path="/eventos/:id" element={<EventDetailPage />} />
+            {/* Eventos */}
+            <Route path="/eventos" element={<EventsListPage />} />
+            <Route element={<CreateEventRoute />}>
+              <Route path="/eventos/nuevo" element={<CreateEventPage />} />
+              <Route path="/eventos/recurrentes" element={<RecurringEventsPage />} />
+            </Route>
+            <Route path="/eventos/:id" element={<EventDetailPage />} />
 
-        {/* Liderazgo y Planificación */}
-        <Route element={<LeaderOrAdminRoute />}>
-          <Route path="/lider" element={<LeaderDashboardPage />} />
-          <Route path="/planificacion" element={<PlannerPage />} />
-          <Route path="/planificacion/:eventId" element={<PlannerPage />} />
-        </Route>
+            {/* Liderazgo y Planificación */}
+            <Route element={<LeaderOrAdminRoute />}>
+              <Route path="/lider" element={<LeaderDashboardPage />} />
+              <Route path="/planificacion" element={<PlannerPage />} />
+              <Route path="/planificacion/:eventId" element={<PlannerPage />} />
+            </Route>
 
-        {/* Administración general */}
-        <Route element={<AdminOnlyRoute />}>
-          <Route path="/admin" element={<AdminDashboardPage />} />
-          <Route path="/admin/usuarios" element={<UsersAdminPage />} />
-          <Route path="/admin/usuarios/:id" element={<UsersAdminPage />} />
-          <Route path="/admin/validaciones" element={<AccountValidationsPage />} />
-          <Route path="/admin/permisos" element={<PermissionsAdminPage />} />
-          <Route path="/admin/configuracion" element={<GeneralSettingsPage />} />
-          <Route path="/admin/auditoria" element={<AuditLogPage />} />
-        </Route>
-      </Route>
+            {/* Administración general */}
+            <Route element={<AdminOnlyRoute />}>
+              <Route path="/admin" element={<AdminDashboardPage />} />
+              <Route path="/admin/usuarios" element={<UsersAdminPage />} />
+              <Route path="/admin/usuarios/:id" element={<UsersAdminPage />} />
+              <Route path="/admin/validaciones" element={<AccountValidationsPage />} />
+              <Route path="/admin/permisos" element={<PermissionsAdminPage />} />
+              <Route path="/admin/configuracion" element={<GeneralSettingsPage />} />
+              <Route path="/admin/auditoria" element={<AuditLogPage />} />
+            </Route>
+          </Route>
 
-      {/* Redirección raíz y fallback */}
-      <Route
-        path="/"
-        element={
-          isAuthLoading ? (
-            <div className="min-h-screen flex items-center justify-center bg-light-surface-subtle dark:bg-dark-surface text-body-md text-light-on-surface-muted">
-              Cargando Viña Connect...
-            </div>
-          ) : (
-            <Navigate to={currentUser ? '/inicio' : '/login'} replace />
-          )
-        }
-      />
-      <Route
-        path="*"
-        element={
-          isAuthLoading ? (
-            <div className="min-h-screen flex items-center justify-center bg-light-surface-subtle dark:bg-dark-surface text-body-md text-light-on-surface-muted">
-              Cargando Viña Connect...
-            </div>
-          ) : (
-            <Navigate to={currentUser ? '/inicio' : '/login'} replace />
-          )
-        }
-      />
-      </Routes>
+          {/* Redirección raíz y fallback */}
+          <Route
+            path="/"
+            element={
+              isAuthLoading ? (
+                <RouteLoadingFallback />
+              ) : (
+                <Navigate to={currentUser ? '/inicio' : '/login'} replace />
+              )
+            }
+          />
+          <Route
+            path="*"
+            element={
+              isAuthLoading ? (
+                <RouteLoadingFallback />
+              ) : (
+                <Navigate to={currentUser ? '/inicio' : '/login'} replace />
+              )
+            }
+          />
+        </Routes>
+      </Suspense>
     </>
   );
 };

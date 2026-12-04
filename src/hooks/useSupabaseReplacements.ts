@@ -67,6 +67,11 @@ export function useSupabaseReplacements() {
       queryClient.invalidateQueries({ queryKey: ['supabase-event-detail'] }),
       queryClient.invalidateQueries({ queryKey: ['supabase-planning'] }),
       queryClient.invalidateQueries({ queryKey: ['supabase-leader-ops'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-notifications'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-notifications-unread-count'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-notifications-recent'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-notification-stats'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-audit-logs'] }),
     ]);
   }, [queryClient]);
 

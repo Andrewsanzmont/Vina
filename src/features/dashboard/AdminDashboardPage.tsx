@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
+  Bell,
   CalendarPlus,
   Plus,
   RefreshCw,
@@ -18,7 +19,9 @@ import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseAdminUsers } from '../../hooks/useSupabaseAdminUsers';
 import { useSupabaseEvents } from '../../hooks/useSupabaseEvents';
 import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
+import { useSupabaseNotificationStats } from '../../hooks/useSupabaseNotifications';
 import { useSupabaseLeaderOperationalSnapshot } from '../../hooks/useSupabaseReplacements';
+import { useSupabaseOrganizationSettingsReadOnly } from '../../hooks/useSupabaseSettings';
 import { MAIN_ORGANIZATION_NAME } from '../../lib/env';
 import { doesAvailabilityBlockInterval } from '../../services/conflictEngine';
 import { formatSupabaseEventLocalTimes } from '../../services/supabase/supabaseEventsService';
@@ -35,6 +38,8 @@ export const AdminDashboardPage: React.FC = () => {
     isSupabaseEvents,
     isSupabasePlanning,
     isSupabaseServices,
+    isSupabaseSettings,
+    isSupabaseNotifications,
     updateDatabase,
   } = usePlatform();
   const { showToast } = useToast();
@@ -59,6 +64,12 @@ export const AdminDashboardPage: React.FC = () => {
   } = useSupabaseEvents();
   const { snapshot: sbLeaderOps, isLoading: sbLeaderOpsLoading } =
     useSupabaseLeaderOperationalSnapshot();
+  const { settings: sbOrgSettings } = useSupabaseOrganizationSettingsReadOnly();
+  const {
+    stats: sbNotifStats,
+    isLoading: sbNotifStatsLoading,
+    error: sbNotifStatsError,
+  } = useSupabaseNotificationStats();
   const [validatingUserId, setValidatingUserId] = useState<string | null>(null);
 
   if (!currentUser || (!isSupabaseAuth && !db)) return null;
@@ -246,7 +257,7 @@ export const AdminDashboardPage: React.FC = () => {
     >
       <div className="flex flex-col gap-gutter-lg">
         {/* KPI Strip */}
-        <section className="grid grid-cols-2 lg:grid-cols-5 gap-gutter-md">
+        <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-gutter-md">
           <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
               Ministerios activos
@@ -298,6 +309,27 @@ export const AdminDashboardPage: React.FC = () => {
 
           <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+              Reuniones próximas
+            </span>
+            <span className="font-headline text-headline-lg tabular-nums">
+              {isSupabaseEvents
+                ? sbEventsLoading
+                  ? '—'
+                  : sbUpcomingEvents.length
+                : isSupabaseAuth
+                ? '—'
+                : upcomingEvents.length}
+            </span>
+            <Link
+              to="/calendario"
+              className="font-label text-label-sm text-light-primary hover:underline"
+            >
+              Calendario general
+            </Link>
+          </article>
+
+          <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
+            <span className="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
               Vacantes abiertas
             </span>
             <span
@@ -319,11 +351,15 @@ export const AdminDashboardPage: React.FC = () => {
               to="/planificacion"
               className="font-label text-label-sm text-light-primary hover:underline"
             >
-              {isSupabaseAuth && !isSupabasePlanning ? 'Módulo pendiente' : 'Planificador'}
+              {isSupabaseAuth && !isSupabasePlanning
+                ? 'Módulo pendiente'
+                : isSupabaseServices
+                ? `${sbLeaderOps?.pendingPlanningsCount ?? 0} planif. pendientes`
+                : 'Planificador'}
             </Link>
           </article>
 
-          <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs col-span-2 lg:col-span-1">
+          <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
             <span className="font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
               {isSupabaseServices ? 'Reemplazos pendientes' : 'Conflictos globales'}
             </span>
@@ -650,8 +686,10 @@ export const AdminDashboardPage: React.FC = () => {
                 className="p-gutter-md rounded-lg border border-light-outline dark:border-dark-outline hover:border-light-primary"
               >
                 <p className="font-title text-title-md">Reglas y compatibilidad</p>
-                <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                  {isSupabaseAuth
+                <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums">
+                  {isSupabaseSettings
+                    ? `Día límite ${sbOrgSettings.availability_deadline_day} · ${sbOrgSettings.monthly_turn_warning} turnos/mes · ${sbOrgSettings.consecutive_weeks_warning} sem.`
+                    : isSupabaseAuth
                     ? 'Módulo aún no conectado a Supabase'
                     : 'Día límite, sobrecarga y funciones compatibles'}
                 </p>
@@ -663,7 +701,9 @@ export const AdminDashboardPage: React.FC = () => {
                 <div>
                   <p className="font-title text-title-md">Registro de auditoría</p>
                   <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                    {isSupabaseAuth
+                    {isSupabaseSettings
+                      ? 'Historial operativo administrativo en solo lectura (Supabase)'
+                      : isSupabaseAuth
                       ? 'Módulo aún no conectado a Supabase'
                       : `${db?.auditLogs.length ?? 0} eventos registrados recientemente`}
                   </p>
@@ -673,6 +713,113 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           </section>
         </div>
+
+        {/* Estado general de notificaciones (solo Admin en Supabase) */}
+        {isSupabaseNotifications && (
+          <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bell className="w-5 h-5 text-light-primary" />
+                <div>
+                  <h2 className="font-title text-title-lg">
+                    Estado general de notificaciones
+                  </h2>
+                  <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                    Estadísticas agregadas de trabajos y envíos en Supabase (`vc_get_notification_stats`)
+                  </p>
+                </div>
+              </div>
+              <Link
+                to="/notificaciones"
+                className="font-label text-label-md text-light-primary hover:underline"
+              >
+                Abrir centro de notificaciones
+              </Link>
+            </div>
+
+            {sbNotifStatsLoading ? (
+              <p className="text-body-md text-light-on-surface-muted">
+                Consultando estadísticas en Supabase...
+              </p>
+            ) : sbNotifStatsError ? (
+              <p className="text-body-md text-light-error">{sbNotifStatsError.message}</p>
+            ) : sbNotifStats ? (
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-gutter-sm text-center">
+                <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface p-gutter-sm">
+                  <span className="font-headline text-headline-sm tabular-nums block">
+                    {sbNotifStats.pending}
+                  </span>
+                  <span className="text-label-sm text-light-on-surface-muted">Pendientes</span>
+                </div>
+                <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface p-gutter-sm">
+                  <span className="font-headline text-headline-sm tabular-nums block">
+                    {sbNotifStats.processing}
+                  </span>
+                  <span className="text-label-sm text-light-on-surface-muted">En proceso</span>
+                </div>
+                <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface p-gutter-sm">
+                  <span className="font-headline text-headline-sm text-light-success tabular-nums block">
+                    {sbNotifStats.sent}
+                  </span>
+                  <span className="text-label-sm text-light-on-surface-muted">Enviadas</span>
+                </div>
+                <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface p-gutter-sm">
+                  <span
+                    className={`font-headline text-headline-sm tabular-nums block ${
+                      sbNotifStats.failed > 0 ? 'text-light-error' : ''
+                    }`}
+                  >
+                    {sbNotifStats.failed}
+                  </span>
+                  <span className="text-label-sm text-light-on-surface-muted">Fallidas</span>
+                </div>
+                <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface p-gutter-sm">
+                  <span className="font-headline text-headline-sm tabular-nums block">
+                    {sbNotifStats.cancelled}
+                  </span>
+                  <span className="text-label-sm text-light-on-surface-muted">Canceladas</span>
+                </div>
+                <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface p-gutter-sm">
+                  <span className="font-headline text-headline-sm tabular-nums block">
+                    {sbNotifStats.emails_sent}
+                  </span>
+                  <span className="text-label-sm text-light-on-surface-muted">Correos</span>
+                </div>
+                <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface p-gutter-sm">
+                  <span className="font-headline text-headline-sm tabular-nums block">
+                    {sbNotifStats.internal_sent}
+                  </span>
+                  <span className="text-label-sm text-light-on-surface-muted">Internas</span>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-xs text-label-sm">
+              <div className="rounded-lg border border-light-outline dark:border-dark-outline px-gutter-sm py-gutter-xs flex items-center justify-between gap-2">
+                <span>Notificaciones internas</span>
+                <span className="px-1.5 py-0.5 rounded bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-label">
+                  Disponibles
+                </span>
+              </div>
+              <div className="rounded-lg border border-light-outline dark:border-dark-outline px-gutter-sm py-gutter-xs flex items-center justify-between gap-2">
+                <span>Recordatorios 48 h</span>
+                <span className="px-1.5 py-0.5 rounded bg-light-surface-subtle dark:bg-dark-surface text-light-on-surface-muted dark:text-dark-on-surface-muted font-label">
+                  Cron externo
+                </span>
+              </div>
+              <div className="rounded-lg border border-light-outline dark:border-dark-outline px-gutter-sm py-gutter-xs flex items-center justify-between gap-2">
+                <span>Motor de correo (Resend)</span>
+                <span className="px-1.5 py-0.5 rounded bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container font-label">
+                  Preparado · Sin producción
+                </span>
+              </div>
+            </div>
+
+            <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+              Estas cifras muestran trabajos en cola vía <code>vc_get_notification_stats</code> (distintos a avisos leídos en bandeja). Los recordatorios automáticos se ejecutan externamente en Supabase Cron y el motor de correos en backend permanece en espera de prueba controlada, dominio verificado y autorización de producción.
+            </p>
+          </section>
+        )}
       </div>
     </AppShell>
   );

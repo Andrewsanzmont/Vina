@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Bell,
   Calendar,
@@ -26,6 +26,7 @@ import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseEvents } from '../../hooks/useSupabaseEvents';
 import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
+import { useSupabaseNotificationBell } from '../../hooks/useSupabaseNotifications';
 import { useSupabasePersonalCalendar } from '../../hooks/useSupabasePersonalCalendar';
 import {
   useSupabaseLeaderOperationalSnapshot,
@@ -34,6 +35,7 @@ import {
 import { MAIN_ORGANIZATION_NAME } from '../../lib/env';
 import { getManageableMinistryIds, isGeneralAdmin } from '../../services/permissions';
 import { formatSupabaseEventLocalTimes } from '../../services/supabase/supabaseEventsService';
+import { resolveSafeNotificationDestination } from '../../services/supabase/supabaseNotificationsService';
 import {
   formatPersonalCalendarLocalTimes,
   isStaleAssignmentVersionError,
@@ -49,6 +51,7 @@ import {
   formatDateLongEs,
   formatDateShortEs,
   getTodayLocalSantiago,
+  utcIsoToLocalSantiago,
 } from '../../utils/datetime';
 import {
   buildGoogleCalendarEventUrl,
@@ -68,6 +71,7 @@ export const HomePage: React.FC = () => {
     isSupabaseEvents,
     isSupabasePlanning,
     isSupabaseServices,
+    isSupabaseNotifications,
     updateDatabase,
   } = usePlatform();
   const {
@@ -92,8 +96,10 @@ export const HomePage: React.FC = () => {
   });
   const { bundle: sbReplacementsBundle } = useSupabaseReplacements();
   const { snapshot: sbLeaderOps } = useSupabaseLeaderOperationalSnapshot();
+  const sbBell = useSupabaseNotificationBell();
 
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const [rejectTarget, setRejectTarget] = useState<Assignment | null>(null);
   const [sbRejectTarget, setSbRejectTarget] = useState<SupabaseMyCalendarRow | null>(null);
   const [rejectNote, setRejectNote] = useState('');
@@ -449,7 +455,11 @@ export const HomePage: React.FC = () => {
 
         {/* Resumen rápido del servidor en Supabase */}
         {isSupabaseServices && (
-          <section className="grid grid-cols-3 gap-gutter-sm">
+          <section
+            className={`grid gap-gutter-sm ${
+              isSupabaseNotifications ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
+            }`}
+          >
             <Link
               to="/mi-calendario"
               className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md hover:border-light-primary transition-colors"
@@ -487,6 +497,23 @@ export const HomePage: React.FC = () => {
                 {sbMyActiveReplacementsCount}
               </span>
             </Link>
+            {isSupabaseNotifications && (
+              <Link
+                to="/notificaciones"
+                className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md hover:border-light-primary transition-colors"
+              >
+                <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
+                  Notificaciones sin leer
+                </span>
+                <span
+                  className={`font-headline text-headline-md tabular-nums ${
+                    sbBell.unreadCount > 0 ? 'text-light-primary' : ''
+                  }`}
+                >
+                  {sbBell.isLoading ? '—' : sbBell.unreadCount}
+                </span>
+              </Link>
+            )}
           </section>
         )}
 
@@ -948,8 +975,15 @@ export const HomePage: React.FC = () => {
 
           <div className="flex flex-col gap-gutter-lg">
             <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
-              <div className="flex items-center justify-between">
-                <h2 className="font-title text-title-lg">Alertas recientes</h2>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-title text-title-lg">Alertas recientes</h2>
+                  {isSupabaseNotifications && sbBell.unreadCount > 0 && (
+                    <span className="px-gutter-xs py-0.5 rounded bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container font-label text-label-sm tabular-nums">
+                      {sbBell.unreadCount} sin leer
+                    </span>
+                  )}
+                </div>
                 <Link
                   to="/notificaciones"
                   className="font-label text-label-md text-light-primary hover:underline"
@@ -957,12 +991,75 @@ export const HomePage: React.FC = () => {
                   Ver todas
                 </Link>
               </div>
-              {unreadNotifications.length === 0 ? (
+              {isSupabaseNotifications ? (
+                sbBell.isLoading ? (
+                  <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                    Consultando tus notificaciones en Supabase...
+                  </p>
+                ) : sbBell.error ? (
+                  <p className="text-body-md text-light-error">{sbBell.error.message}</p>
+                ) : sbBell.recentNotifications.filter((n) => !n.is_read).length === 0 ? (
+                  <div className="flex items-center gap-gutter-sm text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                    <Bell className="w-4 h-4 shrink-0" />
+                    <span>Estás al día. No tienes notificaciones sin leer.</span>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-gutter-sm">
+                    {sbBell.recentNotifications
+                      .filter((n) => !n.is_read)
+                      .slice(0, 3)
+                      .map((n) => {
+                        const local = utcIsoToLocalSantiago(n.created_at);
+                        return (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await sbBell.markAsRead(n.id);
+                              } catch {
+                                // ignore mark read transient error before redirect
+                              }
+                              if (n.action_url) {
+                                const dest = resolveSafeNotificationDestination({
+                                  actionUrl: n.action_url,
+                                  currentUser,
+                                  permissions: currentPermissions,
+                                  activeMinistryIds: allMinistryIds,
+                                });
+                                if (dest.allowed && dest.path) {
+                                  navigate(dest.path);
+                                  return;
+                                }
+                                showToast(
+                                  dest.reason ?? 'No fue posible abrir el destino indicado.',
+                                  'warning'
+                                );
+                              }
+                              navigate('/notificaciones');
+                            }}
+                            className="w-full text-left rounded-lg border border-light-outline dark:border-dark-outline p-gutter-sm hover:border-light-primary transition-colors"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="font-title text-title-md truncate">{n.title}</p>
+                              <span className="text-label-sm text-light-on-surface-muted tabular-nums shrink-0">
+                                {formatDateShortEs(local.dateLocal)} · {local.timeLocal}
+                              </span>
+                            </div>
+                            <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted line-clamp-2">
+                              {n.message}
+                            </p>
+                          </button>
+                        );
+                      })}
+                  </div>
+                )
+              ) : unreadNotifications.length === 0 ? (
                 <div className="flex items-center gap-gutter-sm text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
                   <Bell className="w-4 h-4 shrink-0" />
                   <span>
                     {isSupabaseAuth
-                      ? 'No hay alertas activas. Las notificaciones en tiempo real se habilitarán próximamente.'
+                      ? 'Centro de notificaciones aún no habilitado en Supabase.'
                       : 'Estás al día. No tienes notificaciones sin leer.'}
                   </span>
                 </div>

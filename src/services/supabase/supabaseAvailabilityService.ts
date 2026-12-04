@@ -346,14 +346,25 @@ export async function fetchSupabaseOrganizationSettings(
 
   const rawSettings = (data as { settings?: SupabaseOrganizationSettings | null } | null)
     ?.settings;
+  const deadline = Number(rawSettings?.availability_deadline_day);
+  const monthly = Number(rawSettings?.monthly_turn_warning);
+  const consecutive = Number(rawSettings?.consecutive_weeks_warning);
+  const reminder = Number(rawSettings?.reminder_hours);
   return {
-    availability_deadline_day:
-      typeof rawSettings?.availability_deadline_day === 'number' &&
-      rawSettings.availability_deadline_day >= 1 &&
-      rawSettings.availability_deadline_day <= 31
-        ? rawSettings.availability_deadline_day
-        : DEFAULT_AVAILABILITY_DEADLINE_DAY,
     ...(rawSettings ?? {}),
+    availability_deadline_day:
+      Number.isInteger(deadline) && deadline >= 1 && deadline <= 31
+        ? deadline
+        : DEFAULT_AVAILABILITY_DEADLINE_DAY,
+    monthly_turn_warning:
+      Number.isInteger(monthly) && monthly >= 1 && monthly <= 100 ? monthly : 6,
+    consecutive_weeks_warning:
+      Number.isInteger(consecutive) && consecutive >= 1 && consecutive <= 52 ? consecutive : 3,
+    reminder_hours: Number.isFinite(reminder) && reminder > 0 ? reminder : 48,
+    warn_double_meeting:
+      typeof rawSettings?.warn_double_meeting === 'boolean'
+        ? rawSettings.warn_double_meeting
+        : false,
   };
 }
 
