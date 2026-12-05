@@ -168,7 +168,11 @@ Cuando Viña Connect pase desde `https://vina-2.onrender.com` a su dominio insti
    - Retirar `https://vina-2.onrender.com*` una vez completado el corte de tráfico.
 3. **Google Cloud -> Google Auth Platform:**
    - **No cambies** la URI de redirección autorizada `https://gijxteiknjdabjkjbndw.supabase.co/auth/v1/callback` (Supabase continúa recibiendo el callback de Google).
-   - Actualiza los enlaces de página principal / privacidad / términos en la pantalla de consentimiento OAuth si apuntaban a Render.
+   - Para la verificación de marca en Google Auth Platform, usa las rutas públicas accesibles sin iniciar sesión:
+     - Página principal: `https://<dominio>/`
+     - Política de Privacidad: `https://<dominio>/privacidad`
+     - Condiciones del Servicio: `https://<dominio>/terminos`
+   - Actualiza los enlaces de página principal / privacidad / términos en la pantalla de consentimiento OAuth cuando migres desde Render hacia el dominio definitivo en Chile.
    - Si agregaste orígenes JavaScript autorizados, añade `https://<nuevo-dominio-chile>`.
    - Antes de abrir el acceso a toda la iglesia, cambia el estado de publicación de la app en Google Auth Platform de **En pruebas (Testing)** a **En producción (In production)** para que cualquier cuenta Google pueda autenticarse sin estar en la lista manual de usuarios de prueba.
 4. **Supabase Edge Functions Secrets (`vina-email-worker`):**

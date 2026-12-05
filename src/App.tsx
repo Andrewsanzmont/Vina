@@ -13,6 +13,17 @@ import {
   MinistryManageGuard,
   ProtectedRoute,
 } from './routes/RouteGuards';
+import { hasOAuthCallbackParams } from './services/supabase/supabaseAuthService';
+
+const PublicHomePage = lazy(() =>
+  import('./features/public/PublicHomePage').then((m) => ({ default: m.PublicHomePage }))
+);
+const PrivacyPolicyPage = lazy(() =>
+  import('./features/public/PrivacyPolicyPage').then((m) => ({ default: m.PrivacyPolicyPage }))
+);
+const TermsOfServicePage = lazy(() =>
+  import('./features/public/TermsOfServicePage').then((m) => ({ default: m.TermsOfServicePage }))
+);
 
 const LoginPage = lazy(() =>
   import('./features/auth/LoginPage').then((m) => ({ default: m.LoginPage }))
@@ -212,7 +223,9 @@ const AppRoutes: React.FC = () => {
       <ThemeSync />
       <Suspense fallback={<RouteLoadingFallback />}>
         <Routes>
-          {/* Rutas públicas / autenticación */}
+          {/* Rutas públicas / identidad institucional y autenticación */}
+          <Route path="/privacidad" element={<PrivacyPolicyPage />} />
+          <Route path="/terminos" element={<TermsOfServicePage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/registro" element={<RegisterPage />} />
@@ -304,7 +317,7 @@ const AppRoutes: React.FC = () => {
             </Route>
           </Route>
 
-          {/* Redirección raíz y fallback */}
+          {/* Página principal pública (redirige a /inicio si hay sesión activa o a /login si retorna OAuth) */}
           <Route
             path="/"
             element={
@@ -312,11 +325,13 @@ const AppRoutes: React.FC = () => {
                 <RouteLoadingFallback />
               ) : currentUser ? (
                 <Navigate to="/inicio" replace />
-              ) : (
+              ) : hasOAuthCallbackParams(window.location.search, window.location.hash) ? (
                 <Navigate
                   to={`/login${window.location.search}${window.location.hash}`}
                   replace
                 />
+              ) : (
+                <PublicHomePage />
               )
             }
           />

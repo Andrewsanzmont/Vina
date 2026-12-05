@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { AuthLayout } from './AuthLayout';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { VinaBrandMark } from '../../components/ui/VinaBrandMark';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 
@@ -124,9 +125,10 @@ export const RegisterPage: React.FC = () => {
     <AuthLayout>
       <div className="w-full max-w-md rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg">
         <div className="flex flex-col gap-gutter-xs text-center">
-          <h1 className="font-headline text-headline-lg">Crea tu cuenta</h1>
+          <VinaBrandMark size="lg" className="mx-auto mb-gutter-xs" />
+          <h1 className="font-headline text-headline-lg">Crea tu cuenta en Viña Connect</h1>
           <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-            Registro libre · Verifica tu correo y espera validación del administrador
+            Iglesia Viña Los Ángeles · Verifica tu correo y espera validación del administrador
           </p>
         </div>
 
@@ -247,12 +249,35 @@ export const RegisterPage: React.FC = () => {
         )}
 
         <div className="text-center">
-          <span className="text-body-md text-light-on-surface-muted">¿Ya tienes cuenta? </span>
+          <span className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+            ¿Ya tienes cuenta?{' '}
+          </span>
           <Link
             to="/login"
-            className="font-label text-label-lg underline decoration-light-primary underline-offset-4"
+            className="font-label text-label-lg underline decoration-light-primary underline-offset-4 hover:text-light-primary"
           >
             Inicia sesión
+          </Link>
+        </div>
+
+        <div className="pt-gutter-sm border-t border-light-outline dark:border-dark-outline flex flex-wrap items-center justify-center gap-x-gutter-md gap-y-1 text-label-md font-label text-light-on-surface-muted dark:text-dark-on-surface-muted">
+          <Link
+            to="/"
+            className="underline decoration-light-outline-strong dark:decoration-dark-outline-strong underline-offset-4 hover:text-light-on-surface dark:hover:text-dark-on-surface"
+          >
+            Inicio público
+          </Link>
+          <Link
+            to="/privacidad"
+            className="underline decoration-light-outline-strong dark:decoration-dark-outline-strong underline-offset-4 hover:text-light-on-surface dark:hover:text-dark-on-surface"
+          >
+            Política de Privacidad
+          </Link>
+          <Link
+            to="/terminos"
+            className="underline decoration-light-outline-strong dark:decoration-dark-outline-strong underline-offset-4 hover:text-light-on-surface dark:hover:text-dark-on-surface"
+          >
+            Condiciones del Servicio
           </Link>
         </div>
       </div>

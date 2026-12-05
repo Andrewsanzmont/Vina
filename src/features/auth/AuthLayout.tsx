@@ -1,8 +1,9 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Layers, SunMoon } from 'lucide-react';
+import { SunMoon } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { usePlatform } from '../../contexts/PlatformContext';
+import { VinaBrandMark } from '../../components/ui/VinaBrandMark';
 
 export const AuthLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { toggleTheme } = useTheme();
@@ -11,13 +12,8 @@ export const AuthLayout: React.FC<{ children: React.ReactNode }> = ({ children }
   return (
     <div className="min-h-screen flex flex-col justify-between p-gutter-md sm:p-gutter-lg bg-light-surface-subtle text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
       <header className="max-w-5xl w-full mx-auto flex items-center justify-between gap-gutter-sm">
-        <Link to="/login" className="flex items-center gap-gutter-sm">
-          <div
-            className="w-9 h-9 rounded bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary flex items-center justify-center border border-light-outline dark:border-dark-outline"
-            title="Espacio reservado para logotipo oficial"
-          >
-            <Layers className="w-5 h-5 text-light-primary" />
-          </div>
+        <Link to="/" className="flex items-center gap-gutter-sm">
+          <VinaBrandMark size="sm" />
           <div className="flex flex-col">
             <span className="font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
               Viña Connect
@@ -50,7 +46,23 @@ export const AuthLayout: React.FC<{ children: React.ReactNode }> = ({ children }
       </main>
 
       <footer className="max-w-5xl w-full mx-auto flex flex-wrap items-center justify-between gap-gutter-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-        <span className="font-label text-label-md">Viña Connect · Los Ángeles, Chile</span>
+        <div className="flex flex-wrap items-center gap-x-gutter-sm gap-y-1 font-label text-label-md">
+          <span>Viña Connect · Iglesia Viña Los Ángeles, Chile</span>
+          <span aria-hidden="true">·</span>
+          <Link
+            to="/privacidad"
+            className="underline decoration-light-outline-strong dark:decoration-dark-outline-strong underline-offset-4 hover:text-light-on-surface dark:hover:text-dark-on-surface"
+          >
+            Política de Privacidad
+          </Link>
+          <span aria-hidden="true">·</span>
+          <Link
+            to="/terminos"
+            className="underline decoration-light-outline-strong dark:decoration-dark-outline-strong underline-offset-4 hover:text-light-on-surface dark:hover:text-dark-on-surface"
+          >
+            Condiciones del Servicio
+          </Link>
+        </div>
         <span className="font-label text-label-md tabular-nums">
           Zona horaria: America/Santiago (24 h)
         </span>
