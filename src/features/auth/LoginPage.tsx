@@ -21,8 +21,9 @@ import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { DEMO_PERSONAS } from '../../services/mock/seedData';
 import {
-  extractOAuthCallbackError,
-  hasOAuthCallbackParams,
+  extractAuthCallbackError,
+  hasAuthCallbackParams,
+  isPasswordRecoveryCallbackParams,
 } from '../../services/supabase/supabaseAuthService';
 import type { MembershipCheckStatus } from '../../types/domain';
 
@@ -38,6 +39,7 @@ export const LoginPage: React.FC = () => {
     isDemoMode,
     isSupabaseAuth,
     isAuthLoading,
+    isPasswordRecovery,
     authError,
     currentUser,
     membershipStatus,
@@ -52,7 +54,7 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [isHandlingOAuthReturn, setIsHandlingOAuthReturn] = useState<boolean>(() =>
-    hasOAuthCallbackParams(window.location.search, window.location.hash)
+    hasAuthCallbackParams(window.location.search, window.location.hash)
   );
 
   const {
@@ -84,7 +86,7 @@ export const LoginPage: React.FC = () => {
     [navigate]
   );
 
-  // Procesar retorno de OAuth y redirigir solo tras verificar el estado real en Supabase
+  // Procesar retorno de OAuth / confirmación / recuperación y redirigir tras verificar estado real
   useEffect(() => {
     if (!isSupabaseAuth) {
       setIsHandlingOAuthReturn(false);
@@ -92,12 +94,17 @@ export const LoginPage: React.FC = () => {
     }
     if (isAuthLoading) return;
 
-    const urlOAuthError = extractOAuthCallbackError(location.search, location.hash);
-    if (urlOAuthError) {
-      setFormError(urlOAuthError);
+    if (isPasswordRecovery || isPasswordRecoveryCallbackParams(location.search, location.hash)) {
+      navigate(`/restablecer-contrasena${location.search}${location.hash}`, { replace: true });
+      return;
     }
 
-    if (hasOAuthCallbackParams(location.search, location.hash)) {
+    const urlAuthError = extractAuthCallbackError(location.search, location.hash);
+    if (urlAuthError) {
+      setFormError(urlAuthError);
+    }
+
+    if (hasAuthCallbackParams(location.search, location.hash)) {
       try {
         window.history.replaceState(null, '', '/login');
       } catch {
@@ -112,10 +119,12 @@ export const LoginPage: React.FC = () => {
   }, [
     currentUser,
     isAuthLoading,
+    isPasswordRecovery,
     isSupabaseAuth,
     location.hash,
     location.search,
     membershipStatus,
+    navigate,
     navigateForStatus,
   ]);
 
@@ -242,10 +251,23 @@ export const LoginPage: React.FC = () => {
           {(formError || authError) && (
             <div
               role="alert"
-              className="rounded border border-light-error bg-light-error-container/30 text-light-on-error-container p-gutter-sm flex items-start gap-gutter-xs text-label-md"
+              className="rounded border border-light-error bg-light-error-container/30 text-light-on-error-container p-gutter-sm flex flex-col gap-1.5 text-label-md"
             >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-light-error" />
-              <span>{formError ?? authError}</span>
+              <div className="flex items-start gap-gutter-xs">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-light-error" />
+                <span>{formError ?? authError}</span>
+              </div>
+              {isSupabaseAuth &&
+                /(verificar tu correo|expir[oó]|verificaci[oó]n)/i.test(
+                  formError ?? authError ?? ''
+                ) && (
+                  <Link
+                    to="/verify-email"
+                    className="self-start pl-5 font-label underline decoration-light-primary underline-offset-4 hover:text-light-primary"
+                  >
+                    Reenviar correo de confirmación
+                  </Link>
+                )}
             </div>
           )}
 

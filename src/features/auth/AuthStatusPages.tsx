@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -15,6 +15,7 @@ import {
 import { AuthLayout } from './AuthLayout';
 import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
+import { EMAIL_RESEND_COOLDOWN_SECONDS } from '../../services/supabase/supabaseAuthService';
 import type { ThemePreference } from '../../types/domain';
 import { useTheme } from '../../contexts/ThemeContext';
 
@@ -63,125 +64,26 @@ const StatusSignOutButton: React.FC<{
   );
 };
 
-export const ResetPasswordPage: React.FC = () => {
-  const { isSupabaseAuth, updateSupabasePassword } = usePlatform();
-  const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
-  const [done, setDone] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const { showToast } = useToast();
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-    if (password.length < 8) {
-      const msg = 'La contraseña debe tener al menos 8 caracteres.';
-      setErrorMsg(msg);
-      showToast({ variant: 'error', title: msg });
-      return;
-    }
-    if (password !== confirm) {
-      const msg = 'Las contraseñas no coinciden.';
-      setErrorMsg(msg);
-      showToast({ variant: 'error', title: msg });
-      return;
-    }
-
-    if (isSupabaseAuth) {
-      setSubmitting(true);
-      try {
-        await updateSupabasePassword(password);
-        setDone(true);
-        showToast({ variant: 'success', title: 'Contraseña actualizada correctamente' });
-      } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : 'No se pudo actualizar la contraseña.';
-        setErrorMsg(msg);
-        showToast({ variant: 'error', title: 'Error', description: msg });
-      } finally {
-        setSubmitting(false);
-      }
-      return;
-    }
-
-    setDone(true);
-    showToast({ variant: 'success', title: 'Contraseña actualizada (vista demostración)' });
-  };
-
-  return (
-    <AuthLayout>
-      <div className="w-full max-w-md rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg sm:p-gutter-xl flex flex-col gap-gutter-lg">
-        <div className="text-center flex flex-col gap-gutter-xs">
-          <h1 className="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">
-            Restablecer contraseña
-          </h1>
-          <p className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
-            Define una nueva contraseña segura para tu cuenta.
-          </p>
-        </div>
-        {errorMsg && (
-          <div
-            role="alert"
-            className="rounded border border-light-error bg-light-error-container/30 text-light-on-error-container p-gutter-sm flex items-start gap-gutter-xs text-label-md"
-          >
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-light-error" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
-        {done ? (
-          <div className="flex flex-col gap-gutter-md text-center">
-            <CheckCircle2 className="w-10 h-10 text-light-success mx-auto" />
-            <p className="text-body-md">Tu contraseña ha sido restablecida.</p>
-            <Link
-              to="/login"
-              className="py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg"
-            >
-              Ir a iniciar sesión
-            </Link>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="flex flex-col gap-gutter-md">
-            <label className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md">Nueva contraseña</span>
-              <input
-                type="password"
-                required
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="rounded border border-light-outline-strong px-gutter-md py-gutter-sm text-body-md bg-light-surface dark:bg-dark-surface"
-              />
-            </label>
-            <label className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md">Confirmar contraseña</span>
-              <input
-                type="password"
-                required
-                autoComplete="new-password"
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                className="rounded border border-light-outline-strong px-gutter-md py-gutter-sm text-body-md bg-light-surface dark:bg-dark-surface"
-              />
-            </label>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg disabled:opacity-50"
-            >
-              {submitting ? 'Guardando...' : 'Guardar nueva contraseña'}
-            </button>
-          </form>
-        )}
-      </div>
-    </AuthLayout>
-  );
-};
+export { ResetPasswordPage } from './ResetPasswordPage';
 
 export const VerifyEmailPage: React.FC = () => {
-  const { currentUser, isSupabaseAuth, updateDatabase } = usePlatform();
+  const { currentUser, isSupabaseAuth, resendSignupConfirmation, updateDatabase } = usePlatform();
   const navigate = useNavigate();
   const { showToast } = useToast();
+  const [emailInput, setEmailInput] = useState(currentUser?.email ?? '');
+  const [resending, setResending] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
+  const [resendDone, setResendDone] = useState(false);
+  const [resendError, setResendError] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown]);
 
   const handleConfirmDemoEmail = async () => {
     if (isSupabaseAuth) {
@@ -200,6 +102,35 @@ export const VerifyEmailPage: React.FC = () => {
     navigate('/onboarding');
   };
 
+  const handleResend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSupabaseAuth || inFlightRef.current || cooldown > 0) return;
+    setResendError(null);
+    setResendDone(false);
+    inFlightRef.current = true;
+    setResending(true);
+    try {
+      await resendSignupConfirmation(emailInput);
+      setResendDone(true);
+      setCooldown(EMAIL_RESEND_COOLDOWN_SECONDS);
+      showToast({
+        variant: 'success',
+        title: 'Correo de confirmación reenviado',
+        description: 'Revisa tu bandeja de entrada y carpeta de spam.',
+      });
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No se pudo reenviar el correo de confirmación.';
+      setResendError(msg);
+      showToast({ variant: 'error', title: 'Error', description: msg });
+    } finally {
+      setResending(false);
+      inFlightRef.current = false;
+    }
+  };
+
   return (
     <AuthLayout>
       <div className="w-full max-w-md rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center flex flex-col gap-gutter-md">
@@ -210,22 +141,84 @@ export const VerifyEmailPage: React.FC = () => {
           Verifica tu correo electrónico
         </h1>
         <p className="text-body-md text-light-on-surface-muted dark:text-zinc-300">
-          Enviamos un correo de confirmación a{' '}
-          <strong className="text-light-on-surface dark:text-dark-on-surface">
-            {currentUser?.email ?? 'tu dirección registrada'}
-          </strong>
-          .
           {isSupabaseAuth
-            ? ' Abre el enlace de confirmación en tu bandeja de entrada y luego inicia sesión.'
-            : ' Confirma tu correo para continuar con la configuración inicial.'}
+            ? 'Para iniciar sesión primero debes confirmar tu correo electrónico desde el enlace enviado al registrarte. Recuerda revisar tu carpeta de spam y esperar luego la validación del administrador.'
+            : (
+              <>
+                Enviamos un correo de confirmación a{' '}
+                <strong className="text-light-on-surface dark:text-dark-on-surface">
+                  {currentUser?.email ?? 'tu dirección registrada'}
+                </strong>
+                . Confirma tu correo para continuar con la configuración inicial.
+              </>
+            )}
         </p>
-        <button
-          type="button"
-          onClick={() => void handleConfirmDemoEmail()}
-          className="w-full py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg"
-        >
-          {isSupabaseAuth ? 'Ir a iniciar sesión' : 'Continuar a configuración inicial'}
-        </button>
+
+        {isSupabaseAuth ? (
+          <form onSubmit={(e) => void handleResend(e)} className="flex flex-col gap-gutter-sm text-left" noValidate>
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md">Correo registrado</span>
+              <input
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                required
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                placeholder="nombre@vinalosangeles.cl"
+                className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-md py-gutter-sm text-body-md"
+              />
+            </label>
+
+            {resendError && (
+              <div
+                role="alert"
+                className="rounded border border-light-error bg-light-error-container/30 text-light-on-error-container p-gutter-sm flex items-start gap-gutter-xs text-label-md"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-light-error" />
+                <span>{resendError}</span>
+              </div>
+            )}
+
+            {resendDone && (
+              <div className="rounded border border-light-success bg-light-success-container/30 text-light-on-success-container p-gutter-sm flex items-start gap-gutter-xs text-label-md">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-light-success" />
+                <span>
+                  Si la cuenta existe y sigue pendiente de confirmación, recibirás un nuevo enlace en tu correo (revisa también spam).
+                </span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={resending || cooldown > 0}
+              className="w-full inline-flex items-center justify-center gap-gutter-xs py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg hover:opacity-90 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${resending ? 'animate-spin' : ''}`} />
+              <span>
+                {resending
+                  ? 'Reenviando...'
+                  : cooldown > 0
+                  ? `Reenviar correo en ${cooldown}s`
+                  : 'Reenviar correo de confirmación'}
+              </span>
+            </button>
+            <Link
+              to="/login"
+              className="w-full text-center py-gutter-sm rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-subtle dark:hover:bg-dark-surface"
+            >
+              Volver a iniciar sesión
+            </Link>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => void handleConfirmDemoEmail()}
+            className="w-full py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-lg"
+          >
+            Continuar a configuración inicial
+          </button>
+        )}
       </div>
     </AuthLayout>
   );

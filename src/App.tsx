@@ -13,7 +13,10 @@ import {
   MinistryManageGuard,
   ProtectedRoute,
 } from './routes/RouteGuards';
-import { hasOAuthCallbackParams } from './services/supabase/supabaseAuthService';
+import {
+  hasOAuthCallbackParams,
+  isPasswordRecoveryCallbackParams,
+} from './services/supabase/supabaseAuthService';
 
 const PublicHomePage = lazy(() =>
   import('./features/public/PublicHomePage').then((m) => ({ default: m.PublicHomePage }))
@@ -47,7 +50,7 @@ const RejectedAccountPage = lazy(() =>
   import('./features/auth/AuthStatusPages').then((m) => ({ default: m.RejectedAccountPage }))
 );
 const ResetPasswordPage = lazy(() =>
-  import('./features/auth/AuthStatusPages').then((m) => ({ default: m.ResetPasswordPage }))
+  import('./features/auth/ResetPasswordPage').then((m) => ({ default: m.ResetPasswordPage }))
 );
 const SupabaseConfigErrorPage = lazy(() =>
   import('./features/auth/AuthStatusPages').then((m) => ({
@@ -200,7 +203,7 @@ const ThemeSync: React.FC = () => {
 };
 
 const AppRoutes: React.FC = () => {
-  const { env, loadError, currentUser, isAuthLoading } = usePlatform();
+  const { env, loadError, currentUser, isAuthLoading, isPasswordRecovery } = usePlatform();
 
   if (env.configError) {
     return (
@@ -231,6 +234,7 @@ const AppRoutes: React.FC = () => {
           <Route path="/registro" element={<RegisterPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/recuperar" element={<ForgotPasswordPage />} />
+          <Route path="/restablecer-contrasena" element={<ResetPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/onboarding" element={<OnboardingPage />} />
@@ -317,12 +321,18 @@ const AppRoutes: React.FC = () => {
             </Route>
           </Route>
 
-          {/* Página principal pública (redirige a /inicio si hay sesión activa o a /login si retorna OAuth) */}
+          {/* Página principal pública (redirige a /restablecer-contrasena, /inicio o /login según estado/retorno) */}
           <Route
             path="/"
             element={
               isAuthLoading ? (
                 <RouteLoadingFallback />
+              ) : isPasswordRecovery ||
+                isPasswordRecoveryCallbackParams(window.location.search, window.location.hash) ? (
+                <Navigate
+                  to={`/restablecer-contrasena${window.location.search}${window.location.hash}`}
+                  replace
+                />
               ) : currentUser ? (
                 <Navigate to="/inicio" replace />
               ) : hasOAuthCallbackParams(window.location.search, window.location.hash) ? (

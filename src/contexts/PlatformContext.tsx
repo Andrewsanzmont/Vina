@@ -13,8 +13,12 @@ import { getSupabaseClient } from '../lib/supabaseClient';
 import { createUuid } from '../lib/uuid';
 import { demoRepository } from '../services/repositories/demoRepository';
 import { supabaseRepository } from '../services/repositories/supabase/supabaseRepository';
+import type { User } from '@supabase/supabase-js';
 import {
+  getUserPasswordAuthStatus,
   loadAuthenticatedUserState,
+  requestPasswordReauthentication,
+  resendSignupConfirmation,
   sendSupabasePasswordReset,
   signInWithGoogleOAuth,
   signInWithSupabasePassword,
@@ -25,6 +29,7 @@ import {
   updateOwnSupabaseProfile,
   updateSupabasePassword,
   type SupabaseAuthSessionPayload,
+  type UserPasswordAuthStatus,
 } from '../services/supabase/supabaseAuthService';
 import type {
   AppDatabaseState,
@@ -58,6 +63,8 @@ interface PlatformContextValue {
   currentUser: Profile | null;
   currentPermissions: PermissionAssignment[];
   membershipStatus: MembershipCheckStatus | null;
+  hasSupabaseAuthSession: boolean;
+  authPasswordStatus: UserPasswordAuthStatus;
   isPasswordRecovery: boolean;
   unreadNotificationsCount: number;
   isSaving: boolean;
@@ -75,9 +82,11 @@ interface PlatformContextValue {
     email: string;
     password: string;
   }) => Promise<{ needsEmailConfirmation: boolean }>;
+  resendSignupConfirmation: (email: string) => Promise<void>;
   refreshAuthSession: () => Promise<SupabaseAuthSessionPayload | null>;
   sendSupabasePasswordReset: (email: string) => Promise<void>;
-  updateSupabasePassword: (newPassword: string) => Promise<void>;
+  requestPasswordReauthentication: () => Promise<void>;
+  updateSupabasePassword: (newPassword: string, nonce?: string) => Promise<void>;
   updateSupabaseProfile: (input: { fullName: string; avatarUrl: string }) => Promise<void>;
   updateSupabasePreferences: (input: {
     themePreference?: ThemePreference;
@@ -116,6 +125,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
   // Estado real de autenticación Supabase (nunca mezclado con permisos ficticios)
+  const [supabaseAuthUser, setSupabaseAuthUser] = useState<User | null>(null);
   const [supabaseSessionPayload, setSupabaseSessionPayload] =
     useState<SupabaseAuthSessionPayload | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(
@@ -146,6 +156,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (error) {
           const friendlyMsg = translateSupabaseAuthError(error.message);
           if (!silent) {
+            setSupabaseAuthUser(null);
             setSupabaseSessionPayload(null);
             setAuthError(friendlyMsg);
             return null;
@@ -154,10 +165,12 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
 
         if (!session?.user) {
+          setSupabaseAuthUser(null);
           setSupabaseSessionPayload(null);
           return null;
         }
 
+        setSupabaseAuthUser(session.user);
         const payload = await loadAuthenticatedUserState(session.user);
         if (reqId !== authRequestSeqRef.current) return null;
 
@@ -208,8 +221,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       if (event === 'SIGNED_OUT' || !session?.user) {
         authRequestSeqRef.current += 1;
+        setSupabaseAuthUser(null);
         setSupabaseSessionPayload(null);
         setAuthError(null);
+        setIsPasswordRecovery(false);
         setIsAuthLoading(false);
         return;
       }
@@ -219,6 +234,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         event === 'USER_UPDATED' ||
         event === 'PASSWORD_RECOVERY'
       ) {
+        setSupabaseAuthUser(session.user);
         // Diferir consulta async fuera del callback síncrono de onAuthStateChange
         setTimeout(() => {
           if (mounted) {
@@ -305,6 +321,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     return currentUser ? currentUser.account_status : null;
   }, [currentUser, isSupabaseAuth, supabaseSessionPayload]);
+
+  const hasSupabaseAuthSession = isSupabaseAuth && supabaseAuthUser !== null;
+
+  const authPasswordStatus = useMemo(
+    () => getUserPasswordAuthStatus(supabaseAuthUser),
+    [supabaseAuthUser]
+  );
 
   const unreadNotificationsCount = useMemo(() => {
     if (isSupabaseAuth) return 0;
@@ -410,6 +433,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     async (input: { email: string; password: string }) => {
       setAuthError(null);
       const payload = await signInWithSupabasePassword(input);
+      setSupabaseAuthUser(payload.user);
       setSupabaseSessionPayload(payload);
       setIsPasswordRecovery(false);
       return payload;
@@ -433,6 +457,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     },
     []
   );
+
+  const handleResendSignupConfirmation = useCallback(async (email: string) => {
+    await resendSignupConfirmation(email);
+  }, []);
+
+  const handleRequestPasswordReauthentication = useCallback(async () => {
+    await requestPasswordReauthentication();
+  }, []);
 
   const updateSupabaseProfile = useCallback(
     async (input: { fullName: string; avatarUrl: string }) => {
@@ -495,10 +527,21 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [supabaseSessionPayload]
   );
 
-  const handleUpdateSupabasePassword = useCallback(async (newPassword: string) => {
-    await updateSupabasePassword(newPassword);
-    setIsPasswordRecovery(false);
-  }, []);
+  const handleUpdateSupabasePassword = useCallback(
+    async (newPassword: string, nonce?: string) => {
+      await updateSupabasePassword(newPassword, nonce);
+      setIsPasswordRecovery(false);
+      try {
+        const { data } = await getSupabaseClient().auth.getSession();
+        if (data.session?.user) {
+          setSupabaseAuthUser(data.session.user);
+        }
+      } catch {
+        // ignore best-effort refresh
+      }
+    },
+    []
+  );
 
   const logout = useCallback(async () => {
     authRequestSeqRef.current += 1;
@@ -514,6 +557,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (isSupabaseAuth) {
       await signOutSupabase();
       clearSupabaseCaches();
+      setSupabaseAuthUser(null);
       setSupabaseSessionPayload(null);
       setAuthError(null);
       setIsPasswordRecovery(false);
@@ -568,6 +612,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         currentUser,
         currentPermissions,
         membershipStatus,
+        hasSupabaseAuthSession,
+        authPasswordStatus,
         isPasswordRecovery,
         unreadNotificationsCount,
         isSaving: mutation.isPending,
@@ -578,8 +624,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         loginWithSupabase,
         loginWithGoogle,
         registerWithSupabase,
+        resendSignupConfirmation: handleResendSignupConfirmation,
         refreshAuthSession,
         sendSupabasePasswordReset,
+        requestPasswordReauthentication: handleRequestPasswordReauthentication,
         updateSupabasePassword: handleUpdateSupabasePassword,
         updateSupabaseProfile,
         updateSupabasePreferences,

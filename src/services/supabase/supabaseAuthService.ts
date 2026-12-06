@@ -20,22 +20,126 @@ export interface SupabaseAuthSessionPayload {
   permissions: PermissionAssignment[];
 }
 
+export const PASSWORD_MIN_LENGTH = 8;
+export const EMAIL_RESEND_COOLDOWN_SECONDS = 60;
+
+export interface UserPasswordAuthStatus {
+  hasEmailPassword: boolean;
+  hasGoogle: boolean;
+  isGoogleOnly: boolean;
+}
+
+export function validatePasswordRule(password: string): string | null {
+  if (password.length < PASSWORD_MIN_LENGTH) {
+    return `La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres.`;
+  }
+  return null;
+}
+
+export function validatePasswordWithConfirmation(
+  password: string,
+  confirmPassword: string
+): string | null {
+  const ruleError = validatePasswordRule(password);
+  if (ruleError) return ruleError;
+  if (password !== confirmPassword) {
+    return 'Las contraseñas no coinciden.';
+  }
+  return null;
+}
+
+export function isReauthenticationRequiredError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('reauthentication_needed') ||
+    lower.includes('requires reauthentication') ||
+    lower.includes('reauth_nonce_missing') ||
+    lower.includes('código de 8 dígitos')
+  );
+}
+
+export function getUserPasswordAuthStatus(
+  user: User | null | undefined
+): UserPasswordAuthStatus {
+  if (!user) {
+    return { hasEmailPassword: false, hasGoogle: false, isGoogleOnly: false };
+  }
+  const identityProviders = Array.isArray(user.identities)
+    ? user.identities
+        .map((id) => (typeof id.provider === 'string' ? id.provider.toLowerCase() : ''))
+        .filter(Boolean)
+    : [];
+  const rawAppProviders = (user.app_metadata as Record<string, unknown> | undefined)?.providers;
+  const appProviders = Array.isArray(rawAppProviders)
+    ? rawAppProviders
+        .map((p) => (typeof p === 'string' ? p.toLowerCase() : ''))
+        .filter(Boolean)
+    : [];
+  const singleProvider =
+    typeof (user.app_metadata as Record<string, unknown> | undefined)?.provider === 'string'
+      ? String((user.app_metadata as Record<string, unknown>).provider).toLowerCase()
+      : '';
+
+  const allProviders = new Set<string>([
+    ...identityProviders,
+    ...appProviders,
+    ...(singleProvider ? [singleProvider] : []),
+  ]);
+
+  const hasEmailPassword = allProviders.has('email');
+  const hasGoogle = allProviders.has('google');
+  return {
+    hasEmailPassword,
+    hasGoogle,
+    isGoogleOnly: hasGoogle && !hasEmailPassword,
+  };
+}
+
 export function translateSupabaseAuthError(message: string): string {
   const lower = message.toLowerCase();
-  if (lower.includes('invalid login credentials')) {
+  if (lower.includes('invalid login credentials') || lower.includes('invalid_credentials')) {
     return 'Correo o contraseña incorrectos.';
   }
-  if (lower.includes('email not confirmed')) {
+  if (lower.includes('email not confirmed') || lower.includes('email_not_confirmed')) {
     return 'Debes verificar tu correo electrónico antes de iniciar sesión.';
   }
-  if (lower.includes('user already registered') || lower.includes('already been registered')) {
+  if (
+    lower.includes('user already registered') ||
+    lower.includes('already been registered') ||
+    lower.includes('user_already_exists') ||
+    lower.includes('email_exists')
+  ) {
     return 'Ya existe una cuenta registrada con este correo electrónico.';
   }
-  if (lower.includes('password should be at least')) {
-    return 'La contraseña debe tener al menos 8 caracteres.';
+  if (lower.includes('password should be at least') || lower.includes('weak_password')) {
+    return `La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres.`;
   }
-  if (lower.includes('new password should be different')) {
+  if (
+    lower.includes('new password should be different') ||
+    lower.includes('same_password') ||
+    lower.includes('different from the old password')
+  ) {
     return 'La nueva contraseña debe ser distinta a la contraseña actual.';
+  }
+  if (
+    lower.includes('reauthentication_needed') ||
+    lower.includes('requires reauthentication')
+  ) {
+    return 'Por seguridad, debes verificar tu identidad con el código de 8 dígitos enviado a tu correo antes de actualizar tu contraseña.';
+  }
+  if (
+    lower.includes('reauthentication_not_valid') ||
+    lower.includes('reauth_nonce_missing') ||
+    lower.includes('invalid nonce')
+  ) {
+    return 'El código de verificación de 8 dígitos es incorrecto o expiró. Solicita un nuevo código e intenta nuevamente.';
+  }
+  if (
+    lower.includes('otp_expired') ||
+    lower.includes('email link is invalid or has expired') ||
+    lower.includes('token has expired')
+  ) {
+    return 'El enlace o código de verificación expiró o ya fue utilizado. Solicita uno nuevo.';
   }
   if (
     lower.includes('access_denied') ||
@@ -49,9 +153,11 @@ export function translateSupabaseAuthError(message: string): string {
   }
   if (
     lower.includes('provider is not enabled') ||
-    lower.includes('unsupported provider')
+    lower.includes('unsupported provider') ||
+    lower.includes('provider_disabled') ||
+    lower.includes('email_provider_disabled')
   ) {
-    return 'El inicio de sesión con Google aún no está habilitado en el servidor de autenticación.';
+    return 'Este método de autenticación aún no está habilitado en el servidor.';
   }
   if (
     lower.includes('org_internal') ||
@@ -65,6 +171,22 @@ export function translateSupabaseAuthError(message: string): string {
     return 'Tu cuenta de Google no está autorizada para acceder en este entorno o la aplicación se encuentra en modo de pruebas. Comunícate con la administración.';
   }
   if (
+    lower.includes('auth session missing') ||
+    lower.includes('session_not_found') ||
+    lower.includes('session_expired') ||
+    lower.includes('refresh_token_not_found') ||
+    lower.includes('jwt expired') ||
+    lower.includes('bad_jwt') ||
+    lower.includes('invalid_grant') ||
+    lower.includes('flow_state_not_found') ||
+    lower.includes('flow_state_expired') ||
+    lower.includes('bad_code_verifier') ||
+    lower.includes('code verifier') ||
+    lower.includes('pkce')
+  ) {
+    return 'Tu sesión o enlace de autenticación expiró, ya fue utilizado o debe abrirse en el mismo navegador donde lo solicitaste.';
+  }
+  if (
     lower.includes('unable to exchange external code') ||
     lower.includes('bad_oauth_state') ||
     lower.includes('oauth state') ||
@@ -75,22 +197,26 @@ export function translateSupabaseAuthError(message: string): string {
     lower.includes('implicit grant') ||
     lower.includes('not a valid pkce')
   ) {
-    return 'Ocurrió un problema durante el retorno desde Google. Por favor intenta iniciar sesión nuevamente.';
+    return 'Ocurrió un problema durante el retorno desde Google. Por favor intenta nuevamente.';
   }
   if (
-    lower.includes('auth session missing') ||
-    lower.includes('session_not_found') ||
-    lower.includes('refresh_token_not_found') ||
-    lower.includes('jwt expired') ||
-    lower.includes('token has expired') ||
-    lower.includes('invalid_grant') ||
-    lower.includes('code verifier') ||
-    lower.includes('pkce')
+    lower.includes('over_email_send_rate_limit') ||
+    lower.includes('over_request_rate_limit') ||
+    lower.includes('email rate limit') ||
+    lower.includes('rate limit') ||
+    lower.includes('too many requests') ||
+    lower.includes('for security purposes, you can only request this after')
   ) {
-    return 'Tu sesión o enlace de autenticación expiró. Inicia sesión nuevamente.';
+    return 'Se alcanzó temporalmente el límite de envíos o intentos. Espera al menos 60 segundos antes de volver a intentarlo.';
   }
-  if (lower.includes('rate limit') || lower.includes('too many requests')) {
-    return 'Demasiados intentos en poco tiempo. Espera unos minutos antes de volver a intentar.';
+  if (
+    lower.includes('email_address_not_authorized') ||
+    lower.includes('email_address_invalid') ||
+    lower.includes('error sending') ||
+    lower.includes('smtp') ||
+    lower.includes('unexpected_failure')
+  ) {
+    return 'El proveedor de correo no pudo procesar este envío en este momento. Revisa la dirección ingresada, espera unos minutos o contacta a la administración.';
   }
   if (
     lower.includes('network') ||
@@ -106,14 +232,26 @@ export function translateSupabaseAuthError(message: string): string {
   return 'No fue posible completar la autenticación. Intenta nuevamente en unos momentos.';
 }
 
-export function buildGoogleOAuthRedirectUrl(origin?: string): string {
+function resolveCleanOrigin(origin?: string): string {
   const rawOrigin =
     origin ?? (typeof window !== 'undefined' ? window.location.origin : '');
   const cleanOrigin = rawOrigin.trim().replace(/\/+$/, '');
   if (!cleanOrigin) {
-    throw new Error('No fue posible determinar el origen actual para iniciar sesión.');
+    throw new Error('No fue posible determinar el origen actual de la aplicación.');
   }
-  return `${cleanOrigin}/login`;
+  return cleanOrigin;
+}
+
+export function buildSignupEmailRedirectUrl(origin?: string): string {
+  return `${resolveCleanOrigin(origin)}/login`;
+}
+
+export function buildPasswordResetRedirectUrl(origin?: string): string {
+  return `${resolveCleanOrigin(origin)}/restablecer-contrasena`;
+}
+
+export function buildGoogleOAuthRedirectUrl(origin?: string): string {
+  return `${resolveCleanOrigin(origin)}/login`;
 }
 
 export function buildGoogleOAuthOptions(origin?: string): {
@@ -130,7 +268,7 @@ export function buildGoogleOAuthOptions(origin?: string): {
   };
 }
 
-export function hasOAuthCallbackParams(search: string, hash: string): boolean {
+export function hasAuthCallbackParams(search: string, hash: string): boolean {
   const searchParams = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
   const hashParams = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
   const callbackKeys = [
@@ -140,11 +278,23 @@ export function hasOAuthCallbackParams(search: string, hash: string): boolean {
     'error_description',
     'access_token',
     'refresh_token',
+    'token_hash',
+    'type',
   ];
   return callbackKeys.some((k) => searchParams.has(k) || hashParams.has(k));
 }
 
-export function extractOAuthCallbackError(search: string, hash: string): string | null {
+export const hasOAuthCallbackParams = hasAuthCallbackParams;
+
+export function isPasswordRecoveryCallbackParams(search: string, hash: string): boolean {
+  const searchParams = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const hashParams = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
+  return (
+    searchParams.get('type') === 'recovery' || hashParams.get('type') === 'recovery'
+  );
+}
+
+export function extractAuthCallbackError(search: string, hash: string): string | null {
   const searchParams = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
   const hashParams = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
   const rawParts = [
@@ -159,6 +309,8 @@ export function extractOAuthCallbackError(search: string, hash: string): string 
   if (rawParts.length === 0) return null;
   return translateSupabaseAuthError(rawParts.join(' '));
 }
+
+export const extractOAuthCallbackError = extractAuthCallbackError;
 
 function readDisplayNameFallback(user: User): string {
   const meta = user.user_metadata as Record<string, unknown> | undefined;
@@ -360,7 +512,12 @@ export async function signUpWithSupabase(params: {
   fullName: string;
   email: string;
   password: string;
+  origin?: string;
 }): Promise<{ needsEmailConfirmation: boolean }> {
+  const ruleError = validatePasswordRule(params.password);
+  if (ruleError) {
+    throw new Error(ruleError);
+  }
   const client = getSupabaseClient();
   const { data, error } = await client.auth.signUp({
     email: params.email.trim().toLowerCase(),
@@ -369,7 +526,7 @@ export async function signUpWithSupabase(params: {
       data: {
         full_name: params.fullName.trim(),
       },
-      emailRedirectTo: `${window.location.origin}/login`,
+      emailRedirectTo: buildSignupEmailRedirectUrl(params.origin),
     },
   });
 
@@ -384,6 +541,27 @@ export async function signUpWithSupabase(params: {
   return {
     needsEmailConfirmation: !data.session,
   };
+}
+
+export async function resendSignupConfirmation(
+  email: string,
+  origin?: string
+): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('Ingresa un correo electrónico válido para reenviar la confirmación.');
+  }
+  const client = getSupabaseClient();
+  const { error } = await client.auth.resend({
+    type: 'signup',
+    email: cleanEmail,
+    options: {
+      emailRedirectTo: buildSignupEmailRedirectUrl(origin),
+    },
+  });
+  if (error) {
+    throw new Error(translateSupabaseAuthError(error.message));
+  }
 }
 
 export async function signInWithSupabasePassword(params: {
@@ -418,21 +596,50 @@ export async function signOutSupabase(): Promise<void> {
   }
 }
 
-export async function sendSupabasePasswordReset(email: string): Promise<void> {
+export async function sendSupabasePasswordReset(
+  email: string,
+  origin?: string
+): Promise<void> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('Ingresa un correo electrónico válido.');
+  }
   const client = getSupabaseClient();
-  const { error } = await client.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
-    redirectTo: `${window.location.origin}/reset-password`,
+  const { error } = await client.auth.resetPasswordForEmail(cleanEmail, {
+    redirectTo: buildPasswordResetRedirectUrl(origin),
   });
+  if (error) {
+    const lower = error.message.toLowerCase();
+    // Nunca revelar si el correo existe o no en la base de usuarios
+    if (lower.includes('user_not_found') || lower.includes('user not found')) {
+      return;
+    }
+    throw new Error(translateSupabaseAuthError(error.message));
+  }
+}
+
+export async function requestPasswordReauthentication(): Promise<void> {
+  const client = getSupabaseClient();
+  const { error } = await client.auth.reauthenticate();
   if (error) {
     throw new Error(translateSupabaseAuthError(error.message));
   }
 }
 
-export async function updateSupabasePassword(newPassword: string): Promise<void> {
+export async function updateSupabasePassword(
+  newPassword: string,
+  nonce?: string
+): Promise<void> {
+  const ruleError = validatePasswordRule(newPassword);
+  if (ruleError) {
+    throw new Error(ruleError);
+  }
   const client = getSupabaseClient();
-  const { error } = await client.auth.updateUser({
-    password: newPassword,
-  });
+  const cleanNonce = nonce?.trim();
+  const payload = cleanNonce
+    ? { password: newPassword, nonce: cleanNonce }
+    : { password: newPassword };
+  const { error } = await client.auth.updateUser(payload);
   if (error) {
     throw new Error(translateSupabaseAuthError(error.message));
   }

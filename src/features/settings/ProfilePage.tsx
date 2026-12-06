@@ -1,6 +1,20 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { LogOut, RefreshCw, RotateCcw, Save, User } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  LogOut,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { usePlatform } from '../../contexts/PlatformContext';
@@ -8,7 +22,13 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
 import { getUserRoleSummaryLabels } from '../../services/permissions';
-import { isValidHttpUrlOrEmpty } from '../../services/supabase/supabaseAuthService';
+import {
+  EMAIL_RESEND_COOLDOWN_SECONDS,
+  PASSWORD_MIN_LENGTH,
+  isReauthenticationRequiredError,
+  isValidHttpUrlOrEmpty,
+  validatePasswordWithConfirmation,
+} from '../../services/supabase/supabaseAuthService';
 import type { ThemePreference } from '../../types/domain';
 
 export const ProfilePage: React.FC = () => {
@@ -16,6 +36,7 @@ export const ProfilePage: React.FC = () => {
     db,
     currentUser,
     currentPermissions,
+    authPasswordStatus,
     isDemoMode,
     isSupabaseAuth,
     isSupabaseMinistries,
@@ -23,6 +44,8 @@ export const ProfilePage: React.FC = () => {
     updateDatabase,
     updateSupabaseProfile,
     updateSupabasePreferences,
+    requestPasswordReauthentication,
+    updateSupabasePassword,
     resetDemoData,
     loadEmptyOrganization,
   } = usePlatform();
@@ -47,6 +70,28 @@ export const ProfilePage: React.FC = () => {
   const [signingOut, setSigningOut] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [confirmEmptyOpen, setConfirmEmptyOpen] = useState(false);
+
+  // Estado de seguridad y contraseña
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
+  const [requiresReauthNonce, setRequiresReauthNonce] = useState(false);
+  const [reauthNonce, setReauthNonce] = useState('');
+  const [reauthCooldown, setReauthCooldown] = useState(0);
+  const [requestingNonce, setRequestingNonce] = useState(false);
+  const [updatingPassword, setUpdatingPassword] = useState(false);
+  const [securityError, setSecurityError] = useState<string | null>(null);
+  const [securitySuccess, setSecuritySuccess] = useState<string | null>(null);
+  const securityInFlightRef = useRef(false);
+
+  useEffect(() => {
+    if (reauthCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setReauthCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [reauthCooldown]);
 
   useEffect(() => {
     if (currentUser) {
@@ -225,8 +270,119 @@ export const ProfilePage: React.FC = () => {
     }
   };
 
+  const handleRequestReauthCode = async () => {
+    if (!isSupabaseAuth || requestingNonce || reauthCooldown > 0) return;
+    setSecurityError(null);
+    setRequestingNonce(true);
+    try {
+      await requestPasswordReauthentication();
+      setRequiresReauthNonce(true);
+      setReauthCooldown(EMAIL_RESEND_COOLDOWN_SECONDS);
+      showToast(
+        'Código de verificación enviado',
+        'success',
+        'Revisa tu correo electrónico (y carpeta de spam) para obtener el código de 8 dígitos.'
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No se pudo solicitar el código de verificación de 8 dígitos.';
+      setSecurityError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setRequestingNonce(false);
+    }
+  };
+
+  const handleSecuritySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isSupabaseAuth || securityInFlightRef.current) return;
+
+    setSecurityError(null);
+    setSecuritySuccess(null);
+
+    const validationError = validatePasswordWithConfirmation(newPassword, confirmNewPassword);
+    if (validationError) {
+      setSecurityError(validationError);
+      showToast(validationError, 'error');
+      return;
+    }
+
+    if (requiresReauthNonce && !reauthNonce.trim()) {
+      const msg = 'Ingresa el código de verificación de 8 dígitos enviado a tu correo.';
+      setSecurityError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+
+    securityInFlightRef.current = true;
+    setUpdatingPassword(true);
+    try {
+      await updateSupabasePassword(
+        newPassword,
+        requiresReauthNonce ? reauthNonce.trim() : undefined
+      );
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setReauthNonce('');
+      setRequiresReauthNonce(false);
+      const successMsg = authPasswordStatus.isGoogleOnly
+        ? 'Contraseña de acceso establecida correctamente. Puedes seguir entrando con Google o usar tu correo y contraseña; tu sesión actual se mantiene activa.'
+        : 'Contraseña actualizada correctamente. Tu sesión actual y tus permisos permanecen activos.';
+      setSecuritySuccess(successMsg);
+      showToast(
+        authPasswordStatus.isGoogleOnly
+          ? 'Contraseña establecida correctamente.'
+          : 'Contraseña actualizada correctamente.',
+        'success'
+      );
+    } catch (err) {
+      const rawMsg =
+        err instanceof Error ? err.message : 'No se pudo actualizar la contraseña.';
+
+      if (isReauthenticationRequiredError(rawMsg) && !requiresReauthNonce) {
+        setRequiresReauthNonce(true);
+        if (reauthCooldown <= 0) {
+          setRequestingNonce(true);
+          try {
+            await requestPasswordReauthentication();
+            setReauthCooldown(EMAIL_RESEND_COOLDOWN_SECONDS);
+            setSecurityError(
+              'Por seguridad, enviamos un código de verificación de 8 dígitos a tu correo electrónico. Ingrésalo abajo para confirmar el cambio de contraseña.'
+            );
+            showToast(
+              'Verificación requerida',
+              'info',
+              'Enviamos un código de 8 dígitos a tu correo para confirmar el cambio.'
+            );
+          } catch (reauthErr) {
+            setSecurityError(
+              reauthErr instanceof Error
+                ? reauthErr.message
+                : 'Se requiere verificar tu identidad, pero no pudimos enviar el código en este momento.'
+            );
+          } finally {
+            setRequestingNonce(false);
+          }
+        } else {
+          setSecurityError(
+            'Ingresa el código de verificación de 8 dígitos ya enviado a tu correo electrónico.'
+          );
+        }
+      } else {
+        setSecurityError(rawMsg);
+        showToast(rawMsg, 'error');
+      }
+    } finally {
+      setUpdatingPassword(false);
+      securityInFlightRef.current = false;
+    }
+  };
+
   const safeAvatarPreview =
     avatarUrl.trim() && isValidHttpUrlOrEmpty(avatarUrl) ? avatarUrl.trim() : null;
+  const meetsSecurityMinLength = newPassword.length >= PASSWORD_MIN_LENGTH;
 
   return (
     <AppShell
@@ -548,6 +704,236 @@ export const ProfilePage: React.FC = () => {
                   className="rounded text-light-primary"
                 />
               </label>
+            </>
+          )}
+        </section>
+
+        {/* Seguridad y contraseña */}
+        <section
+          id="seguridad"
+          className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md scroll-mt-20"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-gutter-xs">
+              <ShieldCheck className="w-5 h-5 text-light-primary shrink-0" />
+              <h2 className="font-title text-title-md">
+                {authPasswordStatus.isGoogleOnly
+                  ? 'Seguridad y contraseña de acceso'
+                  : 'Seguridad y cambio de contraseña'}
+              </h2>
+            </div>
+            {isSupabaseAuth && (
+              <span className="px-gutter-sm py-0.5 rounded bg-light-success-container dark:bg-dark-success-container text-label-sm font-label text-light-on-success-container dark:text-dark-on-success-container">
+                Supabase Auth
+              </span>
+            )}
+          </div>
+
+          {!isSupabaseAuth ? (
+            <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+              La administración y actualización de contraseñas reales se habilita únicamente cuando la aplicación opera conectada a Supabase Auth.
+            </p>
+          ) : (
+            <>
+              <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/60 dark:bg-dark-surface/60 p-gutter-sm text-label-md text-light-on-surface-muted dark:text-zinc-300 flex flex-col gap-1">
+                {authPasswordStatus.isGoogleOnly ? (
+                  <>
+                    <p className="font-label text-light-on-surface dark:text-dark-on-surface">
+                      Cuenta iniciada con Google OAuth (sin contraseña local configurada)
+                    </p>
+                    <p>
+                      Puedes establecer una contraseña de acceso adicional para tu correo{' '}
+                      <strong>{currentUser.email}</strong>. Tu acceso mediante Google seguirá funcionando igual y tus permisos no cambian.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-label text-light-on-surface dark:text-dark-on-surface">
+                      Protección de cambio seguro de contraseña activa
+                    </p>
+                    <p>
+                      Define una nueva contraseña de al menos {PASSWORD_MIN_LENGTH} caracteres. Si Supabase solicita reautenticación por antigüedad de sesión, te enviaremos un código temporal de 8 dígitos a tu correo para confirmar el cambio.
+                    </p>
+                  </>
+                )}
+              </div>
+
+              {securityError && (
+                <div
+                  role="alert"
+                  className="rounded border border-light-error bg-light-error-container/30 text-light-on-error-container p-gutter-sm flex items-start gap-gutter-xs text-label-md"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-light-error" />
+                  <span>{securityError}</span>
+                </div>
+              )}
+
+              {securitySuccess && (
+                <div
+                  role="status"
+                  className="rounded border border-light-success bg-light-success-container/30 text-light-on-success-container p-gutter-sm flex items-start gap-gutter-xs text-label-md"
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-light-success" />
+                  <span>{securitySuccess}</span>
+                </div>
+              )}
+
+              <form onSubmit={(e) => void handleSecuritySubmit(e)} className="flex flex-col gap-gutter-md" noValidate>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                  <div className="flex flex-col gap-gutter-xs">
+                    <label htmlFor="profile-new-password" className="font-label text-label-md">
+                      Nueva contraseña
+                    </label>
+                    <div className="relative flex items-center">
+                      <Lock className="w-4 h-4 absolute left-3 text-light-on-surface-muted pointer-events-none" />
+                      <input
+                        id="profile-new-password"
+                        type={showNewPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        required
+                        placeholder={`Mínimo ${PASSWORD_MIN_LENGTH} caracteres`}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        className="w-full rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface pl-10 pr-10 py-gutter-xs text-body-md"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword((prev) => !prev)}
+                        aria-label="Mostrar u ocultar nueva contraseña"
+                        className="absolute right-3 text-light-on-surface-muted hover:text-light-on-surface"
+                      >
+                        {showNewPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-gutter-xs">
+                    <label htmlFor="profile-confirm-password" className="font-label text-label-md">
+                      Confirmar nueva contraseña
+                    </label>
+                    <div className="relative flex items-center">
+                      <Lock className="w-4 h-4 absolute left-3 text-light-on-surface-muted pointer-events-none" />
+                      <input
+                        id="profile-confirm-password"
+                        type={showConfirmNewPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        required
+                        placeholder="Repite tu nueva contraseña"
+                        value={confirmNewPassword}
+                        onChange={(e) => setConfirmNewPassword(e.target.value)}
+                        className="w-full rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface pl-10 pr-10 py-gutter-xs text-body-md"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmNewPassword((prev) => !prev)}
+                        aria-label="Mostrar u ocultar confirmación de nueva contraseña"
+                        className="absolute right-3 text-light-on-surface-muted hover:text-light-on-surface"
+                      >
+                        {showConfirmNewPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 text-label-sm text-light-on-surface-muted dark:text-zinc-300">
+                  <Check
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      meetsSecurityMinLength
+                        ? 'text-light-success dark:text-dark-success'
+                        : 'text-light-on-surface-muted opacity-40'
+                    }`}
+                  />
+                  <span>
+                    Mínimo {PASSWORD_MIN_LENGTH} caracteres (admite contraseñas largas y pegado desde gestores).
+                  </span>
+                </div>
+
+                {requiresReauthNonce && (
+                  <div className="rounded-lg border border-light-primary bg-light-primary-container/20 dark:bg-dark-primary-container/20 p-gutter-md flex flex-col gap-gutter-sm">
+                    <div className="flex items-center gap-gutter-xs font-title text-title-md text-light-on-surface dark:text-dark-on-surface">
+                      <KeyRound className="w-4 h-4 text-light-primary shrink-0" />
+                      <span>Verificación con código de 8 dígitos</span>
+                    </div>
+                    <p className="text-label-md text-light-on-surface-muted dark:text-zinc-300">
+                      Ingresa el <strong>código temporal de 8 dígitos</strong> enviado a{' '}
+                      <strong>{currentUser.email}</strong> (revisa también spam).{' '}
+                      <strong>No escribas tu contraseña en este campo.</strong>
+                    </p>
+                    <div className="flex flex-col sm:flex-row gap-gutter-sm">
+                      <input
+                        id="profile-reauth-nonce"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        placeholder="Código de 8 dígitos"
+                        value={reauthNonce}
+                        onChange={(e) => setReauthNonce(e.target.value.replace(/\s+/g, ''))}
+                        className="flex-1 rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md tracking-wider"
+                      />
+                      <button
+                        type="button"
+                        disabled={requestingNonce || reauthCooldown > 0}
+                        onClick={() => void handleRequestReauthCode()}
+                        className="inline-flex items-center justify-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md hover:bg-light-surface-subtle dark:hover:bg-dark-surface disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-4 h-4 ${requestingNonce ? 'animate-spin' : ''}`} />
+                        <span>
+                          {requestingNonce
+                            ? 'Enviando...'
+                            : reauthCooldown > 0
+                            ? `Reenviar en ${reauthCooldown}s`
+                            : 'Reenviar código'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {requiresReauthNonce ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRequiresReauthNonce(false);
+                        setReauthNonce('');
+                        setSecurityError(null);
+                      }}
+                      className="font-label text-label-md text-light-on-surface-muted hover:text-light-on-surface underline underline-offset-4"
+                    >
+                      Cancelar verificación temporal
+                    </button>
+                  ) : (
+                    <span className="text-label-sm text-light-on-surface-muted">
+                      ¿Olvidaste tu contraseña actual? Usa «¿Olvidaste tu contraseña?» al iniciar sesión.
+                    </span>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={updatingPassword || requestingNonce}
+                    className="inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-50"
+                  >
+                    <Lock className="w-4 h-4" />
+                    <span>
+                      {updatingPassword
+                        ? 'Actualizando...'
+                        : requiresReauthNonce
+                        ? 'Confirmar actualización de contraseña'
+                        : authPasswordStatus.isGoogleOnly
+                        ? 'Establecer contraseña de acceso'
+                        : 'Cambiar contraseña'}
+                    </span>
+                  </button>
+                </div>
+              </form>
             </>
           )}
         </section>

@@ -165,6 +165,8 @@ Cuando Viña Connect pase desde `https://vina-2.onrender.com` a su dominio insti
      - `https://<nuevo-dominio-chile>`
      - `https://<nuevo-dominio-chile>/`
      - `https://<nuevo-dominio-chile>/login`
+     - `https://<nuevo-dominio-chile>/restablecer-contrasena`
+     - `https://<nuevo-dominio-chile>/reset-password`
    - Retirar `https://vina-2.onrender.com*` una vez completado el corte de tráfico.
 3. **Google Cloud -> Google Auth Platform:**
    - **No cambies** la URI de redirección autorizada `https://gijxteiknjdabjkjbndw.supabase.co/auth/v1/callback` (Supabase continúa recibiendo el callback de Google).

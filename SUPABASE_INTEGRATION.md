@@ -26,11 +26,11 @@ Este documento describe la arquitectura híbrida implementada para conectar **Vi
 
 ## 2. Flujo Real de Autenticación y Autorización (`src/services/supabase/supabaseAuthService.ts`)
 
-### A. Registro (`signUpWithSupabase`)
-1. El usuario completa nombre completo, correo, contraseña y confirmación en `/registro`.
-2. Se ejecuta `supabase.auth.signUp({ email, password, options: { data: { full_name } } })`.
+### A. Registro y Confirmación de Correo (`signUpWithSupabase` / `resendSignupConfirmation`)
+1. El usuario completa nombre completo, correo, contraseña (mínimo `8` caracteres, sin máximo rígido) y confirmación en `/registro`.
+2. Se ejecuta `supabase.auth.signUp({ email, password, options: { data: { full_name }, emailRedirectTo: '${origin}/login' } })`.
 3. El trigger de PostgreSQL en `auth.users` crea automáticamente las filas en `profiles`, `profile_private` y `organization_memberships` (con `status = 'pending'`). El frontend **no** inserta manualmente en esas tablas.
-4. La interfaz informa al usuario que debe verificar su correo y esperar la validación del administrador.
+4. La interfaz indica revisar spam, aclara que confirmar el correo **no** aprueba la membresía interna automáticamente y ofrece reenvío (`supabase.auth.resend({ type: 'signup' })`) con enfriamiento de `60` segundos en `/registro` y `/verify-email`.
 
 ### B. Inicio de Sesión y Restauración (`signInWithSupabasePassword` / `loadAuthenticatedUserState`)
 1. Se autentica con `supabase.auth.signInWithPassword` o se restaura mediante `supabase.auth.getSession()` y `supabase.auth.onAuthStateChange`.
@@ -45,9 +45,10 @@ Este documento describe la arquitectura híbrida implementada para conectar **Vi
    - Sin fila de membresía -> `/no-membership`
    - `active` -> acceso a `/inicio` y módulos habilitados según `permission` (`organization_admin`, `ministry_leader`, `team_leader`, o servidor común si la lista está vacía).
 
-### C. Recuperación de Contraseña
-- `/recuperar` llama a `supabase.auth.resetPasswordForEmail(..., { redirectTo: '${origin}/reset-password' })`.
-- `/reset-password` escucha `PASSWORD_RECOVERY` / sesión activa y actualiza la contraseña mediante `supabase.auth.updateUser({ password })`.
+### C. Recuperación, Restablecimiento y Cambio Seguro de Contraseña (`docs/AUTH_PASSWORD_RECOVERY.md`)
+- `/forgot-password` y `/recuperar` ejecutan `supabase.auth.resetPasswordForEmail(..., { redirectTo: '${origin}/restablecer-contrasena' })` con respuesta no enumerativa y enfriamiento de `60` segundos.
+- `/restablecer-contrasena` (y alias `/reset-password`) verifica una sesión real emitida por `PASSWORD_RECOVERY` (tras finalizar `isAuthLoading`), limpia parámetros de la URL con `window.history.replaceState`, actualiza la contraseña mediante `supabase.auth.updateUser({ password })` y cierra la sesión temporal con `signOut()`.
+- `/perfil#seguridad` permite cambiar la contraseña o establecerla para usuarios Google-only, integrando `supabase.auth.reauthenticate()` y envío de código temporal de `8` dígitos (`nonce`) cuando **Secure password change** lo requiere.
 
 ### D. Google OAuth
 - `GoogleSignInButton.tsx` en `/login`, `/register` y `/registro` invoca `loginWithGoogle()` -> `signInWithGoogleOAuth()` (`supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: '${window.location.origin}/login', queryParams: { prompt: 'select_account' } } })`).
