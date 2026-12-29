@@ -36,16 +36,16 @@ export function getInstitutionalConfig(): InstitutionalConfig {
     privacyContactResponsible:
       rawResponsible || `Administración General · ${MAIN_ORGANIZATION_NAME}`,
     institutionalDomainNote:
-      'Operando temporalmente en Render Static Site mientras se completa la configuración del dominio institucional definitivo en Chile.',
+      'Viña Connect está disponible en https://vinaconnect.cl, plataforma oficial de coordinación de servicios de la Iglesia Viña Los Ángeles.',
     hostingSummary:
-      'Render Static Site (distribución estática de interfaz web y shell PWA), Supabase (base de datos PostgreSQL, autenticación y almacenamiento de registros) y Resend (motor de correos transaccionales preparado en backend en modo de pruebas / desactivado por defecto).',
-    lastUpdatedDate: '5 de diciembre de 2026',
+      'cPanelHost Chile (alojamiento de la interfaz web y recursos PWA en https://vinaconnect.cl mediante HTTPS), Supabase (base de datos PostgreSQL, autenticación y almacenamiento de registros en infraestructura externa) y Resend (motor de correos transaccionales preparado en backend en modo de pruebas / desactivado por defecto).',
+    lastUpdatedDate: '29 de diciembre de 2026',
     pendingApprovalItems: [
       'Correo electrónico institucional oficial dedicado para consultas de privacidad, rectificación y solicitudes de eliminación de cuentas.',
       'Designación formal de la persona encargada o comité responsable ante titulares de datos en Iglesia Viña Los Ángeles.',
       'Definición oficial de plazos máximos de retención y criterio de archivo histórico para ex-servidores o cuentas dadas de baja.',
       'Revisión final del texto legal por la dirección administrativa de la iglesia conforme a la Ley N.º 19.628 y la entrada en vigencia gradual de la Ley N.º 21.719 en Chile.',
-      'Confirmación de la fecha de transición desde etapa de pruebas hacia operación regular y dominio web institucional definitivo en Chile.',
+      'Confirmación de la fecha de transición desde la etapa de pruebas controladas hacia operación regular.',
     ],
   };
 }

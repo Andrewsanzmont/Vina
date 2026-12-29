@@ -86,4 +86,56 @@ describe('Viña Connect — Identidad institucional y páginas públicas legales
     expect(brandSrc).toContain('Church');
     expect(brandSrc).toMatch(/rounded-(lg|xl)/);
   });
+
+  it('6. Configuración institucional y páginas públicas identifican vinaconnect.cl y cPanelHost Chile sin referencias obsoletas a Render ni migración de dominio', () => {
+    const info = getInstitutionalConfig();
+    expect(info.institutionalDomainNote).toBe(
+      'Viña Connect está disponible en https://vinaconnect.cl, plataforma oficial de coordinación de servicios de la Iglesia Viña Los Ángeles.'
+    );
+    expect(info.hostingSummary).toContain('cPanelHost Chile');
+    expect(info.hostingSummary).toContain('https://vinaconnect.cl');
+    expect(info.hostingSummary).toContain('Supabase');
+    expect(info.hostingSummary).toContain('infraestructura externa');
+    expect(info.hostingSummary).toContain('Resend');
+    expect(info.hostingSummary).toContain('desactivado por defecto');
+    expect(info.hostingSummary).not.toMatch(/Render Static Site|vina-2\.onrender\.com/i);
+    expect(info.lastUpdatedDate).toBe('29 de diciembre de 2026');
+    expect(info.platformStage).toBe('Etapa de pruebas controladas');
+    expect(
+      info.pendingApprovalItems.some((item) => /dominio/i.test(item))
+    ).toBe(false);
+
+    const privacySrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/features/public/PrivacyPolicyPage.tsx'),
+      'utf8'
+    );
+    expect(privacySrc).toContain('cPanelHost Chile');
+    expect(privacySrc).toContain('https://vinaconnect.cl');
+    expect(privacySrc).toContain('HTTPS');
+    expect(privacySrc).toContain('infraestructura externa');
+    expect(privacySrc).toContain('info.institutionalDomainNote');
+    expect(privacySrc).toContain('modo desactivado / pruebas controladas');
+    expect(privacySrc).not.toMatch(
+      /Render Static Site|vina-2\.onrender\.com|migración futura/i
+    );
+    expect(privacySrc).not.toMatch(/todos los datos personales se almacenan en Chile/i);
+
+    const termsSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/features/public/TermsOfServicePage.tsx'),
+      'utf8'
+    );
+    expect(termsSrc).toContain('https://vinaconnect.cl');
+    expect(termsSrc).toContain('cPanelHost');
+    expect(termsSrc).not.toMatch(
+      /Render Static Site|vina-2\.onrender\.com|migración de dominio/i
+    );
+
+    for (const rel of [
+      'src/features/public/PublicHomePage.tsx',
+      'src/features/public/PublicSiteLayout.tsx',
+    ]) {
+      const content = fs.readFileSync(path.resolve(process.cwd(), rel), 'utf8');
+      expect(content).not.toMatch(/Render Static Site|vina-2\.onrender\.com/i);
+    }
+  });
 });

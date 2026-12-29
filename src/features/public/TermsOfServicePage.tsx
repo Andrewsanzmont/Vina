@@ -144,11 +144,11 @@ export const TermsOfServicePage: React.FC = () => {
           <section className="flex flex-col gap-gutter-xs pt-gutter-md border-t border-light-outline dark:border-dark-outline">
             <h2 className="font-title text-title-lg">09. Disponibilidad del servicio</h2>
             <p className="text-light-on-surface-muted dark:text-dark-on-surface-muted">
-              Durante la actual <strong>{info.platformStage.toLowerCase()}</strong>, el servicio se
-              ofrece según disponibilidad técnica operativa, pudiendo presentar interrupciones
-              programadas, ajustes de arquitectura, migración de dominio hacia hosting en Chile o
-              indisponibilidades temporales atribuibles a infraestructura de terceros (alojamiento
-              estático, Supabase o Google OAuth). No se garantiza disponibilidad continua
+              Durante la actual <strong>{info.platformStage.toLowerCase()}</strong>, el servicio en{' '}
+              <code>https://vinaconnect.cl</code> se ofrece según disponibilidad técnica operativa,
+              pudiendo presentar interrupciones programadas, ajustes de arquitectura o
+              indisponibilidades temporales atribuibles a infraestructura de terceros (cPanelHost
+              Chile, Supabase o Google OAuth). No se garantiza disponibilidad continua
               ininterrumpida ni acuerdos formales de nivel de servicio (SLA).
             </p>
           </section>

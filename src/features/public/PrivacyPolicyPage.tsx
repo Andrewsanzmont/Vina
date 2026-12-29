@@ -193,11 +193,11 @@ export const PrivacyPolicyPage: React.FC = () => {
                 turno o recordatorio según las preferencias del usuario.
               </li>
               <li>
-                <strong>Proveedor de alojamiento web:</strong> la aplicación web estática (incluidos
-                recursos PWA) se distribuye actualmente desde Render Static Site mediante conexión
-                cifrada HTTPS, con migración futura planificada hacia el hosting institucional
-                definitivo en Chile. El servidor estático no almacena bases de datos propias de
-                usuarios.
+                <strong>Proveedor de alojamiento web (cPanelHost Chile):</strong> la interfaz web y
+                los recursos PWA se alojan actualmente en <strong>cPanelHost Chile</strong> (
+                <code>https://vinaconnect.cl</code>) mediante conexión cifrada HTTPS. Este
+                alojamiento distribuye únicamente los archivos de la interfaz y no almacena la base
+                de datos de usuarios, la cual opera en Supabase como infraestructura externa.
               </li>
             </ul>
           </section>
