@@ -61,7 +61,7 @@ jobs:
           test -d dist/assets
           grep -Fqr -- "$VITE_SUPABASE_URL" dist/assets
           grep -Fqr -- "$VITE_SUPABASE_PUBLISHABLE_KEY" dist/assets
-          if grep -rEq 'sb_secret_|GOCSPX-|BEGIN ([A-Z]+ )?PRIVATE KEY|re_[a-zA-Z0-9_]{24,}' dist; then
+          if grep -rEq 'sb_secret_[a-zA-Z0-9_-]|GOCSPX-|BEGIN ([A-Z]+ )?PRIVATE KEY|re_[a-zA-Z0-9_]{24,}' dist; then
             echo "::error::Revisa posibles claves privadas en dist antes de publicar."
             exit 1
           fi
