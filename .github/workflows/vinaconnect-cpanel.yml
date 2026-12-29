@@ -1,3 +1,113 @@
+name: Vina Connect - cPanel
+'on':
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publicar:
+        description: Publicar por FTPS en vinaconnect.cl
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vina-connect-cpanel
+  cancel-in-progress: false
+
+jobs:
+  compilar:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run test
+      - name: Compilar la interfaz con los ocho módulos reales
+        env:
+          VITE_APP_MODE: demo
+          VITE_AUTH_MODE: supabase
+          VITE_USERS_MODE: supabase
+          VITE_MINISTRIES_MODE: supabase
+          VITE_EVENTS_MODE: supabase
+          VITE_PLANNING_MODE: supabase
+          VITE_SERVICES_MODE: supabase
+          VITE_SETTINGS_MODE: supabase
+          VITE_NOTIFICATIONS_MODE: supabase
+          VITE_SUPABASE_URL: https://gijxteiknjdabjkjbndw.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_PRIVACY_CONTACT_EMAIL: ${{ vars.VITE_PRIVACY_CONTACT_EMAIL }}
+          VITE_PRIVACY_CONTACT_RESPONSIBLE: ${{ vars.VITE_PRIVACY_CONTACT_RESPONSIBLE }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VITE_SUPABASE_PUBLISHABLE_KEY" =~ ^sb_publishable_[a-zA-Z0-9_-]+$ ]]; then
+            echo "::error::Revisa la variable pública VITE_SUPABASE_PUBLISHABLE_KEY en GitHub Actions."
+            exit 1
+          fi
+          bun run build
+          test -s dist/index.html
+          test -s dist/sw.js
+          test -s dist/manifest.webmanifest
+          test -d dist/assets
+          grep -Fqr -- "$VITE_SUPABASE_URL" dist/assets
+          grep -Fqr -- "$VITE_SUPABASE_PUBLISHABLE_KEY" dist/assets
+          if grep -rEq 'sb_secret_|GOCSPX-|BEGIN ([A-Z]+ )?PRIVATE KEY|re_[a-zA-Z0-9_]{24,}' dist; then
+            echo "::error::Revisa posibles claves privadas en dist antes de publicar."
+            exit 1
+          fi
+          # El administrador conserva el control de .htaccess en cPanel.
+          if find dist -mindepth 1 \( -type l -o -name '.*' -o -iname '*.php*' -o -iname '*.sql' -o -iname '*.pem' -o -iname '*.map' \) -print -quit | grep -q .; then
+            echo "::error::Hay archivos inesperados en dist. Revisa la carpeta public."
+            exit 1
+          fi
+          printf '%s\n' 'vinaconnect.cl' > dist/vinaconnect-site.txt
+          printf '%s\n' "$GITHUB_SHA" > dist/vinaconnect-version.txt
+      - name: Crear ZIP para extraer en la raíz del sitio
+        uses: actions/upload-artifact@v7
+        with:
+          name: vinaconnect-web
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  publicar:
+    needs: compilar
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && vars.CPANEL_AUTO_DEPLOY == 'true') ||
+       (github.event_name == 'workflow_dispatch' && inputs.publicar == true))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: vinaconnect-web
+          path: dist
+      - name: Subir solo la web mediante FTPS explícito con certificado válido
+        working-directory: dist
+        env:
+          HOST: ${{ secrets.CPANEL_FTPS_HOST }}
+          USER_FTPS: ${{ secrets.CPANEL_FTPS_USER }}
+          PASS_FTPS: ${{ secrets.CPANEL_FTPS_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ || -z "$USER_FTPS" || -z "$PASS_FTPS" ]]; then
+            echo "::error::Faltan los tres secretos FTPS o el host incluye protocolo, puerto o ruta."
+            exit 1
+          fi
+          # La cuenta FTP debe apuntar directamente a la raíz pública de vinaconnect.cl.
+          base="ftp://$HOST:21"
+          ftps() {
             curl --disable --silent --show-error --fail-early --ssl-reqd --tlsv1.2 \
               --connect-timeout 20 --max-time 120 --user "$USER_FTPS:$PASS_FTPS" "$@"
           }
