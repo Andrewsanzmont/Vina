@@ -1,0 +1,43 @@
+            curl --disable --silent --show-error --fail-early --ssl-reqd --tlsv1.2 \
+              --connect-timeout 20 --max-time 120 --user "$USER_FTPS:$PASS_FTPS" "$@"
+          }
+          marker="$(ftps "$base/vinaconnect-site.txt")"
+          if [[ "$marker" != 'vinaconnect.cl' ]]; then
+            echo "::error::La raíz FTP no coincide con la primera instalación manual."
+            exit 1
+          fi
+          test -s index.html && test -s sw.js && test -s vinaconnect-version.txt || exit 1
+          uploads=()
+          while IFS= read -r -d '' file; do
+            file="${file#./}"
+            if [[ ! "$file" =~ ^[a-zA-Z0-9_/-][a-zA-Z0-9_./-]*$ || "$file" == *'/.'* ]]; then
+              echo "::error::Nombre de archivo inesperado en dist."
+              exit 1
+            fi
+            case "$file" in
+              index.html|sw.js|vinaconnect-version.txt|vinaconnect-site.txt) continue ;;
+            esac
+            uploads+=(--upload-file "$file" "$base/$file")
+          done < <(find . -type f -print0)
+          (( ${#uploads[@]} > 0 )) || exit 1
+          ftps --ftp-create-dirs "${uploads[@]}"
+          # Renombrar cada entrada tras completar su transferencia. No se borra el directorio.
+          for file in index.html sw.js vinaconnect-version.txt; do
+            temp="vc-$GITHUB_RUN_ID-$file.tmp"
+            ftps --upload-file "$file" --quote "-RNFR $temp" --quote "-RNTO $file" "$base/$temp"
+          done
+      - name: Comprobar versión publicada y rutas de la aplicación
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          for path in vinaconnect-version.txt login calendario restablecer-contrasena sw.js; do
+            case "$path" in
+              vinaconnect-version.txt|sw.js) check="$path" ;;
+              *) check=index.html ;;
+            esac
+            curl -fsS --max-time 30 --retry 2 "https://vinaconnect.cl/$path?vc=$GITHUB_SHA" -o "$RUNNER_TEMP/vc-web"
+            cmp -s "$check" "$RUNNER_TEMP/vc-web" || {
+              echo "::error::La web ya se transfirió. Revisa la ruta /$path, .htaccess y la caché del hosting."
+              exit 1
+            }
+          done
