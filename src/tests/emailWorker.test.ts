@@ -5,15 +5,22 @@ import {
   buildSafeAppLink,
   buildSyntheticTestJob,
   escapeHtml,
+  formatPublicationPeriod,
   formatSantiagoDate,
   formatSantiagoTime,
   getNextWeekdayInSantiago,
   INSTITUTIONAL_LOGO_URL,
+  isValidUuid,
   renderEmailFromJob,
   resolveEmailTemplateKind,
   TEST_EMAIL_TEMPLATE_CHOICES,
   validateAppPublicUrl,
 } from '../../supabase/functions/_shared/email-templates.ts';
+import {
+  mergeNotificationPreferencesJson,
+  normalizeNotificationPreferences,
+} from '../services/supabase/supabaseAuthService.ts';
+import { formatNotificationTypeLabel } from '../services/supabase/supabaseNotificationsService.ts';
 import type {
   ClaimedEmailJob,
   EmailQueueRpcClient,
@@ -542,10 +549,11 @@ describe('Viña Connect — Edge Function vina-email-worker & Resend (Mocks sin 
       replacement_approved: '#1F7A4D',
       replacement_rejected: '#B8423E',
       replacement_assigned: '#1F7A4D',
+      assignment_rejected: '#B4690E',
       generic: '#5C534C',
     };
 
-    expect(TEST_EMAIL_TEMPLATE_CHOICES).toHaveLength(11);
+    expect(TEST_EMAIL_TEMPLATE_CHOICES).toHaveLength(12);
 
     for (const choice of TEST_EMAIL_TEMPLATE_CHOICES) {
       const job = buildSyntheticTestJob(choice);
@@ -871,6 +879,243 @@ describe('Viña Connect — Edge Function vina-email-worker & Resend (Mocks sin 
 
     expect(findPreviews(publicDir)).toEqual([]);
     expect(findPreviews(srcDir)).toEqual([]);
+  });
+
+  it('14. ETAPA 13G.12 — assignment_rejected: asunto, categoría, campos, botón /planificacion/{event_id}, omisión de notas privadas y diferenciación de replacement_rejected', () => {
+    const appUrl = 'https://vinaconnect.cl';
+    const validEventId = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
+    const privateNote = 'Motivo personal confidencial: situación familiar privada.';
+
+    const rejected = renderEmailFromJob({
+      appPublicUrl: appUrl,
+      job: {
+        job_type: 'assignment_rejected',
+        subject: null,
+        payload: {
+          recipient_name: 'Andrés Morales',
+          server_name: 'Camila Soto',
+          assignment_id: 'f0000000-0000-4000-8000-000000000011',
+          event_id: validEventId,
+          event_name: 'Reunión Dominical',
+          ministry_name: 'Producción Técnica',
+          subarea_name: 'Audio',
+          team_name: 'Equipo B',
+          role_name: 'Operador de consola',
+          arrival_at: '2027-01-10T13:00:00Z',
+          starts_at: '2027-01-10T14:00:00Z',
+          ends_at: '2027-01-10T16:00:00Z',
+          location: 'Templo Principal',
+          timezone: 'America/Santiago',
+          replacement_request_id: 'f0000000-0000-4000-8000-000000000099',
+          version: 3,
+          message: privateNote,
+          note: 'Otra nota privada',
+        },
+      },
+    });
+
+    expect(rejected.templateKind).toBe('assignment_rejected');
+    expect(rejected.subject).toBe('Viña Connect: turno rechazado, vacante por cubrir');
+    expect(rejected.html).toContain('Gestión de planificación');
+    expect(rejected.html).toContain('Hay un turno que necesita cobertura');
+    expect(rejected.html).toContain('Hola, Andrés Morales.');
+    expect(rejected.html).toContain(
+      'Camila Soto ha informado que no podrá participar en el siguiente servicio. Te invitamos a revisar la planificación y gestionar una nueva asignación.'
+    );
+    expect(rejected.html).toContain('Servidor');
+    expect(rejected.html).toContain('Camila Soto');
+    expect(rejected.html).toContain('Reunión Dominical');
+    expect(rejected.html).toContain('Producción Técnica');
+    expect(rejected.html).toContain('Audio');
+    expect(rejected.html).toContain('Equipo B');
+    expect(rejected.html).toContain('Operador de consola');
+    expect(rejected.html).toContain('Hora de llegada');
+    expect(rejected.html).toContain('Horario del servicio');
+    expect(rejected.html).toContain('Templo Principal');
+    expect(rejected.html).toContain('Gestionar vacante');
+    expect(rejected.html).toContain(`href="${appUrl}/planificacion/${validEventId}"`);
+    expect(rejected.text).toContain(`${appUrl}/planificacion/${validEventId}`);
+
+    // Nunca muestra notas privadas ni IDs internos (el event_id solo aparece en la URL del botón, no como texto de tabla)
+    expect(rejected.html).not.toContain(privateNote);
+    expect(rejected.text).not.toContain(privateNote);
+    expect(rejected.html).not.toContain('Otra nota privada');
+    expect(rejected.html).not.toContain('f0000000-0000-4000-8000-000000000011');
+    expect(rejected.html).not.toContain('f0000000-0000-4000-8000-000000000099');
+
+    // No confundir replacement_rejected con assignment_rejected
+    const replRejected = renderEmailFromJob({
+      appPublicUrl: appUrl,
+      job: {
+        job_type: 'replacement_rejected',
+        subject: null,
+        payload: {
+          recipient_name: 'Tomás Silva',
+          event_name: 'Reunión Dominical',
+        },
+      },
+    });
+    expect(replRejected.templateKind).toBe('replacement_rejected');
+    expect(replRejected.html).toContain('Reemplazo no aprobado');
+    expect(replRejected.html).toContain('#B8423E');
+    expect(replRejected.html).toContain(`href="${appUrl}/reemplazos"`);
+    expect(replRejected.html).not.toContain('Gestionar vacante');
+  });
+
+  it('15. Distinción recipient_name vs server_name, fallback genérico y validación estricta de UUID en rutas /planificacion', () => {
+    const appUrl = 'https://vinaconnect.cl';
+
+    // Sin recipient_name pero CON server_name -> saludo genérico ("Hola."), nunca saluda al servidor
+    const leaderNoRecipient = renderEmailFromJob({
+      appPublicUrl: appUrl,
+      job: {
+        job_type: 'assignment_rejected',
+        subject: null,
+        payload: {
+          server_name: 'Camila <Script>',
+          event_id: 'no-es-un-uuid-valido',
+          event_name: 'Reunión Dominical',
+          action_url: '/planificacion/../../admin',
+        },
+      },
+    });
+    expect(leaderNoRecipient.html).toContain('Hola.');
+    expect(leaderNoRecipient.html).not.toContain('Hola, Camila');
+    expect(leaderNoRecipient.html).not.toContain('<Script>');
+    expect(leaderNoRecipient.html).toContain('Camila &lt;Script&gt;');
+    expect(leaderNoRecipient.html).toContain(`href="${appUrl}/planificacion"`);
+    expect(leaderNoRecipient.html).not.toContain('no-es-un-uuid-valido');
+    expect(leaderNoRecipient.html).not.toContain('/admin');
+
+    // Igual en replacement_requested para liderazgo
+    const replReqNoRecipient = renderEmailFromJob({
+      appPublicUrl: appUrl,
+      job: {
+        job_type: 'replacement_requested',
+        subject: null,
+        payload: {
+          server_name: 'Diego Herrera',
+          event_name: 'Reunión Dominical',
+        },
+      },
+    });
+    expect(replReqNoRecipient.html).toContain('Hola.');
+    expect(replReqNoRecipient.html).not.toContain('Hola, Diego Herrera.');
+    expect(replReqNoRecipient.html).toContain('Diego Herrera');
+
+    // Validación estricta de UUID y buildSafeAppLink
+    expect(isValidUuid('11111111-2222-4333-8444-555555555555')).toBe(true);
+    expect(isValidUuid('ev-1')).toBe(false);
+    expect(isValidUuid('11111111-2222-4333-8444-555555555555/../admin')).toBe(false);
+    expect(
+      buildSafeAppLink(appUrl, '/planificacion/11111111-2222-4333-8444-555555555555')
+    ).toBe(`${appUrl}/planificacion/11111111-2222-4333-8444-555555555555`);
+    expect(() => buildSafeAppLink(appUrl, '/planificacion/id-invalido')).toThrow();
+  });
+
+  it('16. Payloads SQL actualizados (event_cancelled, requires_reconfirmation, rangos en planning_published), remitente turnos@notificaciones.vinaconnect.cl y preferencias', async () => {
+    const appUrl = 'https://vinaconnect.cl';
+
+    // event_cancelled -> assignment_cancelled
+    const cancelled = renderEmailFromJob({
+      appPublicUrl: appUrl,
+      job: {
+        job_type: 'event_cancelled',
+        subject: null,
+        payload: {
+          recipient_name: 'Sofía Medina',
+          event_name: 'Reunión de Oración',
+          starts_at: '2027-01-13T23:00:00Z',
+        },
+      },
+    });
+    expect(cancelled.templateKind).toBe('assignment_cancelled');
+    expect(cancelled.html).toContain('Turno cancelado');
+
+    // assignment_updated con requires_reconfirmation=true -> reconfirmation_required
+    const reconfirm = renderEmailFromJob({
+      appPublicUrl: appUrl,
+      job: {
+        job_type: 'assignment_updated',
+        subject: null,
+        payload: {
+          recipient_name: 'Diego Herrera',
+          event_name: 'Reunión Dominical',
+          requires_reconfirmation: true,
+        },
+      },
+    });
+    expect(reconfirm.templateKind).toBe('reconfirmation_required');
+    expect(reconfirm.html).toContain('Necesitamos que confirmes nuevamente tu turno');
+
+    // Publicación por rango mensual exacto (sin desfase de zona horaria ni afirmación de nuevos turnos)
+    const janPeriod = formatPublicationPeriod('2027-01-01', '2027-01-31');
+    expect(janPeriod?.sentenceFragment).toBe(
+      'para el período comprendido entre el 1 y el 31 de enero de 2027'
+    );
+    const crossYearPeriod = formatPublicationPeriod('2026-12-28', '2027-01-03');
+    expect(crossYearPeriod?.sentenceFragment).toBe(
+      'para el período comprendido entre el 28 de diciembre de 2026 y el 3 de enero de 2027'
+    );
+
+    const published = renderEmailFromJob({
+      appPublicUrl: appUrl,
+      job: {
+        job_type: 'planning_published',
+        subject: null,
+        payload: {
+          recipient_name: 'Andrés',
+          ministry_name: 'Producción',
+          period_start: '2027-01-01',
+          period_end: '2027-01-31',
+        },
+      },
+    });
+    expect(published.html).toContain('Tu planificación de servicio está disponible');
+    expect(published.html).toContain('Hola, Andrés.');
+    expect(published.html).toContain(
+      'Se ha publicado una nueva planificación del ministerio de Producción para el período comprendido entre el 1 y el 31 de enero de 2027. Ingresa a Viña Connect para revisar tus turnos y confirmar tu participación.'
+    );
+    expect(published.html).toContain('Revisar mis turnos');
+    expect(published.html).not.toMatch(/nuevos turnos asignados/i);
+    expect(published.html).toContain(`href="${appUrl}/mis-turnos"`);
+
+    // Remitente institucional oficial aceptado en modo production y rechazado si está en disabled
+    const rpc = createMockRpcClient();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: 're_ok' }), { status: 200 }));
+    const prodOfficial = await handleEmailWorkerRequest(buildPostRequest({}), {
+      env: {
+        EMAIL_WORKER_MODE: 'production',
+        EMAIL_WORKER_SECRET: VALID_WORKER_SECRET,
+        RESEND_API_KEY: 're_mock_only',
+        EMAIL_FROM: 'Viña Connect <turnos@notificaciones.vinaconnect.cl>',
+        APP_PUBLIC_URL: appUrl,
+      },
+      createRpcClient: () => rpc.client,
+      fetchFn: fetchMock,
+    });
+    expect(prodOfficial.status).toBe(200);
+
+    // Preferencias personales (email_enabled y reminders_enabled + compatibilidad heredada)
+    const legacy = normalizeNotificationPreferences({
+      email_summary: false,
+      reminder_48h: true,
+    });
+    expect(legacy.email_enabled).toBe(false);
+    expect(legacy.reminders_enabled).toBe(true);
+    const merged = mergeNotificationPreferencesJson(
+      { email_summary: true, reminder_48h: true },
+      { email_enabled: false, reminders_enabled: false }
+    );
+    expect(merged.email_enabled).toBe(false);
+    expect(merged.email_summary).toBe(false);
+    expect(merged.reminders_enabled).toBe(false);
+    expect(merged.reminder_48h).toBe(false);
+
+    // Etiquetas diferenciadas en centro de notificaciones
+    expect(formatNotificationTypeLabel('assignment_rejected')).toBe('Turno rechazado');
+    expect(formatNotificationTypeLabel('replacement_rejected')).toBe('Reemplazo rechazado');
+    expect(formatNotificationTypeLabel('event_cancelled')).toBe('Reunión cancelada');
   });
 });
 

@@ -11,6 +11,7 @@ export type EmailTemplateKind =
   | 'replacement_approved'
   | 'replacement_rejected'
   | 'replacement_assigned'
+  | 'assignment_rejected'
   | 'generic';
 
 export type TestEmailTemplateChoice =
@@ -24,6 +25,7 @@ export type TestEmailTemplateChoice =
   | 'replacement_approved'
   | 'replacement_rejected'
   | 'replacement_assigned'
+  | 'assignment_rejected'
   | 'generic';
 
 export interface ClaimedEmailJob {

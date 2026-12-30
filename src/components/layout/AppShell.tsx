@@ -43,6 +43,10 @@ import {
   formatNotificationTypeLabel,
   resolveSafeNotificationDestination,
 } from '../../services/supabase/supabaseNotificationsService';
+import {
+  getNotificationVisualStyle,
+  renderNotificationTypeIcon,
+} from '../../features/notifications/notificationVisuals';
 import type { Profile, SupabaseNotificationRow, ThemePreference } from '../../types/domain';
 import { formatDateShortEs, utcIsoToLocalSantiago } from '../../utils/datetime';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
@@ -846,6 +850,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                           ) : (
                             sbBell.recentNotifications.map((item) => {
                               const local = utcIsoToLocalSantiago(item.created_at);
+                              const visual = getNotificationVisualStyle(item.type);
                               return (
                                 <div
                                   key={item.id}
@@ -856,16 +861,28 @@ export const AppShell: React.FC<AppShellProps> = ({
                                   }`}
                                 >
                                   <div className="flex items-start justify-between gap-2">
-                                    <div className="min-w-0 flex items-start gap-1.5">
-                                      {!item.is_read && (
-                                        <span className="w-2 h-2 rounded-full bg-light-primary shrink-0 mt-1.5" />
-                                      )}
+                                    <div className="min-w-0 flex items-start gap-2">
+                                      <span
+                                        className={`inline-flex items-center justify-center w-6 h-6 rounded-md shrink-0 mt-0.5 ${visual.iconWrapperClasses}`}
+                                      >
+                                        {renderNotificationTypeIcon(item.type, 'w-3.5 h-3.5')}
+                                      </span>
                                       <div className="min-w-0">
-                                        <span className="text-[11px] font-label text-light-on-surface-muted block">
-                                          {formatNotificationTypeLabel(item.type)}
-                                        </span>
+                                        <div className="flex items-center gap-1.5">
+                                          {!item.is_read && (
+                                            <span
+                                              aria-label="Sin leer"
+                                              className="w-1.5 h-1.5 rounded-full bg-light-primary dark:bg-dark-primary shrink-0"
+                                            />
+                                          )}
+                                          <span
+                                            className={`px-1.5 py-0.5 rounded text-[10px] font-label ${visual.badgeClasses}`}
+                                          >
+                                            {formatNotificationTypeLabel(item.type)}
+                                          </span>
+                                        </div>
                                         <p
-                                          className={`text-label-md truncate ${
+                                          className={`text-label-md truncate mt-0.5 ${
                                             !item.is_read ? 'font-semibold' : 'font-medium'
                                           }`}
                                         >
@@ -873,11 +890,11 @@ export const AppShell: React.FC<AppShellProps> = ({
                                         </p>
                                       </div>
                                     </div>
-                                    <span className="text-[11px] text-light-on-surface-muted tabular-nums shrink-0">
-                                      {formatDateShortEs(local.dateLocal)}
+                                    <span className="text-[11px] text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums shrink-0 text-right">
+                                      {formatDateShortEs(local.dateLocal)} · {local.timeLocal}
                                     </span>
                                   </div>
-                                  <p className="text-label-sm text-light-on-surface-muted line-clamp-2">
+                                  <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted line-clamp-2 pl-8">
                                     {item.message}
                                   </p>
                                   <div className="flex items-center justify-end gap-2 pt-0.5">

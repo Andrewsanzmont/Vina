@@ -10,7 +10,7 @@ import type { TestEmailTemplateChoice } from '../supabase/functions/_shared/emai
 const OUTPUT_DIR = path.resolve(process.cwd(), '.email-previews');
 const PREVIEW_APP_URL = 'https://vinaconnect.cl';
 
-type BackendIntegrationStatus = 'Compatible' | 'Verificar SQL';
+type BackendIntegrationStatus = 'Compatible SQL' | 'Verificar contrato SQL';
 
 interface PreviewEntry {
   id: string;
@@ -19,6 +19,7 @@ interface PreviewEntry {
   jobType: string;
   templateKind: string;
   status: BackendIntegrationStatus;
+  sqlCompatibilityNote: string;
   subject: string;
   preheader: string;
   htmlFile: string;
@@ -29,19 +30,81 @@ interface PreviewEntry {
 
 const CHOICE_META: Record<
   TestEmailTemplateChoice,
-  { label: string; status: BackendIntegrationStatus }
+  {
+    label: string;
+    status: BackendIntegrationStatus;
+    sqlCompatibilityNote: string;
+  }
 > = {
-  assignment: { label: 'Nueva asignación', status: 'Compatible' },
-  planning_published: { label: 'Planificación publicada', status: 'Compatible' },
-  reminder: { label: 'Recordatorio de servicio', status: 'Compatible' },
-  assignment_updated: { label: 'Turno actualizado', status: 'Compatible' },
-  reconfirmation_required: { label: 'Reconfirmación requerida', status: 'Verificar SQL' },
-  assignment_cancelled: { label: 'Turno cancelado', status: 'Compatible' },
-  replacement_requested: { label: 'Reemplazo solicitado', status: 'Compatible' },
-  replacement_approved: { label: 'Reemplazo aprobado', status: 'Verificar SQL' },
-  replacement_rejected: { label: 'Reemplazo rechazado', status: 'Verificar SQL' },
-  replacement_assigned: { label: 'Asignación por reemplazo', status: 'Verificar SQL' },
-  generic: { label: 'Notificación genérica', status: 'Compatible' },
+  assignment: {
+    label: 'Nueva asignación',
+    status: 'Compatible SQL',
+    sqlCompatibilityNote: 'job_type: new_assignment (y alias assignment_created / assignment_assigned).',
+  },
+  planning_published: {
+    label: 'Planificación publicada',
+    status: 'Compatible SQL',
+    sqlCompatibilityNote:
+      'job_type: planning_published. Admite ministry_name, period_start y period_end (semanal, mensual o personalizado).',
+  },
+  reminder: {
+    label: 'Recordatorio de servicio',
+    status: 'Compatible SQL',
+    sqlCompatibilityNote:
+      'job_type: service_reminder. Compatible con recuperación de recordatorios vigentes en vc_private.resolve_replacement.',
+  },
+  assignment_updated: {
+    label: 'Turno actualizado',
+    status: 'Compatible SQL',
+    sqlCompatibilityNote: 'job_type: assignment_updated sin requires_reconfirmation=true.',
+  },
+  reconfirmation_required: {
+    label: 'Reconfirmación requerida',
+    status: 'Compatible SQL',
+    sqlCompatibilityNote:
+      'Activada por public.vc_update_event mediante assignment_updated con requires_reconfirmation=true (o job_type reconfirmation_required).',
+  },
+  assignment_cancelled: {
+    label: 'Turno cancelado',
+    status: 'Compatible SQL',
+    sqlCompatibilityNote:
+      'job_type: assignment_cancelled o event_cancelled (emitido por public.vc_cancel_event).',
+  },
+  replacement_requested: {
+    label: 'Reemplazo solicitado',
+    status: 'Compatible SQL',
+    sqlCompatibilityNote:
+      'job_type: replacement_requested (emitido por public.vc_request_replacement para administradores y líderes).',
+  },
+  replacement_approved: {
+    label: 'Reemplazo aprobado',
+    status: 'Verificar contrato SQL',
+    sqlCompatibilityNote:
+      'Soporta replacement_approved y replacement_resolved con status/resolution_status="approved". Confirmar string exacto en SQL.',
+  },
+  replacement_rejected: {
+    label: 'Reemplazo rechazado',
+    status: 'Compatible SQL',
+    sqlCompatibilityNote:
+      'job_type: replacement_rejected (emitido por vc_private.resolve_replacement). Distinto de assignment_rejected.',
+  },
+  replacement_assigned: {
+    label: 'Asignación por reemplazo',
+    status: 'Verificar contrato SQL',
+    sqlCompatibilityNote:
+      'Soporta replacement_assigned y replacement_resolved con status/resolution_status="assigned". Confirmar string exacto en SQL.',
+  },
+  assignment_rejected: {
+    label: 'Turno rechazado (vacante)',
+    status: 'Compatible SQL',
+    sqlCompatibilityNote:
+      'job_type: assignment_rejected (emitido por public.vc_respond_assignments para liderazgo). Destino /planificacion/{event_id} con UUID validado.',
+  },
+  generic: {
+    label: 'Notificación genérica',
+    status: 'Compatible SQL',
+    sqlCompatibilityNote: 'Fallback seguro para tipos futuros no reconocidos.',
+  },
 };
 
 function escapeJsonForScriptTag(value: unknown): string {
@@ -61,21 +124,6 @@ function writePreviewFiles(entries: PreviewEntry[]): void {
     fs.writeFileSync(path.join(OUTPUT_DIR, entry.htmlFile), entry.html, 'utf8');
     fs.writeFileSync(path.join(OUTPUT_DIR, entry.textFile), entry.text, 'utf8');
   }
-
-  const indexData = entries.map((entry) => ({
-    id: entry.id,
-    label: entry.label,
-    group: entry.group,
-    jobType: entry.jobType,
-    templateKind: entry.templateKind,
-    status: entry.status,
-    subject: entry.subject,
-    preheader: entry.preheader,
-    htmlFile: entry.htmlFile,
-    textFile: entry.textFile,
-    html: entry.html,
-    text: entry.text,
-  }));
 
   const viewerHtml = `<!DOCTYPE html>
 <html lang="es">
@@ -106,7 +154,7 @@ function writePreviewFiles(entries: PreviewEntry[]): void {
       background: var(--bg);
       color: var(--text);
       display: grid;
-      grid-template-columns: 300px 1fr;
+      grid-template-columns: 320px 1fr;
       min-height: 100vh;
     }
     aside {
@@ -115,7 +163,7 @@ function writePreviewFiles(entries: PreviewEntry[]): void {
       padding: 16px;
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
       overflow-y: auto;
       max-height: 100vh;
       position: sticky;
@@ -157,7 +205,7 @@ function writePreviewFiles(entries: PreviewEntry[]): void {
       background: transparent;
       border: 1px solid transparent;
       border-radius: 8px;
-      padding: 9px 10px;
+      padding: 8px 10px;
       cursor: pointer;
       color: var(--text);
       display: flex;
@@ -201,25 +249,10 @@ function writePreviewFiles(entries: PreviewEntry[]): void {
       top: 0;
       z-index: 5;
     }
-    .toolbar-meta {
-      min-width: 240px;
-    }
-    .toolbar-subject {
-      font-size: 14px;
-      font-weight: 700;
-      margin: 0;
-    }
-    .toolbar-preheader {
-      font-size: 12px;
-      color: var(--muted);
-      margin: 2px 0 0 0;
-    }
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-    }
+    .toolbar-meta { min-width: 240px; }
+    .toolbar-subject { font-size: 14px; font-weight: 700; margin: 0; }
+    .toolbar-preheader { font-size: 12px; color: var(--muted); margin: 2px 0 0 0; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .seg {
       display: inline-flex;
       border: 1px solid var(--border);
@@ -236,10 +269,7 @@ function writePreviewFiles(entries: PreviewEntry[]): void {
       color: var(--muted);
       cursor: pointer;
     }
-    .seg button.active {
-      background: var(--text);
-      color: #ffffff;
-    }
+    .seg button.active { background: var(--text); color: #ffffff; }
     .canvas {
       flex: 1;
       padding: 20px;
@@ -256,16 +286,8 @@ function writePreviewFiles(entries: PreviewEntry[]): void {
       overflow: hidden;
       transition: max-width 0.18s ease;
     }
-    .frame-shell.mobile {
-      max-width: 390px;
-    }
-    iframe {
-      width: 100%;
-      height: 820px;
-      border: 0;
-      display: block;
-      background: #f4f1ed;
-    }
+    .frame-shell.mobile { max-width: 390px; }
+    iframe { width: 100%; height: 820px; border: 0; display: block; background: #f4f1ed; }
     .text-view, .meta-view {
       width: 100%;
       max-width: 760px;
@@ -286,7 +308,7 @@ function writePreviewFiles(entries: PreviewEntry[]): void {
     dl {
       margin: 0;
       display: grid;
-      grid-template-columns: 180px 1fr;
+      grid-template-columns: 190px 1fr;
       gap: 10px 14px;
       font-size: 13px;
     }
@@ -304,9 +326,9 @@ function writePreviewFiles(entries: PreviewEntry[]): void {
     <div class="brand">
       <div class="brand-eyebrow">Solo desarrollo · Datos sintéticos</div>
       <div class="brand-title">Viña Connect Emails</div>
-      <p class="brand-note">Plantillas reales renderizadas desde <code>supabase/functions/_shared/email-templates.ts</code>. Fuera del bundle de producción.</p>
+      <p class="brand-note">12 plantillas reales desde <code>supabase/functions/_shared/email-templates.ts</code>. Excluido del bundle de producción.</p>
     </div>
-    <div class="group-title">Plantillas (11)</div>
+    <div class="group-title">Plantillas (${TEST_EMAIL_TEMPLATE_CHOICES.length})</div>
     <div id="list-templates"></div>
     <div class="group-title">Casos borde</div>
     <div id="list-edge"></div>
@@ -342,7 +364,7 @@ function writePreviewFiles(entries: PreviewEntry[]): void {
     </div>
   </main>
   <script>
-    const PREVIEWS = ${escapeJsonForScriptTag(indexData)};
+    const PREVIEWS = ${escapeJsonForScriptTag(entries)};
     let activeId = PREVIEWS[0].id;
     let activeMode = 'html';
     let activeWidth = 'desktop';
@@ -372,8 +394,8 @@ function writePreviewFiles(entries: PreviewEntry[]): void {
       label.textContent = entry.label;
 
       const pill = document.createElement('span');
-      pill.className = 'pill ' + (entry.status === 'Compatible' ? 'pill-ok' : 'pill-warn');
-      pill.textContent = entry.status;
+      pill.className = 'pill ' + (entry.status === 'Compatible SQL' ? 'pill-ok' : 'pill-warn');
+      pill.textContent = entry.status === 'Compatible SQL' ? 'SQL OK' : 'Verificar';
 
       top.appendChild(label);
       top.appendChild(pill);
@@ -398,7 +420,8 @@ function writePreviewFiles(entries: PreviewEntry[]): void {
         ['ID de vista previa', entry.id],
         ['Plantilla (templateKind)', entry.templateKind],
         ['job_type de entrada', entry.jobType],
-        ['Estado integración SQL', entry.status],
+        ['Estado compatibilidad SQL', entry.status],
+        ['Detalle de contrato SQL', entry.sqlCompatibilityNote],
         ['Asunto', entry.subject],
         ['Preheader', entry.preheader],
         ['Archivo HTML', entry.htmlFile],
@@ -477,6 +500,7 @@ function main(): void {
       jobType: job.job_type,
       templateKind: rendered.templateKind,
       status: meta.status,
+      sqlCompatibilityNote: meta.sqlCompatibilityNote,
       subject: rendered.subject,
       preheader: rendered.preheader,
       htmlFile: `${choice}.html`,
@@ -486,7 +510,7 @@ function main(): void {
     });
   }
 
-  // Caso borde: datos mínimos (sin nombre, subárea, equipo, hora de llegada, término, lugar ni mensaje)
+  // Caso borde 1: datos mínimos
   const minimalJob = {
     job_type: 'new_assignment',
     subject: '[VISTA PREVIA] Datos mínimos — Viña Connect',
@@ -505,7 +529,8 @@ function main(): void {
     group: 'caso-borde',
     jobType: minimalJob.job_type,
     templateKind: minimalRendered.templateKind,
-    status: 'Compatible',
+    status: 'Compatible SQL',
+    sqlCompatibilityNote: 'Valida omisión limpia de filas vacías cuando faltan campos opcionales.',
     subject: minimalRendered.subject,
     preheader: minimalRendered.preheader,
     htmlFile: 'edge_minimal.html',
@@ -514,7 +539,7 @@ function main(): void {
     text: minimalRendered.text,
   });
 
-  // Caso borde: saludo sin nombre de destinatario en recordatorio
+  // Caso borde 2: recordatorio sin nombre
   const baseReminder = buildSyntheticTestJob('reminder');
   const noNameJob = {
     job_type: baseReminder.job_type,
@@ -534,13 +559,80 @@ function main(): void {
     group: 'caso-borde',
     jobType: noNameJob.job_type,
     templateKind: noNameRendered.templateKind,
-    status: 'Compatible',
+    status: 'Compatible SQL',
+    sqlCompatibilityNote: 'Valida saludo genérico ("Hola.") cuando recipient_name no está disponible.',
     subject: noNameRendered.subject,
     preheader: noNameRendered.preheader,
     htmlFile: 'edge_no_name.html',
     textFile: 'edge_no_name.txt',
     html: noNameRendered.html,
     text: noNameRendered.text,
+  });
+
+  // Caso borde 3: turno rechazado sin event_id ni recipient_name (destinatario liderazgo)
+  const baseRejected = buildSyntheticTestJob('assignment_rejected');
+  const rejectedFallbackJob = {
+    job_type: 'assignment_rejected',
+    subject: null,
+    payload: {
+      server_name: 'Camila Soto',
+      event_name: 'Reunión Dominical',
+      ministry_name: 'Producción Técnica',
+      starts_at: baseRejected.payload.starts_at,
+      message: 'Motivo privado de prueba que NUNCA debe mostrarse',
+    },
+  };
+  const rejectedFallbackRendered = renderEmailFromJob({
+    job: rejectedFallbackJob,
+    appPublicUrl: PREVIEW_APP_URL,
+  });
+  entries.push({
+    id: 'edge_rejected_fallback',
+    label: 'Rechazo sin event_id / sin destinatario',
+    group: 'caso-borde',
+    jobType: rejectedFallbackJob.job_type,
+    templateKind: rejectedFallbackRendered.templateKind,
+    status: 'Compatible SQL',
+    sqlCompatibilityNote:
+      'Valida fallback /planificacion, separación recipient_name vs server_name y omisión de notas privadas.',
+    subject: rejectedFallbackRendered.subject,
+    preheader: rejectedFallbackRendered.preheader,
+    htmlFile: 'edge_rejected_fallback.html',
+    textFile: 'edge_rejected_fallback.txt',
+    html: rejectedFallbackRendered.html,
+    text: rejectedFallbackRendered.text,
+  });
+
+  // Caso borde 4: publicación con rango personalizado
+  const customRangeJob = {
+    job_type: 'planning_published',
+    subject: null,
+    payload: {
+      recipient_name: 'Andrés',
+      ministry_name: 'Producción',
+      period_start: '2027-01-01',
+      period_end: '2027-01-31',
+    },
+  };
+  const customRangeRendered = renderEmailFromJob({
+    job: customRangeJob,
+    appPublicUrl: PREVIEW_APP_URL,
+  });
+  entries.push({
+    id: 'edge_planning_range',
+    label: 'Publicación rango personalizado',
+    group: 'caso-borde',
+    jobType: customRangeJob.job_type,
+    templateKind: customRangeRendered.templateKind,
+    status: 'Compatible SQL',
+    sqlCompatibilityNote:
+      'Valida período "entre el 1 y el 31 de enero de 2027" sin afirmar nuevos turnos asignados.',
+    subject: customRangeRendered.subject,
+    preheader: customRangeRendered.preheader,
+    htmlFile: 'edge_planning_range.html',
+    textFile: 'edge_planning_range.txt',
+    html: customRangeRendered.html,
+    text: customRangeRendered.text,
   });
 
   writePreviewFiles(entries);

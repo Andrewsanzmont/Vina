@@ -626,9 +626,11 @@ export const ProfilePage: React.FC = () => {
             <>
               <label className="flex items-start justify-between gap-gutter-md py-gutter-xs cursor-pointer">
                 <div>
-                  <span className="font-medium block">Recibir correos electrónicos</span>
+                  <span className="font-medium block">
+                    Correos de coordinación ministerial
+                  </span>
                   <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
-                    Preferencia personal (`email_enabled`) para resúmenes y avisos por correo.
+                    Controla el envío por correo de publicaciones de planificación, nuevas asignaciones, cambios en turnos, cancelaciones, reemplazos y solicitudes de cobertura (sujeto a la activación del motor de correos).
                   </span>
                 </div>
                 <input
@@ -640,13 +642,13 @@ export const ProfilePage: React.FC = () => {
                 />
               </label>
 
-              <label className="flex items-start justify-between gap-gutter-md py-gutter-xs cursor-pointer">
+              <label className="flex items-start justify-between gap-gutter-md py-gutter-xs cursor-pointer border-t border-light-outline dark:border-dark-outline pt-gutter-sm">
                 <div>
                   <span className="font-medium block">
-                    Recibir recordatorios de servicio (48 h antes)
+                    Recordatorios previos a tus turnos
                   </span>
                   <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
-                    Preferencia personal (`reminders_enabled`) para recordatorios previos a tus turnos publicados.
+                    Controla los recordatorios automáticos de servicio antes de cada participación publicada, tanto en tu bandeja interna como por correo electrónico cuando los correos ministeriales estén activos.
                   </span>
                 </div>
                 <input
@@ -660,18 +662,18 @@ export const ProfilePage: React.FC = () => {
                 />
               </label>
 
-              <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/60 dark:bg-dark-surface/60 p-gutter-sm text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted flex flex-col gap-1">
+              <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/60 dark:bg-dark-surface/60 p-gutter-sm text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted flex flex-col gap-1.5">
                 <p className="font-label text-light-on-surface dark:text-dark-on-surface">
-                  Alcance de avisos y notificaciones
+                  Qué controla cada comunicación
                 </p>
                 <p>
-                  • <strong>Avisos operativos internos en la app (siempre activos):</strong> nuevas asignaciones, cambios en turnos, cancelaciones y solicitudes de reemplazo permanecen visibles en tu bandeja aunque desactives los recordatorios.
+                  • <strong>Correos de autenticación y seguridad (independientes):</strong> desactivar los correos ministeriales <strong>no</strong> afecta la confirmación de cuenta, la recuperación de contraseña ni los avisos de seguridad de acceso.
                 </p>
                 <p>
-                  • <strong>Recordatorios programados (48 h) y correos:</strong> corresponden a preferencias guardadas en <code>profile_private.notification_preferences</code>. Los recordatorios automáticos dependen de Supabase Cron y los correos externos dependen de la futura integración con Resend.
+                  • <strong>Avisos operativos internos en la plataforma (siempre visibles):</strong> las publicaciones, cambios en turnos, cancelaciones y solicitudes de reemplazo permanecen disponibles en tu centro de notificaciones aunque desactives correos o recordatorios.
                 </p>
                 <p>
-                  • <strong>Sin notificaciones push del navegador:</strong> esta plataforma no utiliza Web Push ni Firebase Cloud Messaging en esta etapa.
+                  • <strong>Estado del correo automático:</strong> la integración con Resend y el motor de backend están desplegados; la automatización de correos ministeriales se habilitará una vez completada la activación controlada.
                 </p>
               </div>
             </>

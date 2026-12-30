@@ -2,10 +2,8 @@ import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
-  AlertTriangle,
   BarChart3,
   Bell,
-  CalendarCheck,
   CheckCheck,
   ChevronLeft,
   ChevronRight,
@@ -13,8 +11,6 @@ import {
   Info,
   Mail,
   RefreshCw,
-  Repeat,
-  Users,
 } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -33,30 +29,10 @@ import {
 } from '../../services/supabase/supabaseNotificationsService';
 import type { SupabaseNotificationRow } from '../../types/domain';
 import { formatDateShortEs, utcIsoToLocalSantiago } from '../../utils/datetime';
-
-function renderNotificationTypeIcon(type: string) {
-  switch (type) {
-    case 'planning_published':
-    case 'assignment_confirmed':
-    case 'assignment_updated':
-    case 'assignment_rejected':
-      return <CalendarCheck className="w-4 h-4 text-light-primary shrink-0 mt-0.5" />;
-    case 'replacement_requested':
-    case 'replacement_approved':
-    case 'replacement_rejected':
-    case 'replacement_assigned':
-      return <Repeat className="w-4 h-4 text-light-primary shrink-0 mt-0.5" />;
-    case 'availability_conflict':
-    case 'event_cancelled':
-      return <AlertTriangle className="w-4 h-4 text-light-warning shrink-0 mt-0.5" />;
-    case 'ministry_join_result':
-      return <Users className="w-4 h-4 text-light-primary shrink-0 mt-0.5" />;
-    case 'service_reminder':
-      return <Clock className="w-4 h-4 text-light-primary shrink-0 mt-0.5" />;
-    default:
-      return <Bell className="w-4 h-4 text-light-primary shrink-0 mt-0.5" />;
-  }
-}
+import {
+  getNotificationVisualStyle,
+  renderNotificationTypeIcon,
+} from './notificationVisuals';
 
 export const SupabaseNotificationsView: React.FC = () => {
   const { currentUser, currentPermissions } = usePlatform();
@@ -270,6 +246,7 @@ export const SupabaseNotificationsView: React.FC = () => {
                 {items.map((n) => {
                   const local = utcIsoToLocalSantiago(n.created_at);
                   const readLocal = n.read_at ? utcIsoToLocalSantiago(n.read_at) : null;
+                  const visual = getNotificationVisualStyle(n.type);
                   return (
                     <article
                       key={n.id}
@@ -280,21 +257,29 @@ export const SupabaseNotificationsView: React.FC = () => {
                       }`}
                     >
                       <div className="flex-1 min-w-0 flex items-start gap-gutter-sm">
-                        {renderNotificationTypeIcon(n.type)}
+                        <span
+                          className={`inline-flex items-center justify-center w-8 h-8 rounded-lg shrink-0 mt-0.5 ${visual.iconWrapperClasses}`}
+                        >
+                          {renderNotificationTypeIcon(n.type)}
+                        </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             {!n.is_read && (
                               <span
                                 aria-label="Sin leer"
-                                className="w-2 h-2 rounded-full bg-light-primary shrink-0"
+                                className="w-2 h-2 rounded-full bg-light-primary dark:bg-dark-primary shrink-0"
                               />
                             )}
-                            <span className="px-gutter-xs py-0.5 rounded bg-light-surface-subtle dark:bg-dark-surface font-label text-label-sm text-light-on-surface-muted">
+                            <span
+                              className={`px-gutter-xs py-0.5 rounded font-label text-label-sm ${visual.badgeClasses}`}
+                            >
                               {formatNotificationTypeLabel(n.type)}
                             </span>
                             <span
                               className={`text-label-sm font-label ${
-                                n.is_read ? 'text-light-on-surface-muted' : 'text-light-primary'
+                                n.is_read
+                                  ? 'text-light-on-surface-muted dark:text-dark-on-surface-muted'
+                                  : 'text-light-primary dark:text-dark-primary'
                               }`}
                             >
                               {n.is_read ? 'Leída' : 'Sin leer'}
@@ -310,7 +295,7 @@ export const SupabaseNotificationsView: React.FC = () => {
                           <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted mt-0.5">
                             {n.message}
                           </p>
-                          <div className="flex flex-wrap items-center gap-gutter-md mt-1 text-label-sm text-light-on-surface-muted tabular-nums">
+                          <div className="flex flex-wrap items-center gap-gutter-md mt-1 text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums">
                             <span>
                               Recibida: {formatDateShortEs(local.dateLocal)} · {local.timeLocal}
                             </span>
@@ -423,15 +408,15 @@ export const SupabaseNotificationsView: React.FC = () => {
                 <div className="rounded-lg border border-light-outline dark:border-dark-outline p-gutter-sm flex flex-col gap-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 font-title text-title-md">
-                      <Mail className="w-4 h-4 text-light-warning shrink-0" />
+                      <Mail className="w-4 h-4 text-light-warning dark:text-dark-warning shrink-0" />
                       <span>Correos electrónicos</span>
                     </div>
                     <span className="px-1.5 py-0.5 rounded bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container font-label text-label-sm shrink-0">
-                      Motor preparado
+                      Desplegado · Sin activar
                     </span>
                   </div>
                   <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                    Motor de correo preparado en backend (<code>vina-email-worker</code> + Resend) en modo deshabilitado por defecto. Los envíos de producción siguen pendientes de prueba controlada, dominio verificado y autorización.
+                    Integración con Resend implementada y motor desplegado en backend (<code>vina-email-worker</code>). El dominio institucional <code>notificaciones.vinaconnect.cl</code> figura verificado según la configuración documentada; la automatización de envíos permanece pendiente de activación.
                   </p>
                 </div>
               </div>

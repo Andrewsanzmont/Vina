@@ -810,14 +810,19 @@ export const AdminDashboardPage: React.FC = () => {
               <div className="rounded-lg border border-light-outline dark:border-dark-outline px-gutter-sm py-gutter-xs flex items-center justify-between gap-2">
                 <span>Motor de correo (Resend)</span>
                 <span className="px-1.5 py-0.5 rounded bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container font-label">
-                  Preparado · Sin producción
+                  Desplegado · Sin activar
                 </span>
               </div>
             </div>
 
-            <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-              Estas cifras muestran trabajos en cola vía <code>vc_get_notification_stats</code> (distintos a avisos leídos en bandeja). Los recordatorios automáticos se ejecutan externamente en Supabase Cron y el motor de correos en backend permanece en espera de prueba controlada, dominio verificado y autorización de producción.
-            </p>
+            <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/40 dark:bg-dark-surface/40 p-gutter-sm text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted flex flex-col gap-1">
+              <p>
+                • Notificaciones internas disponibles · Integración de Resend implementada · Dominio institucional <code>notificaciones.vinaconnect.cl</code> verificado según la configuración documentada · Motor <code>vina-email-worker</code> desplegado · Automatización de correos pendiente de activación.
+              </p>
+              <p>
+                • Estas cifras muestran trabajos en cola vía <code>vc_get_notification_stats</code> (distintos a avisos leídos en bandeja). El frontend no consulta <code>notification_jobs</code> ni puede comprobar el estado en vivo de los envíos externos.
+              </p>
+            </div>
           </section>
         )}
       </div>

@@ -17,7 +17,9 @@ export type AllowedActionRoute =
   | '/mis-turnos'
   | '/mi-calendario'
   | '/reemplazos'
-  | '/calendario';
+  | '/calendario'
+  | '/planificacion'
+  | `/planificacion/${string}`;
 
 export type AllowedAppRoute =
   | AllowedActionRoute
@@ -26,11 +28,18 @@ export type AllowedAppRoute =
   | '/privacidad'
   | '/terminos';
 
+const STRICT_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const PLANIFICACION_UUID_PATH_REGEX =
+  /^\/planificacion\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
 const ALLOWED_ACTION_ROUTES = new Set<string>([
   '/mis-turnos',
   '/mi-calendario',
   '/reemplazos',
   '/calendario',
+  '/planificacion',
 ]);
 
 const ALLOWED_APP_ROUTES = new Set<string>([
@@ -40,6 +49,10 @@ const ALLOWED_APP_ROUTES = new Set<string>([
   '/privacidad',
   '/terminos',
 ]);
+
+export function isValidUuid(value: unknown): value is string {
+  return typeof value === 'string' && STRICT_UUID_REGEX.test(value.trim());
+}
 
 export const TEST_EMAIL_TEMPLATE_CHOICES: readonly TestEmailTemplateChoice[] = [
   'assignment',
@@ -52,6 +65,7 @@ export const TEST_EMAIL_TEMPLATE_CHOICES: readonly TestEmailTemplateChoice[] = [
   'replacement_approved',
   'replacement_rejected',
   'replacement_assigned',
+  'assignment_rejected',
   'generic',
 ] as const;
 
@@ -172,7 +186,10 @@ export function buildSafeAppLink(
   if (!validation.valid || !validation.normalizedUrl) {
     throw new Error(validation.error ?? 'APP_PUBLIC_URL inválida.');
   }
-  if (!ALLOWED_APP_ROUTES.has(targetPath)) {
+  if (
+    !ALLOWED_APP_ROUTES.has(targetPath) &&
+    !PLANIFICACION_UUID_PATH_REGEX.test(targetPath)
+  ) {
     throw new Error(`Ruta interna no autorizada para correos: ${targetPath}`);
   }
   return `${validation.normalizedUrl}${targetPath}`;
@@ -324,8 +341,131 @@ function readBooleanField(
   return false;
 }
 
+interface ParsedCalendarDate {
+  day: number;
+  month: number;
+  monthName: string;
+  year: number;
+}
+
+function parseCalendarDateInSantiago(raw: unknown): ParsedCalendarDate | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  const trimmed = raw.trim();
+  const dateOnlyMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  let date: Date;
+  let tz: string = SANTIAGO_TIMEZONE;
+
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]);
+    const day = Number(dateOnlyMatch[3]);
+    date = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+    if (
+      Number.isNaN(date.getTime()) ||
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    tz = 'UTC';
+  } else {
+    date = new Date(trimmed);
+    if (Number.isNaN(date.getTime())) return null;
+  }
+
+  const parts = new Intl.DateTimeFormat('es-CL', {
+    timeZone: tz,
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  }).formatToParts(date);
+
+  const map: Record<string, string> = {};
+  for (const part of parts) {
+    map[part.type] = part.value;
+  }
+
+  const day = Number(map.day);
+  const year = Number(map.year);
+  const monthName = (map.month ?? '').toLowerCase();
+  const monthIndex = Number(
+    new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      month: 'numeric',
+    }).format(date)
+  );
+
+  if (!Number.isFinite(day) || !Number.isFinite(year) || !monthName) {
+    return null;
+  }
+
+  return { day, month: monthIndex, monthName, year };
+}
+
+export function formatPublicationPeriod(
+  periodStartRaw: unknown,
+  periodEndRaw: unknown
+): { sentenceFragment: string; labelValue: string } | null {
+  const start = parseCalendarDateInSantiago(periodStartRaw);
+  const end = parseCalendarDateInSantiago(periodEndRaw);
+
+  if (start && end) {
+    if (
+      start.year === end.year &&
+      start.month === end.month &&
+      start.day === end.day
+    ) {
+      const single = `${start.day} de ${start.monthName} de ${start.year}`;
+      return {
+        sentenceFragment: `para el ${single}`,
+        labelValue: single,
+      };
+    }
+
+    if (start.year === end.year && start.month === end.month) {
+      return {
+        sentenceFragment: `para el período comprendido entre el ${start.day} y el ${end.day} de ${end.monthName} de ${end.year}`,
+        labelValue: `${start.day} al ${end.day} de ${end.monthName} de ${end.year}`,
+      };
+    }
+
+    if (start.year === end.year) {
+      return {
+        sentenceFragment: `para el período comprendido entre el ${start.day} de ${start.monthName} y el ${end.day} de ${end.monthName} de ${end.year}`,
+        labelValue: `${start.day} de ${start.monthName} al ${end.day} de ${end.monthName} de ${end.year}`,
+      };
+    }
+
+    return {
+      sentenceFragment: `para el período comprendido entre el ${start.day} de ${start.monthName} de ${start.year} y el ${end.day} de ${end.monthName} de ${end.year}`,
+      labelValue: `${start.day} de ${start.monthName} de ${start.year} al ${end.day} de ${end.monthName} de ${end.year}`,
+    };
+  }
+
+  if (start) {
+    const single = `${start.day} de ${start.monthName} de ${start.year}`;
+    return {
+      sentenceFragment: `a partir del ${single}`,
+      labelValue: `Desde el ${single}`,
+    };
+  }
+
+  if (end) {
+    const single = `${end.day} de ${end.monthName} de ${end.year}`;
+    return {
+      sentenceFragment: `hasta el ${single}`,
+      labelValue: `Hasta el ${single}`,
+    };
+  }
+
+  return null;
+}
+
 interface ExtractedPayloadFields {
   recipientName: string | null;
+  serverName: string | null;
+  eventId: string | null;
   eventName: string | null;
   ministryName: string | null;
   subareaName: string | null;
@@ -336,6 +476,8 @@ interface ExtractedPayloadFields {
   arrivalTime: string | null;
   startsTime: string | null;
   endsTime: string | null;
+  periodSentence: string | null;
+  periodLabel: string | null;
   messageBody: string | null;
   resolutionStatus: string | null;
   actionPath: AllowedActionRoute;
@@ -343,8 +485,25 @@ interface ExtractedPayloadFields {
 
 function resolveActionPathFromPayload(
   payload: Record<string, unknown>,
-  templateKind: EmailTemplateKind
+  templateKind: EmailTemplateKind,
+  eventId: string | null
 ): AllowedActionRoute {
+  // Para vacantes por turno rechazado, construir siempre la ruta segura hacia /planificacion/{uuid} o /planificacion
+  if (templateKind === 'assignment_rejected') {
+    if (eventId && isValidUuid(eventId)) {
+      return `/planificacion/${eventId.trim()}`;
+    }
+    const rawAction = readStringField(payload, ['action_url']);
+    if (rawAction) {
+      const pathname = rawAction.split('?')[0].split('#')[0].replace(/\/+$/, '');
+      const match = pathname.match(PLANIFICACION_UUID_PATH_REGEX);
+      if (match) {
+        return `/planificacion/${match[1]}`;
+      }
+    }
+    return '/planificacion';
+  }
+
   const rawActionUrl = readStringField(payload, ['action_url']);
   if (rawActionUrl) {
     const pathname = rawActionUrl.split('?')[0].split('#')[0].replace(/\/+$/, '');
@@ -352,9 +511,14 @@ function resolveActionPathFromPayload(
       pathname === '/mis-turnos' ||
       pathname === '/mi-calendario' ||
       pathname === '/reemplazos' ||
-      pathname === '/calendario'
+      pathname === '/calendario' ||
+      pathname === '/planificacion'
     ) {
       return pathname;
+    }
+    const planMatch = pathname.match(PLANIFICACION_UUID_PATH_REGEX);
+    if (planMatch) {
+      return `/planificacion/${planMatch[1]}`;
     }
   }
 
@@ -362,9 +526,9 @@ function resolveActionPathFromPayload(
     case 'replacement_requested':
     case 'replacement_rejected':
       return '/reemplazos';
-    case 'planning_published':
     case 'assignment_cancelled':
       return '/mi-calendario';
+    case 'planning_published':
     case 'replacement_approved':
     case 'replacement_assigned':
     case 'new_assignment':
@@ -395,6 +559,8 @@ function extractPayloadFields(
   ]);
   const endsAtRaw = readStringField(safePayload, ['ends_at', 'event_ends_at']);
   const explicitDateRaw = readStringField(safePayload, ['event_date', 'date']);
+  const rawEventId = readStringField(safePayload, ['event_id']);
+  const eventId = rawEventId && isValidUuid(rawEventId) ? rawEventId : null;
 
   const dateFormatted =
     formatSantiagoDate(startsAtRaw) ??
@@ -408,13 +574,29 @@ function extractPayloadFields(
   const startsTime = formatSantiagoTime(startsAtRaw);
   const endsTime = formatSantiagoTime(endsAtRaw);
 
+  const period = formatPublicationPeriod(
+    safePayload.period_start,
+    safePayload.period_end
+  );
+
+  // Nunca usar server_name como fallback de recipient_name (evita saludos cruzados al liderazgo).
+  const recipientName = readStringField(safePayload, [
+    'recipient_name',
+    'user_name',
+    'full_name',
+  ]);
+  const serverName = readStringField(safePayload, ['server_name']);
+
+  // En correos de rechazo de turno nunca se incluyen motivos personales ni notas privadas.
+  const messageBody =
+    templateKind === 'assignment_rejected'
+      ? null
+      : readStringField(safePayload, ['message', 'summary', 'description', 'note']);
+
   return {
-    recipientName: readStringField(safePayload, [
-      'recipient_name',
-      'user_name',
-      'full_name',
-      'server_name',
-    ]),
+    recipientName,
+    serverName,
+    eventId,
     eventName: readStringField(safePayload, [
       'event_name',
       'meeting_name',
@@ -440,18 +622,15 @@ function extractPayloadFields(
     arrivalTime,
     startsTime,
     endsTime,
-    messageBody: readStringField(safePayload, [
-      'message',
-      'summary',
-      'description',
-      'note',
-    ]),
+    periodSentence: period?.sentenceFragment ?? null,
+    periodLabel: period?.labelValue ?? null,
+    messageBody,
     resolutionStatus: readStringField(safePayload, [
       'resolution_status',
       'status',
       'decision',
     ]),
-    actionPath: resolveActionPathFromPayload(safePayload, templateKind),
+    actionPath: resolveActionPathFromPayload(safePayload, templateKind, eventId),
   };
 }
 
@@ -499,6 +678,9 @@ export function resolveEmailTemplateKind(
     case 'shift_cancelled':
     case 'event_cancelled':
       return 'assignment_cancelled';
+    case 'assignment_rejected':
+    case 'shift_rejected':
+      return 'assignment_rejected';
     case 'replacement_requested':
       return 'replacement_requested';
     case 'replacement_approved':
@@ -656,23 +838,27 @@ function getTemplateDescriptor(
         highlightSummary: true,
         palette: PALETTE_ORANGE,
       };
-    case 'planning_published':
+    case 'planning_published': {
+      const ministryPart = fields.ministryName
+        ? ` del ministerio de ${fields.ministryName}`
+        : ' de servicio';
+      const periodPart = fields.periodSentence ? ` ${fields.periodSentence}` : '';
       return {
         eyebrow: 'Planificación publicada',
-        heading: '¡Ya está publicada la nueva planificación!',
-        intro:
-          'El equipo de liderazgo compartió las próximas asignaciones de servicio. Revisa tu calendario para conocer las fechas y confirmar tu participación.',
+        heading: 'Tu planificación de servicio está disponible',
+        intro: `Se ha publicado una nueva planificación${ministryPart}${periodPart}. Ingresa a Viña Connect para revisar tus turnos y confirmar tu participación.`,
         closing: '¡Gracias por servir con disposición y alegría en nuestra iglesia!',
-        ctaLabel: 'Ver mi calendario',
+        ctaLabel: 'Revisar mis turnos',
         defaultSubject: fields.ministryName
           ? `Planificación publicada — ${fields.ministryName}`
-          : 'Nueva planificación publicada — Viña Connect',
+          : 'Tu planificación de servicio está disponible — Viña Connect',
         preheader: fields.ministryName
-          ? `Ya puedes revisar la nueva planificación de ${fields.ministryName} en tu calendario.`
-          : 'Ya están disponibles las nuevas asignaciones en tu calendario.',
+          ? `Ya está disponible la planificación de ${fields.ministryName} en Viña Connect.`
+          : 'Ya está disponible tu planificación de servicio en Viña Connect.',
         highlightSummary: true,
         palette: PALETTE_ORANGE,
       };
+    }
     case 'service_reminder':
       return {
         eyebrow: 'Recordatorio de servicio',
@@ -804,6 +990,23 @@ function getTemplateDescriptor(
         highlightSummary: true,
         palette: PALETTE_GREEN,
       };
+    case 'assignment_rejected': {
+      const serverActor = fields.serverName ?? 'Un servidor';
+      return {
+        eyebrow: 'Gestión de planificación',
+        heading: 'Hay un turno que necesita cobertura',
+        intro: `${serverActor} ha informado que no podrá participar en el siguiente servicio. Te invitamos a revisar la planificación y gestionar una nueva asignación.`,
+        closing:
+          '¡Gracias por apoyar la coordinación de nuestro equipo de servicio!',
+        ctaLabel: 'Gestionar vacante',
+        defaultSubject: 'Viña Connect: turno rechazado, vacante por cubrir',
+        preheader: fields.eventName
+          ? `Se generó una vacante en ${fields.eventName}. Ingresa a la planificación para cubrirla.`
+          : 'Un turno fue rechazado y necesita cobertura en la planificación.',
+        highlightSummary: true,
+        palette: PALETTE_AMBER,
+      };
+    }
     default:
       return {
         eyebrow: 'Aviso ministerial',
@@ -845,6 +1048,15 @@ export function renderEmailFromJob(input: {
   const showArrivalInHighlight = hasHighlightBox && Boolean(fields.arrivalTime);
 
   const detailRows: Array<{ label: string; value: string; accent?: boolean }> = [];
+  if (
+    fields.serverName &&
+    (templateKind === 'assignment_rejected' || templateKind === 'replacement_requested')
+  ) {
+    detailRows.push({ label: 'Servidor', value: fields.serverName });
+  }
+  if (fields.periodLabel && templateKind === 'planning_published') {
+    detailRows.push({ label: 'Período', value: fields.periodLabel });
+  }
   if (fields.eventName) {
     detailRows.push({ label: 'Reunión', value: fields.eventName });
   }
@@ -1213,25 +1425,27 @@ export function buildSyntheticTestJob(
     'Correo de prueba generado con datos sintéticos desde EMAIL_WORKER_MODE=test.';
 
   switch (choice) {
-    case 'planning_published':
+    case 'planning_published': {
+      const baseParts = getSantiagoDateParts(baseDate);
+      const nextMonthYear = baseParts.month === 12 ? baseParts.year + 1 : baseParts.year;
+      const nextMonth = baseParts.month === 12 ? 1 : baseParts.month + 1;
+      const lastDay = new Date(Date.UTC(nextMonthYear, nextMonth, 0)).getUTCDate();
+      const mm = String(nextMonth).padStart(2, '0');
+      const periodStart = `${nextMonthYear}-${mm}-01`;
+      const periodEnd = `${nextMonthYear}-${mm}-${String(lastDay).padStart(2, '0')}`;
       return {
         job_type: 'planning_published',
         subject: '[PRUEBA] Planificación publicada — Viña Connect',
         payload: {
           recipient_name: 'Camila Soto',
-          event_name: 'Reunión Dominical',
-          ministry_name: 'Alabanza y Música',
-          subarea_name: 'Banda Principal',
-          team_name: 'Equipo A',
-          role_name: 'Voz de apoyo',
-          arrival_at: sundayArrival.toISOString(),
-          starts_at: sundayStart.toISOString(),
-          ends_at: sundayEnd.toISOString(),
-          location: 'Templo Principal',
-          action_url: '/mi-calendario',
+          ministry_name: 'Producción Técnica',
+          period_start: periodStart,
+          period_end: periodEnd,
+          action_url: '/mis-turnos',
           message: syntheticNotice,
         },
       };
+    }
     case 'reminder':
       return {
         job_type: 'service_reminder',
@@ -1378,6 +1592,26 @@ export function buildSyntheticTestJob(
           location: 'Acceso Norte',
           action_url: '/mis-turnos',
           message: syntheticNotice,
+        },
+      };
+    case 'assignment_rejected':
+      return {
+        job_type: 'assignment_rejected',
+        subject: '[PRUEBA] Viña Connect: turno rechazado, vacante por cubrir',
+        payload: {
+          recipient_name: 'Andrés Morales',
+          server_name: 'Camila Soto',
+          event_id: '11111111-2222-4333-8444-555555555555',
+          event_name: 'Reunión Dominical',
+          ministry_name: 'Producción Técnica',
+          subarea_name: 'Audio',
+          team_name: 'Equipo B',
+          role_name: 'Operador de sonido',
+          arrival_at: sundayArrival.toISOString(),
+          starts_at: sundayStart.toISOString(),
+          ends_at: sundayEnd.toISOString(),
+          location: 'Templo Principal',
+          action_url: '/planificacion/11111111-2222-4333-8444-555555555555',
         },
       };
     case 'generic':
