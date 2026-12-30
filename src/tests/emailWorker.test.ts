@@ -3,10 +3,15 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildSafeAppLink,
+  buildSyntheticTestJob,
   escapeHtml,
   formatSantiagoDate,
   formatSantiagoTime,
+  getNextWeekdayInSantiago,
+  INSTITUTIONAL_LOGO_URL,
   renderEmailFromJob,
+  resolveEmailTemplateKind,
+  TEST_EMAIL_TEMPLATE_CHOICES,
   validateAppPublicUrl,
 } from '../../supabase/functions/_shared/email-templates.ts';
 import type {
@@ -186,7 +191,10 @@ describe('Viña Connect — Edge Function vina-email-worker & Resend (Mocks sin 
     };
     expect(sentPayload.from).toBe('Viña Connect <onboarding@resend.dev>');
     expect(sentPayload.to).toEqual(['qa-autorizado@iglesia.example']);
-    expect(sentPayload.html).toContain('Hora de llegada destacada');
+    expect(sentPayload.html).toMatch(/Hora de llegada/i);
+    expect(sentPayload.html).not.toMatch(/hora de llegada destacada/i);
+    expect(sentPayload.html).toContain('10:00 hrs');
+    expect(sentPayload.html).toMatch(/Domingo/i);
     expect(sentPayload.text).toContain('America/Santiago');
   });
 
@@ -520,4 +528,349 @@ describe('Viña Connect — Edge Function vina-email-worker & Resend (Mocks sin 
     expect(pkg.scripts.build).toBe('tsc --noEmit && vite build');
     expect(pkg.scripts.start).toBeUndefined();
   });
+
+  it('8. Rediseño 13G.7: las 11 plantillas incluyen logo verificado, identidad, preheader, dark mode, responsive, enlaces del pie, copia oficial y sin "48 horas"', () => {
+    const appUrl = 'https://vinaconnect.cl';
+    const expectedAccentByKind: Record<string, string> = {
+      new_assignment: '#DC8541',
+      planning_published: '#DC8541',
+      service_reminder: '#DC8541',
+      assignment_updated: '#B4690E',
+      reconfirmation_required: '#B4690E',
+      assignment_cancelled: '#B8423E',
+      replacement_requested: '#B4690E',
+      replacement_approved: '#1F7A4D',
+      replacement_rejected: '#B8423E',
+      replacement_assigned: '#1F7A4D',
+      generic: '#5C534C',
+    };
+
+    expect(TEST_EMAIL_TEMPLATE_CHOICES).toHaveLength(11);
+
+    for (const choice of TEST_EMAIL_TEMPLATE_CHOICES) {
+      const job = buildSyntheticTestJob(choice);
+      const rendered = renderEmailFromJob({ job, appPublicUrl: appUrl });
+
+      // Logo HTTPS verificado, tamaño 52x52, alt y texto visible
+      expect(rendered.html).toContain(`src="${INSTITUTIONAL_LOGO_URL}"`);
+      expect(rendered.html).toContain('width="52" height="52"');
+      expect(rendered.html).toContain('alt="Viña Connect — Iglesia Viña Los Ángeles"');
+      expect(rendered.html).toContain('Viña Connect');
+      expect(rendered.html).toContain('Iglesia Viña Los Ángeles');
+
+      // Preheader, soporte dark mode y responsive móvil
+      expect(rendered.preheader.length).toBeGreaterThan(15);
+      expect(rendered.html).toContain(escapeHtml(rendered.preheader));
+      expect(rendered.html).toContain('prefers-color-scheme: dark');
+      expect(rendered.html).toContain('max-width: 520px');
+      expect(rendered.html).toContain('max-width:600px');
+
+      // Color secundario por categoría
+      expect(rendered.html).toContain(expectedAccentByKind[rendered.templateKind]);
+
+      // Etiqueta correcta y cero menciones a "48 horas"
+      expect(rendered.html).not.toMatch(/hora de llegada destacada/i);
+      expect(rendered.html).not.toMatch(/48\s*horas/i);
+      expect(rendered.text).not.toMatch(/48\s*horas/i);
+
+      // Enlaces obligatorios del pie de página con HTTPS
+      const footerLinks = [
+        `${appUrl}/perfil#preferencias`,
+        `${appUrl}/privacidad`,
+        `${appUrl}/terminos`,
+        `${appUrl}/`,
+      ];
+      for (const link of footerLinks) {
+        expect(rendered.html).toContain(link);
+        expect(rendered.text).toContain(link);
+      }
+
+      // Versión texto plano completa
+      expect(rendered.text).toContain('VIÑA CONNECT — IGLESIA VIÑA LOS ÁNGELES');
+      expect(rendered.text).toContain('Este correo fue generado automáticamente por Viña Connect.');
+      expect(rendered.text).toContain('Puedes administrar tus preferencias de notificación desde tu perfil.');
+      expect(rendered.text).toContain('Horario de referencia: America/Santiago');
+
+      // Hora de llegada aparece a lo sumo una vez en el cuerpo visible (sin duplicar entre bloque destacado y tabla)
+      const visibleHtml = rendered.html.replace(
+        /<div[^>]*mso-hide:all[^>]*>[\s\S]*?<\/div>/i,
+        ''
+      );
+      const arrivalMatches = visibleHtml.match(/Hora de llegada/gi) ?? [];
+      expect(arrivalMatches.length).toBeLessThanOrEqual(1);
+
+      // Sin texto crudo inválido
+      expect(rendered.html).not.toMatch(/\b(undefined|null|NaN)\b/);
+      expect(rendered.text).not.toMatch(/\b(undefined|null|NaN)\b/);
+    }
+
+    // Copy oficial exacto de nueva asignación
+    const assignmentRendered = renderEmailFromJob({
+      job: buildSyntheticTestJob('assignment'),
+      appPublicUrl: appUrl,
+    });
+    expect(assignmentRendered.html).toContain('¡Tienes un nuevo turno de servicio!');
+    expect(assignmentRendered.html).toContain(
+      'Queremos invitarte a servir junto a nosotros en nuestra próxima reunión. Te compartimos los detalles de tu asignación para que puedas organizarte y confirmar tu participación.'
+    );
+    expect(assignmentRendered.html).toContain(
+      '¡Gracias por poner tus dones y tu tiempo al servicio de nuestra comunidad!'
+    );
+
+    // Copy oficial exacto de recordatorio
+    const reminderRendered = renderEmailFromJob({
+      job: buildSyntheticTestJob('reminder'),
+      appPublicUrl: appUrl,
+    });
+    expect(reminderRendered.html).toContain('¡Tu próximo servicio se acerca!');
+    expect(reminderRendered.html).toContain(
+      'Queremos recordarte tu próxima participación en el equipo de servicio. Revisa los detalles y recuerda llegar a la hora indicada para que podamos prepararnos juntos.'
+    );
+    expect(reminderRendered.html).toContain(
+      '¡Gracias por ser parte de lo que Dios está haciendo en nuestra iglesia!'
+    );
+  });
+
+  it('9. Datos completos e incompletos: omite campos vacíos, no duplica Fecha ni Hora de llegada, y alterna Horario del servicio vs Hora de inicio', () => {
+    const appUrl = 'https://vinaconnect.cl';
+
+    // Completo: con ends_at y subarea -> muestra "Horario del servicio", "Subárea", una sola "Hora de llegada"
+    const full = renderEmailFromJob({
+      appPublicUrl: appUrl,
+      job: {
+        job_type: 'new_assignment',
+        subject: null,
+        payload: {
+          recipient_name: 'Ana Pérez',
+          event_name: 'Reunión Dominical',
+          ministry_name: 'Alabanza',
+          subarea_name: 'Voz',
+          team_name: 'Equipo A',
+          role_name: 'Voz Principal',
+          arrival_at: '2026-12-06T13:00:00Z',
+          starts_at: '2026-12-06T14:00:00Z',
+          ends_at: '2026-12-06T16:00:00Z',
+          location: 'Templo Principal',
+        },
+      },
+    });
+    expect(full.html).toContain('Hola, Ana Pérez.');
+    expect(full.html).toContain('Subárea');
+    expect(full.html).toContain('Horario del servicio');
+    expect(full.html).toContain('11:00 – 13:00 hrs');
+    expect(full.html).not.toContain('Hora de inicio');
+    expect((full.html.match(/Hora de llegada/gi) ?? []).length).toBe(1);
+    expect((full.html.match(/Domingo/gi) ?? []).length).toBe(1);
+
+    // Mínimo/incompleto: sin nombre, sin ends_at, sin arrival_at, sin subarea/team/role/location
+    const minimal = renderEmailFromJob({
+      appPublicUrl: appUrl,
+      job: {
+        job_type: 'new_assignment',
+        subject: null,
+        payload: {
+          recipient_name: '   ',
+          event_name: 'Reunión Especial',
+          ministry_name: null,
+          subarea_name: '',
+          team_name: undefined,
+          role_name: '',
+          starts_at: '2026-12-06T14:00:00Z',
+          location: null,
+        },
+      },
+    });
+    expect(minimal.html).toContain('Hola.');
+    expect(minimal.html).toContain('Hora de inicio');
+    expect(minimal.html).toContain('11:00 hrs');
+    expect(minimal.html).not.toContain('Horario del servicio');
+    expect(minimal.html).not.toContain('Hora de llegada');
+    expect(minimal.html).not.toContain('Ministerio');
+    expect(minimal.html).not.toContain('Subárea');
+    expect(minimal.html).not.toContain('Equipo');
+    expect(minimal.html).not.toContain('Función');
+    expect(minimal.html).not.toContain('Lugar');
+    expect(minimal.html).not.toMatch(/\b(undefined|null|NaN)\b/);
+  });
+
+  it('10. Seguridad de renderizado: escapa XSS en todos los campos, bloquea action_url externos/javascript y no expone datos internos ni correos', () => {
+    const xssPayload = '<script>alert("x")</script>';
+    const rendered = renderEmailFromJob({
+      appPublicUrl: 'https://vinaconnect.cl',
+      job: {
+        job_type: 'new_assignment',
+        subject: null,
+        payload: {
+          recipient_name: xssPayload,
+          event_name: `<img src=x onerror=alert(1)> ${xssPayload}`,
+          ministry_name: `Alabanza ${xssPayload}`,
+          subarea_name: `Banda ${xssPayload}`,
+          team_name: `Equipo ${xssPayload}`,
+          role_name: `Voz ${xssPayload}`,
+          location: `Templo ${xssPayload}`,
+          message: `Nota ${xssPayload}`,
+          arrival_at: '2026-12-06T13:00:00Z',
+          starts_at: '2026-12-06T14:00:00Z',
+          action_url: 'javascript:alert(1)',
+        },
+      },
+    });
+
+    expect(rendered.html).not.toContain('<script>');
+    expect(rendered.html).not.toContain('<img src=x');
+    expect(rendered.html).not.toContain('javascript:alert');
+    expect(rendered.html).toContain('href="https://vinaconnect.cl/mis-turnos"');
+
+    // URL externa maliciosa también es ignorada
+    const externalUrlRendered = renderEmailFromJob({
+      appPublicUrl: 'https://vinaconnect.cl',
+      job: {
+        job_type: 'replacement_requested',
+        subject: null,
+        payload: {
+          event_name: 'Reunión',
+          action_url: 'https://evil.example/steal-token',
+          recipient_email: 'privado@iglesia.example',
+          job_id: '00000000-0000-0000-0000-000000000099',
+          claim_token: 'secret-claim-token-xyz',
+          idempotency_key: 'secret-idem-key-xyz',
+        },
+      },
+    });
+    expect(externalUrlRendered.html).not.toContain('evil.example');
+    expect(externalUrlRendered.html).toContain('href="https://vinaconnect.cl/reemplazos"');
+    expect(externalUrlRendered.html).not.toContain('privado@iglesia.example');
+    expect(externalUrlRendered.html).not.toContain('00000000-0000-0000-0000-000000000099');
+    expect(externalUrlRendered.html).not.toContain('secret-claim-token-xyz');
+    expect(externalUrlRendered.html).not.toContain('secret-idem-key-xyz');
+    expect(externalUrlRendered.text).not.toContain('privado@iglesia.example');
+    expect(externalUrlRendered.text).not.toContain('secret-claim-token-xyz');
+  });
+
+  it('11. Coherencia de fechas America/Santiago (verano e invierno) y resolución de tipos de trabajo backend', () => {
+    // Incluso partiendo desde un sábado en verano o invierno, "Reunión Dominical" siempre cae en Domingo
+    const bases = [
+      new Date('2026-12-05T23:00:00Z'), // Sábado noche verano Chile (UTC-3)
+      new Date('2026-12-06T03:30:00Z'), // Domingo madrugada verano Chile (UTC-3)
+      new Date('2027-07-10T23:00:00Z'), // Sábado noche invierno Chile (UTC-4)
+      new Date('2027-07-11T04:30:00Z'), // Domingo madrugada invierno Chile (UTC-4)
+    ];
+
+    for (const base of bases) {
+      const nextSunday = getNextWeekdayInSantiago(0, 2, 11, 0, base);
+      expect(formatSantiagoDate(nextSunday.toISOString())).toMatch(/^Domingo/i);
+      expect(formatSantiagoTime(nextSunday.toISOString())).toBe('11:00');
+
+      const nextWednesday = getNextWeekdayInSantiago(3, 2, 20, 0, base);
+      expect(formatSantiagoDate(nextWednesday.toISOString())).toMatch(/^Miércoles/i);
+      expect(formatSantiagoTime(nextWednesday.toISOString())).toBe('20:00');
+
+      const synthAssignment = buildSyntheticTestJob('assignment', base);
+      const rendered = renderEmailFromJob({
+        job: synthAssignment,
+        appPublicUrl: 'https://vinaconnect.cl',
+      });
+      expect(rendered.html).toMatch(/Domingo/i);
+      expect(rendered.html).not.toMatch(/Sábado/i);
+      expect(rendered.html).toContain('10:00 hrs');
+    }
+
+    // Resolución de variantes y banderas del backend
+    expect(resolveEmailTemplateKind('replacement_resolved', { status: 'approved' })).toBe(
+      'replacement_approved'
+    );
+    expect(resolveEmailTemplateKind('replacement_resolved', { resolution_status: 'rejected' })).toBe(
+      'replacement_rejected'
+    );
+    expect(resolveEmailTemplateKind('replacement_resolved', { decision: 'assigned' })).toBe(
+      'replacement_assigned'
+    );
+    expect(resolveEmailTemplateKind('replacement_resolved', {})).toBe('generic');
+    expect(
+      resolveEmailTemplateKind('assignment_updated', { requires_reconfirmation: true })
+    ).toBe('reconfirmation_required');
+  });
+
+  it('12. Modo test acepta las 11 plantillas, rechaza plantillas desconocidas y modo production acepta remitente institucional notificaciones.vinaconnect.cl', async () => {
+    const rpc = createMockRpcClient();
+    const fetchMock = vi.fn(async () => {
+      return new Response(JSON.stringify({ id: 're_msg_ok' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const testEnv: EmailWorkerRuntimeEnv = {
+      EMAIL_WORKER_MODE: 'test',
+      EMAIL_WORKER_SECRET: VALID_WORKER_SECRET,
+      RESEND_API_KEY: 're_mock_only',
+      EMAIL_FROM: 'Viña Connect <notificaciones@notificaciones.vinaconnect.cl>',
+      EMAIL_TEST_RECIPIENT: 'qa-autorizado@iglesia.example',
+      APP_PUBLIC_URL: 'https://vinaconnect.cl',
+    };
+
+    // Rechaza plantilla inválida
+    const badTpl = await handleEmailWorkerRequest(
+      buildPostRequest({ template: 'plantilla_inexistente' }),
+      { env: testEnv, createRpcClient: () => rpc.client, fetchFn: fetchMock }
+    );
+    expect(badTpl.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Acepta las 11 plantillas válidas sin tocar notification_jobs
+    for (const choice of TEST_EMAIL_TEMPLATE_CHOICES) {
+      const res = await handleEmailWorkerRequest(buildPostRequest({ template: choice }), {
+        env: testEnv,
+        createRpcClient: () => rpc.client,
+        fetchFn: fetchMock,
+      });
+      expect(res.status).toBe(200);
+      const data = (await res.json()) as Record<string, unknown>;
+      expect(data.ok).toBe(true);
+      expect(data.template).toBe(choice);
+      expect(data.claimed).toBe(0);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(TEST_EMAIL_TEMPLATE_CHOICES.length);
+    expect(rpc.claimMock).not.toHaveBeenCalled();
+    expect(rpc.checkMock).not.toHaveBeenCalled();
+    expect(rpc.finishMock).not.toHaveBeenCalled();
+
+    // Producción acepta remitente institucional notificaciones@notificaciones.vinaconnect.cl
+    const prodRes = await handleEmailWorkerRequest(buildPostRequest({}), {
+      env: {
+        EMAIL_WORKER_MODE: 'production',
+        EMAIL_WORKER_SECRET: VALID_WORKER_SECRET,
+        RESEND_API_KEY: 're_mock_only',
+        EMAIL_FROM: 'Viña Connect <notificaciones@notificaciones.vinaconnect.cl>',
+        APP_PUBLIC_URL: 'https://vinaconnect.cl',
+      },
+      createRpcClient: () => rpc.client,
+      fetchFn: fetchMock,
+    });
+    expect(prodRes.status).toBe(200);
+  });
+
+  it('13. Vistas previas locales excluidas de public/ y src/', () => {
+    const publicDir = path.resolve(process.cwd(), 'public');
+    const srcDir = path.resolve(process.cwd(), 'src');
+
+    const findPreviews = (dir: string): string[] => {
+      if (!fs.existsSync(dir)) return [];
+      const hits: string[] = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name.includes('email-preview')) hits.push(full);
+          hits.push(...findPreviews(full));
+        } else if (/email[-_]?preview/i.test(entry.name)) {
+          hits.push(full);
+        }
+      }
+      return hits;
+    };
+
+    expect(findPreviews(publicDir)).toEqual([]);
+    expect(findPreviews(srcDir)).toEqual([]);
+  });
 });
+

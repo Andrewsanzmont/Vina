@@ -2,6 +2,7 @@ import {
   buildSyntheticTestJob,
   DEFAULT_TEST_EMAIL_FROM,
   renderEmailFromJob,
+  TEST_EMAIL_TEMPLATE_CHOICES,
   validateAppPublicUrl,
 } from './email-templates.ts';
 import type {
@@ -300,20 +301,22 @@ export async function handleEmailWorkerRequest(
     const requestedTemplate = bodyResult.data.template;
     let templateChoice: TestEmailTemplateChoice = 'assignment';
     if (requestedTemplate !== undefined) {
-      if (requestedTemplate !== 'assignment' && requestedTemplate !== 'reminder') {
+      if (
+        typeof requestedTemplate !== 'string' ||
+        !TEST_EMAIL_TEMPLATE_CHOICES.includes(requestedTemplate as TestEmailTemplateChoice)
+      ) {
         return jsonResponse(
           {
             ok: false,
             mode: 'test',
             status: 'invalid_template',
             error_code: 'invalid_test_template',
-            message:
-              'La plantilla de prueba debe ser "assignment" o "reminder".',
+            message: `La plantilla de prueba debe ser una de: ${TEST_EMAIL_TEMPLATE_CHOICES.join(', ')}.`,
           },
           400
         );
       }
-      templateChoice = requestedTemplate;
+      templateChoice = requestedTemplate as TestEmailTemplateChoice;
     }
 
     const syntheticJob = buildSyntheticTestJob(templateChoice);

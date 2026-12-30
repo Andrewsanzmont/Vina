@@ -3,14 +3,28 @@ export type EmailWorkerMode = 'disabled' | 'test' | 'production';
 export type EmailTemplateKind =
   | 'new_assignment'
   | 'planning_published'
+  | 'service_reminder'
   | 'assignment_updated'
+  | 'reconfirmation_required'
   | 'assignment_cancelled'
   | 'replacement_requested'
-  | 'replacement_resolved'
-  | 'service_reminder'
+  | 'replacement_approved'
+  | 'replacement_rejected'
+  | 'replacement_assigned'
   | 'generic';
 
-export type TestEmailTemplateChoice = 'assignment' | 'reminder';
+export type TestEmailTemplateChoice =
+  | 'assignment'
+  | 'planning_published'
+  | 'reminder'
+  | 'assignment_updated'
+  | 'reconfirmation_required'
+  | 'assignment_cancelled'
+  | 'replacement_requested'
+  | 'replacement_approved'
+  | 'replacement_rejected'
+  | 'replacement_assigned'
+  | 'generic';
 
 export interface ClaimedEmailJob {
   job_id: string;
@@ -53,6 +67,7 @@ export interface EmailQueueRpcClient {
 export interface RenderedEmailContent {
   templateKind: EmailTemplateKind;
   subject: string;
+  preheader: string;
   html: string;
   text: string;
 }

@@ -9,12 +9,51 @@ export const SANTIAGO_TIMEZONE = 'America/Santiago';
 
 export const DEFAULT_TEST_EMAIL_FROM = 'Viña Connect <onboarding@resend.dev>';
 
-const ALLOWED_APP_ROUTES = new Set([
+export const INSTITUTIONAL_LOGO_URL = 'https://vinaconnect.cl/pwa-192x192.png';
+
+export const INSTITUTIONAL_PRIMARY_COLOR = '#DC8541';
+
+export type AllowedActionRoute =
+  | '/mis-turnos'
+  | '/mi-calendario'
+  | '/reemplazos'
+  | '/calendario';
+
+export type AllowedAppRoute =
+  | AllowedActionRoute
+  | '/'
+  | '/perfil#preferencias'
+  | '/privacidad'
+  | '/terminos';
+
+const ALLOWED_ACTION_ROUTES = new Set<string>([
   '/mis-turnos',
   '/mi-calendario',
   '/reemplazos',
   '/calendario',
 ]);
+
+const ALLOWED_APP_ROUTES = new Set<string>([
+  ...ALLOWED_ACTION_ROUTES,
+  '/',
+  '/perfil#preferencias',
+  '/privacidad',
+  '/terminos',
+]);
+
+export const TEST_EMAIL_TEMPLATE_CHOICES: readonly TestEmailTemplateChoice[] = [
+  'assignment',
+  'planning_published',
+  'reminder',
+  'assignment_updated',
+  'reconfirmation_required',
+  'assignment_cancelled',
+  'replacement_requested',
+  'replacement_approved',
+  'replacement_rejected',
+  'replacement_assigned',
+  'generic',
+] as const;
 
 /**
  * Escapa estrictamente caracteres especiales HTML para evitar inyección en plantillas.
@@ -28,6 +67,19 @@ export function escapeHtml(value: unknown): string {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;')
     .replace(/\//g, '&#x2F;');
+}
+
+/**
+ * Escapa atributos href para URLs HTTPS ya validadas por buildSafeAppLink,
+ * conservando las barras "/" legibles para compatibilidad con clientes de correo.
+ */
+function escapeHrefAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function isPrivateOrLocalHostname(hostname: string): boolean {
@@ -110,11 +162,11 @@ export function validateAppPublicUrl(rawUrl: string | undefined | null): {
 }
 
 /**
- * Construye enlaces internos seguros únicamente hacia rutas permitidas de Viña Connect.
+ * Construye enlaces internos seguros únicamente hacia rutas verificadas de Viña Connect.
  */
 export function buildSafeAppLink(
   appPublicUrl: string,
-  targetPath: '/mis-turnos' | '/mi-calendario' | '/reemplazos' | '/calendario'
+  targetPath: AllowedAppRoute
 ): string {
   const validation = validateAppPublicUrl(appPublicUrl);
   if (!validation.valid || !validation.normalizedUrl) {
@@ -152,6 +204,103 @@ export function formatSantiagoTime(isoOrDate: unknown): string | null {
   }).format(date);
 }
 
+function getSantiagoDateParts(date: Date): {
+  year: number;
+  month: number;
+  day: number;
+  weekday: number;
+  hour: number;
+  minute: number;
+} {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: SANTIAGO_TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+
+  const map: Record<string, string> = {};
+  for (const part of parts) {
+    map[part.type] = part.value;
+  }
+
+  const weekdayIndex: Record<string, number> = {
+    Sun: 0,
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+  };
+
+  const rawHour = Number(map.hour);
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    weekday: weekdayIndex[map.weekday] ?? 0,
+    hour: rawHour === 24 ? 0 : rawHour,
+    minute: Number(map.minute),
+  };
+}
+
+/**
+ * Calcula un instante UTC exacto correspondiente a una hora local de America/Santiago
+ * (respetando cambios de horario verano/invierno de Chile sin librerías externas).
+ */
+function santiagoLocalToUtcDate(
+  year: number,
+  month: number,
+  day: number,
+  hourLocal: number,
+  minuteLocal: number
+): Date {
+  const targetAsUtcMs = Date.UTC(year, month - 1, day, hourLocal, minuteLocal, 0, 0);
+  let guessMs = targetAsUtcMs;
+  for (let i = 0; i < 3; i++) {
+    const p = getSantiagoDateParts(new Date(guessMs));
+    const currentAsUtcMs = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, 0, 0);
+    const diffMs = targetAsUtcMs - currentAsUtcMs;
+    if (diffMs === 0) break;
+    guessMs += diffMs;
+  }
+  return new Date(guessMs);
+}
+
+/**
+ * Obtiene la próxima ocurrencia de un día de semana específico en horario America/Santiago.
+ * Garantiza coherencia entre el nombre de la reunión (ej. dominical) y la fecha generada.
+ */
+export function getNextWeekdayInSantiago(
+  targetWeekday: number,
+  minDaysAhead: number,
+  hourLocal: number,
+  minuteLocal: number,
+  baseDate: Date = new Date()
+): Date {
+  const safeWeekday = ((Math.trunc(targetWeekday) % 7) + 7) % 7;
+  const baseParts = getSantiagoDateParts(baseDate);
+  const candidateDayUtc = new Date(
+    Date.UTC(baseParts.year, baseParts.month - 1, baseParts.day + Math.max(0, Math.trunc(minDaysAhead)))
+  );
+  const currentWeekday = candidateDayUtc.getUTCDay();
+  const deltaDays = (safeWeekday - currentWeekday + 7) % 7;
+  candidateDayUtc.setUTCDate(candidateDayUtc.getUTCDate() + deltaDays);
+
+  return santiagoLocalToUtcDate(
+    candidateDayUtc.getUTCFullYear(),
+    candidateDayUtc.getUTCMonth() + 1,
+    candidateDayUtc.getUTCDate(),
+    hourLocal,
+    minuteLocal
+  );
+}
+
 function readStringField(
   payload: Record<string, unknown>,
   keys: string[]
@@ -165,10 +314,21 @@ function readStringField(
   return null;
 }
 
+function readBooleanField(
+  payload: Record<string, unknown>,
+  keys: string[]
+): boolean {
+  for (const key of keys) {
+    if (payload[key] === true) return true;
+  }
+  return false;
+}
+
 interface ExtractedPayloadFields {
   recipientName: string | null;
   eventName: string | null;
   ministryName: string | null;
+  subareaName: string | null;
   roleName: string | null;
   teamName: string | null;
   location: string | null;
@@ -178,13 +338,13 @@ interface ExtractedPayloadFields {
   endsTime: string | null;
   messageBody: string | null;
   resolutionStatus: string | null;
-  actionPath: '/mis-turnos' | '/mi-calendario' | '/reemplazos' | '/calendario';
+  actionPath: AllowedActionRoute;
 }
 
 function resolveActionPathFromPayload(
   payload: Record<string, unknown>,
   templateKind: EmailTemplateKind
-): '/mis-turnos' | '/mi-calendario' | '/reemplazos' | '/calendario' {
+): AllowedActionRoute {
   const rawActionUrl = readStringField(payload, ['action_url']);
   if (rawActionUrl) {
     const pathname = rawActionUrl.split('?')[0].split('#')[0].replace(/\/+$/, '');
@@ -200,11 +360,17 @@ function resolveActionPathFromPayload(
 
   switch (templateKind) {
     case 'replacement_requested':
-    case 'replacement_resolved':
+    case 'replacement_rejected':
       return '/reemplazos';
     case 'planning_published':
     case 'assignment_cancelled':
       return '/mi-calendario';
+    case 'replacement_approved':
+    case 'replacement_assigned':
+    case 'new_assignment':
+    case 'service_reminder':
+    case 'assignment_updated':
+    case 'reconfirmation_required':
     default:
       return '/mis-turnos';
   }
@@ -256,6 +422,12 @@ function extractPayloadFields(
       'title',
     ]),
     ministryName: readStringField(safePayload, ['ministry_name', 'ministry']),
+    subareaName: readStringField(safePayload, [
+      'subarea_name',
+      'ministry_area_name',
+      'area_name',
+      'subarea',
+    ]),
     roleName: readStringField(safePayload, [
       'service_role_name',
       'role_name',
@@ -283,8 +455,13 @@ function extractPayloadFields(
   };
 }
 
-export function resolveEmailTemplateKind(jobType: string): EmailTemplateKind {
+export function resolveEmailTemplateKind(
+  jobType: string,
+  payload?: Record<string, unknown> | null
+): EmailTemplateKind {
   const normalized = jobType.trim().toLowerCase();
+  const safePayload = payload && typeof payload === 'object' ? payload : {};
+
   switch (normalized) {
     case 'new_assignment':
     case 'assignment_created':
@@ -294,9 +471,29 @@ export function resolveEmailTemplateKind(jobType: string): EmailTemplateKind {
     case 'planning_published':
     case 'schedule_published':
       return 'planning_published';
+    case 'service_reminder':
+    case 'shift_reminder':
+    case 'reminder_48h':
+    case 'assignment_reminder':
+      return 'service_reminder';
+    case 'assignment_reconfirmation_required':
+    case 'reconfirmation_required':
+    case 'confirmation_reset':
+    case 'confirmation_invalidated':
+    case 'assignment_reconfirm':
+      return 'reconfirmation_required';
     case 'assignment_updated':
     case 'shift_updated':
     case 'event_updated':
+      if (
+        readBooleanField(safePayload, [
+          'requires_reconfirmation',
+          'reconfirmation_required',
+          'confirmation_reset',
+        ])
+      ) {
+        return 'reconfirmation_required';
+      }
       return 'assignment_updated';
     case 'assignment_cancelled':
     case 'shift_cancelled':
@@ -304,132 +501,321 @@ export function resolveEmailTemplateKind(jobType: string): EmailTemplateKind {
       return 'assignment_cancelled';
     case 'replacement_requested':
       return 'replacement_requested';
-    case 'replacement_resolved':
     case 'replacement_approved':
+      return 'replacement_approved';
     case 'replacement_rejected':
+      return 'replacement_rejected';
     case 'replacement_assigned':
-      return 'replacement_resolved';
-    case 'service_reminder':
-    case 'shift_reminder':
-    case 'reminder_48h':
-    case 'assignment_reminder':
-      return 'service_reminder';
+    case 'new_assignment_from_replacement':
+      return 'replacement_assigned';
+    case 'replacement_resolved': {
+      const status = (
+        readStringField(safePayload, ['resolution_status', 'status', 'decision']) ?? ''
+      ).toLowerCase();
+      if (status === 'approved' || status === 'aprobado') {
+        return 'replacement_approved';
+      }
+      if (status === 'rejected' || status === 'rechazado') {
+        return 'replacement_rejected';
+      }
+      if (status === 'assigned' || status === 'reassigned' || status === 'asignado') {
+        return 'replacement_assigned';
+      }
+      return 'generic';
+    }
     default:
       return 'generic';
   }
 }
 
+interface CategoryPalette {
+  accent: string;
+  accentText: string;
+  softBg: string;
+  softBorder: string;
+  badgeBg: string;
+  badgeText: string;
+  darkSoftBg: string;
+  darkSoftBorder: string;
+  darkAccentText: string;
+}
+
+const PALETTE_ORANGE: CategoryPalette = {
+  accent: '#DC8541',
+  accentText: '#8E440C',
+  softBg: '#FFF5ED',
+  softBorder: '#F2CBA8',
+  badgeBg: '#FFF1E5',
+  badgeText: '#9A4B11',
+  darkSoftBg: '#36271C',
+  darkSoftBorder: '#6D4424',
+  darkAccentText: '#F3BE92',
+};
+
+const PALETTE_GREEN: CategoryPalette = {
+  accent: '#1F7A4D',
+  accentText: '#165A38',
+  softBg: '#EEF8F2',
+  softBorder: '#BBE0CB',
+  badgeBg: '#E7F6ED',
+  badgeText: '#17603B',
+  darkSoftBg: '#192D23',
+  darkSoftBorder: '#2D6046',
+  darkAccentText: '#8FD6B0',
+};
+
+const PALETTE_AMBER: CategoryPalette = {
+  accent: '#B4690E',
+  accentText: '#7E4706',
+  softBg: '#FFF8EA',
+  softBorder: '#EED19A',
+  badgeBg: '#FEF3DB',
+  badgeText: '#8A4F08',
+  darkSoftBg: '#332817',
+  darkSoftBorder: '#6E5120',
+  darkAccentText: '#F1CA80',
+};
+
+const PALETTE_RED: CategoryPalette = {
+  accent: '#B8423E',
+  accentText: '#852926',
+  softBg: '#FDF1F0',
+  softBorder: '#ECC3C1',
+  badgeBg: '#FBEAE9',
+  badgeText: '#8E2D2A',
+  darkSoftBg: '#341E1D',
+  darkSoftBorder: '#6E3634',
+  darkAccentText: '#F1A8A5',
+};
+
+const PALETTE_NEUTRAL: CategoryPalette = {
+  accent: '#5C534C',
+  accentText: '#3D3631',
+  softBg: '#F5F2EE',
+  softBorder: '#DCD4CC',
+  badgeBg: '#F1ECE7',
+  badgeText: '#4F4740',
+  darkSoftBg: '#2C2723',
+  darkSoftBorder: '#504740',
+  darkAccentText: '#D6CEC7',
+};
+
 interface TemplateDescriptor {
   eyebrow: string;
   heading: string;
   intro: string;
+  closing: string;
   ctaLabel: string;
   defaultSubject: string;
-  highlightArrival: boolean;
+  preheader: string;
+  highlightSummary: boolean;
+  palette: CategoryPalette;
 }
 
 function getTemplateDescriptor(
   kind: EmailTemplateKind,
-  fields: ExtractedPayloadFields
+  fields: ExtractedPayloadFields,
+  rawJobType: string
 ): TemplateDescriptor {
+  const isLegacyReplacementResolved =
+    kind === 'generic' && rawJobType.trim().toLowerCase() === 'replacement_resolved';
+
+  if (isLegacyReplacementResolved) {
+    return {
+      eyebrow: 'Actualización de reemplazo',
+      heading: 'Hay novedades sobre tu solicitud de reemplazo',
+      intro:
+        'Tu solicitud de reemplazo fue actualizada por el equipo de liderazgo. Ingresa a Viña Connect para consultar el estado vigente.',
+      closing: 'Gracias por coordinar tu servicio con anticipación.',
+      ctaLabel: 'Gestionar reemplazo',
+      defaultSubject: fields.eventName
+        ? `Actualización de reemplazo — ${fields.eventName}`
+        : 'Actualización de reemplazo — Viña Connect',
+      preheader: 'Revisa el estado actualizado de tu solicitud de reemplazo en Viña Connect.',
+      highlightSummary: false,
+      palette: PALETTE_AMBER,
+    };
+  }
+
   switch (kind) {
     case 'new_assignment':
       return {
-        eyebrow: 'Nueva asignación de servicio',
-        heading: 'Tienes un nuevo turno asignado',
+        eyebrow: 'Nueva asignación',
+        heading: '¡Tienes un nuevo turno de servicio!',
         intro:
-          'Se publicó una asignación para tu participación en el servicio. Revisa los detalles e ingresa a Viña Connect para confirmar o responder tu disponibilidad.',
-        ctaLabel: 'Ir a Mis turnos',
+          'Queremos invitarte a servir junto a nosotros en nuestra próxima reunión. Te compartimos los detalles de tu asignación para que puedas organizarte y confirmar tu participación.',
+        closing:
+          '¡Gracias por poner tus dones y tu tiempo al servicio de nuestra comunidad!',
+        ctaLabel: 'Revisar mi turno',
         defaultSubject: fields.eventName
-          ? `Nuevo turno asignado: ${fields.eventName}`
-          : 'Tienes un nuevo turno asignado — Viña Connect',
-        highlightArrival: true,
+          ? `Nuevo turno de servicio: ${fields.eventName}`
+          : '¡Tienes un nuevo turno de servicio! — Viña Connect',
+        preheader: fields.eventName
+          ? `Te invitamos a servir en ${fields.eventName}. Revisa los detalles y confirma tu turno.`
+          : 'Tienes una nueva asignación de servicio en Viña Connect.',
+        highlightSummary: true,
+        palette: PALETTE_ORANGE,
       };
     case 'planning_published':
       return {
         eyebrow: 'Planificación publicada',
-        heading: 'Se publicó una planificación ministerial',
+        heading: '¡Ya está publicada la nueva planificación!',
         intro:
-          'El liderazgo publicó nuevos turnos de servicio. Ingresa a Viña Connect para consultar tu calendario y confirmar tu asistencia.',
-        ctaLabel: 'Ver Mi calendario',
+          'El equipo de liderazgo compartió las próximas asignaciones de servicio. Revisa tu calendario para conocer las fechas y confirmar tu participación.',
+        closing: '¡Gracias por servir con disposición y alegría en nuestra iglesia!',
+        ctaLabel: 'Ver mi calendario',
         defaultSubject: fields.ministryName
           ? `Planificación publicada — ${fields.ministryName}`
-          : 'Planificación publicada — Viña Connect',
-        highlightArrival: true,
-      };
-    case 'assignment_updated':
-      return {
-        eyebrow: 'Actualización de turno',
-        heading: 'Se modificó un detalle de tu servicio',
-        intro:
-          'Hubo una actualización en la programación de tu turno o reunión. Verifica los horarios vigentes en la plataforma.',
-        ctaLabel: 'Revisar en Mis turnos',
-        defaultSubject: fields.eventName
-          ? `Actualización de servicio: ${fields.eventName}`
-          : 'Modificación en tu turno de servicio — Viña Connect',
-        highlightArrival: true,
-      };
-    case 'assignment_cancelled':
-      return {
-        eyebrow: 'Servicio cancelado',
-        heading: 'Se canceló un turno o reunión',
-        intro:
-          'Te informamos que una reunión o asignación de servicio fue cancelada. Consulta tu calendario actualizado en Viña Connect.',
-        ctaLabel: 'Consultar calendario',
-        defaultSubject: fields.eventName
-          ? `Cancelación de servicio: ${fields.eventName}`
-          : 'Aviso de cancelación de servicio — Viña Connect',
-        highlightArrival: false,
-      };
-    case 'replacement_requested':
-      return {
-        eyebrow: 'Solicitud de reemplazo',
-        heading: 'Nueva solicitud de reemplazo registrada',
-        intro:
-          'Se ha registrado una solicitud de reemplazo para una asignación de servicio. Ingresa a la sección de reemplazos para revisar y gestionar el caso.',
-        ctaLabel: 'Ir a Reemplazos',
-        defaultSubject: fields.eventName
-          ? `Solicitud de reemplazo — ${fields.eventName}`
-          : 'Nueva solicitud de reemplazo — Viña Connect',
-        highlightArrival: false,
-      };
-    case 'replacement_resolved':
-      return {
-        eyebrow: 'Resolución de reemplazo',
-        heading: 'Actualización sobre tu solicitud de reemplazo',
-        intro:
-          fields.resolutionStatus === 'approved'
-            ? 'Tu solicitud de reemplazo fue aprobada.'
-            : fields.resolutionStatus === 'rejected'
-              ? 'Tu solicitud de reemplazo fue revisada por liderazgo.'
-              : 'Hay una actualización en el estado de tu reemplazo.',
-        ctaLabel: 'Ver Reemplazos',
-        defaultSubject: fields.eventName
-          ? `Resolución de reemplazo — ${fields.eventName}`
-          : 'Resolución de reemplazo — Viña Connect',
-        highlightArrival: false,
+          : 'Nueva planificación publicada — Viña Connect',
+        preheader: fields.ministryName
+          ? `Ya puedes revisar la nueva planificación de ${fields.ministryName} en tu calendario.`
+          : 'Ya están disponibles las nuevas asignaciones en tu calendario.',
+        highlightSummary: true,
+        palette: PALETTE_ORANGE,
       };
     case 'service_reminder':
       return {
         eyebrow: 'Recordatorio de servicio',
-        heading: 'Tu turno de servicio se acerca',
+        heading: '¡Tu próximo servicio se acerca!',
         intro:
-          'Te recordamos los detalles de tu próximo servicio para que puedas organizarte con anticipación y llegar a la hora de citación indicada.',
-        ctaLabel: 'Abrir Mis turnos',
+          'Queremos recordarte tu próxima participación en el equipo de servicio. Revisa los detalles y recuerda llegar a la hora indicada para que podamos prepararnos juntos.',
+        closing:
+          '¡Gracias por ser parte de lo que Dios está haciendo en nuestra iglesia!',
+        ctaLabel: 'Ver mi servicio',
         defaultSubject: fields.eventName
           ? `Recordatorio de servicio: ${fields.eventName}`
-          : 'Recordatorio de tu próximo servicio — Viña Connect',
-        highlightArrival: true,
+          : '¡Tu próximo servicio se acerca! — Viña Connect',
+        preheader: fields.arrivalTime
+          ? `Recuerda tu próximo servicio. Hora de llegada: ${fields.arrivalTime} hrs.`
+          : 'Revisa los detalles de tu próxima participación de servicio.',
+        highlightSummary: true,
+        palette: PALETTE_ORANGE,
+      };
+    case 'assignment_updated':
+      return {
+        eyebrow: 'Turno actualizado',
+        heading: 'Hubo un cambio en tu turno de servicio',
+        intro:
+          'Actualizamos información importante de tu próxima asignación. Te pedimos revisar los nuevos detalles para que puedas organizarte con tranquilidad.',
+        closing: 'Gracias por tu flexibilidad y compromiso con el equipo.',
+        ctaLabel: 'Revisar modificación',
+        defaultSubject: fields.eventName
+          ? `Actualización de turno: ${fields.eventName}`
+          : 'Actualización en tu turno de servicio — Viña Connect',
+        preheader: fields.eventName
+          ? `Revisamos y actualizamos los detalles de ${fields.eventName}.`
+          : 'Hay cambios en los detalles de tu próximo turno.',
+        highlightSummary: true,
+        palette: PALETTE_AMBER,
+      };
+    case 'reconfirmation_required':
+      return {
+        eyebrow: 'Confirmación pendiente',
+        heading: 'Necesitamos que confirmes nuevamente tu turno',
+        intro:
+          'Se realizaron cambios relevantes en la reunión o el horario de tu asignación. Por favor, ingresa a Viña Connect para revisar los detalles actualizados y confirmar si podrás participar.',
+        closing: '¡Gracias por avisarnos a tiempo y ayudarnos a coordinar mejor!',
+        ctaLabel: 'Revisar modificación',
+        defaultSubject: fields.eventName
+          ? `Confirma nuevamente tu turno: ${fields.eventName}`
+          : 'Se requiere nueva confirmación de turno — Viña Connect',
+        preheader:
+          'Hubo cambios relevantes en tu turno. Ingresa para confirmar nuevamente tu participación.',
+        highlightSummary: true,
+        palette: PALETTE_AMBER,
+      };
+    case 'assignment_cancelled':
+      return {
+        eyebrow: 'Turno cancelado',
+        heading: 'Se ha cancelado una asignación de servicio',
+        intro:
+          'Te avisamos que esta asignación o reunión ya no se llevará a cabo según lo previsto. Puedes consultar tu calendario actualizado en cualquier momento.',
+        closing: 'Gracias por tu disposición constante para servir en nuestra comunidad.',
+        ctaLabel: 'Ver mi calendario',
+        defaultSubject: fields.eventName
+          ? `Cancelación de servicio: ${fields.eventName}`
+          : 'Aviso de cancelación de servicio — Viña Connect',
+        preheader: fields.eventName
+          ? `Te informamos que tu turno en ${fields.eventName} fue cancelado.`
+          : 'Una asignación de servicio ha sido cancelada.',
+        highlightSummary: false,
+        palette: PALETTE_RED,
+      };
+    case 'replacement_requested':
+      return {
+        eyebrow: 'Solicitud de reemplazo',
+        heading: 'Hay una nueva solicitud de reemplazo',
+        intro:
+          'Se registró una solicitud de reemplazo para un turno de servicio. Ingresa a la sección de reemplazos para revisar la información y ayudar con la coordinación.',
+        closing: '¡Gracias por apoyarnos mutuamente como equipo!',
+        ctaLabel: 'Gestionar reemplazo',
+        defaultSubject: fields.eventName
+          ? `Solicitud de reemplazo — ${fields.eventName}`
+          : 'Nueva solicitud de reemplazo — Viña Connect',
+        preheader: 'Ingresa a Viña Connect para revisar y coordinar una solicitud de reemplazo.',
+        highlightSummary: false,
+        palette: PALETTE_AMBER,
+      };
+    case 'replacement_approved':
+      return {
+        eyebrow: 'Reemplazo aprobado',
+        heading: 'Tu solicitud de reemplazo fue aprobada',
+        intro:
+          'El equipo de liderazgo aprobó tu solicitud de reemplazo. Te invitamos a revisar el estado actualizado en Viña Connect.',
+        closing: '¡Gracias por coordinar con anticipación y responsabilidad!',
+        ctaLabel: 'Ver mis turnos',
+        defaultSubject: fields.eventName
+          ? `Reemplazo aprobado — ${fields.eventName}`
+          : 'Tu reemplazo fue aprobado — Viña Connect',
+        preheader: 'Tu solicitud de reemplazo ha sido aprobada por el liderazgo.',
+        highlightSummary: false,
+        palette: PALETTE_GREEN,
+      };
+    case 'replacement_rejected':
+      return {
+        eyebrow: 'Reemplazo no aprobado',
+        heading: 'Actualización sobre tu solicitud de reemplazo',
+        intro:
+          'El liderazgo revisó tu solicitud de reemplazo y, en esta ocasión, no fue posible aprobarla. Ingresa a Viña Connect para ver los detalles y coordinar directamente con tu líder si lo necesitas.',
+        closing: 'Gracias por tu comprensión y por comunicarte con tu equipo.',
+        ctaLabel: 'Gestionar reemplazo',
+        defaultSubject: fields.eventName
+          ? `Solicitud de reemplazo revisada — ${fields.eventName}`
+          : 'Actualización sobre tu reemplazo — Viña Connect',
+        preheader: 'Revisa los detalles de la respuesta sobre tu solicitud de reemplazo.',
+        highlightSummary: false,
+        palette: PALETTE_RED,
+      };
+    case 'replacement_assigned':
+      return {
+        eyebrow: 'Asignación por reemplazo',
+        heading: '¡Te sumas como apoyo en un turno!',
+        intro:
+          'Fuiste asignado para cubrir un turno mediante un reemplazo. Te compartimos los detalles para que puedas prepararte y confirmar tu participación.',
+        closing:
+          '¡Gracias por tu generosidad al apoyar a tu equipo cuando se necesita!',
+        ctaLabel: 'Revisar mi turno',
+        defaultSubject: fields.eventName
+          ? `Turno asignado por reemplazo: ${fields.eventName}`
+          : 'Nueva asignación por reemplazo — Viña Connect',
+        preheader: fields.eventName
+          ? `Te sumas como apoyo en ${fields.eventName}. Revisa los detalles y confirma tu turno.`
+          : 'Tienes una nueva asignación por reemplazo en Viña Connect.',
+        highlightSummary: true,
+        palette: PALETTE_GREEN,
       };
     default:
       return {
-        eyebrow: 'Aviso operativo',
-        heading: 'Tienes una notificación en Viña Connect',
+        eyebrow: 'Aviso ministerial',
+        heading: 'Tienes una actualización en Viña Connect',
         intro:
-          'Se registró una actualización vinculada a tu servicio ministerial. Inicia sesión en la plataforma para revisar los detalles completos.',
-        ctaLabel: 'Ir a Viña Connect',
+          'Registramos una novedad relacionada con tu participación en la iglesia. Ingresa a la plataforma para revisar todos los detalles.',
+        closing: '¡Gracias por ser parte de nuestra comunidad de servicio!',
+        ctaLabel: 'Ver mis turnos',
         defaultSubject: 'Notificación de servicio — Viña Connect',
-        highlightArrival: false,
+        preheader: 'Tienes una nueva actualización disponible en Viña Connect.',
+        highlightSummary: false,
+        palette: PALETTE_NEUTRAL,
       };
   }
 }
@@ -438,24 +824,38 @@ export function renderEmailFromJob(input: {
   job: Pick<ClaimedEmailJob, 'job_type' | 'subject' | 'payload'>;
   appPublicUrl: string;
 }): RenderedEmailContent {
-  const templateKind = resolveEmailTemplateKind(input.job.job_type);
+  const templateKind = resolveEmailTemplateKind(input.job.job_type, input.job.payload);
   const fields = extractPayloadFields(input.job.payload, templateKind);
-  const descriptor = getTemplateDescriptor(templateKind, fields);
+  const descriptor = getTemplateDescriptor(templateKind, fields, input.job.job_type);
+
   const ctaHref = buildSafeAppLink(input.appPublicUrl, fields.actionPath);
+  const profilePrefsHref = buildSafeAppLink(input.appPublicUrl, '/perfil#preferencias');
+  const privacyHref = buildSafeAppLink(input.appPublicUrl, '/privacidad');
+  const termsHref = buildSafeAppLink(input.appPublicUrl, '/terminos');
+  const homeHref = buildSafeAppLink(input.appPublicUrl, '/');
+
   const finalSubject =
     input.job.subject && input.job.subject.trim().length > 0
       ? input.job.subject.trim()
       : descriptor.defaultSubject;
 
-  const detailRows: Array<{ label: string; value: string; highlight?: boolean }> = [];
+  const hasHighlightBox =
+    descriptor.highlightSummary && Boolean(fields.dateFormatted || fields.arrivalTime);
+  const showDateInHighlight = hasHighlightBox && Boolean(fields.dateFormatted);
+  const showArrivalInHighlight = hasHighlightBox && Boolean(fields.arrivalTime);
+
+  const detailRows: Array<{ label: string; value: string; accent?: boolean }> = [];
   if (fields.eventName) {
     detailRows.push({ label: 'Reunión', value: fields.eventName });
   }
-  if (fields.dateFormatted) {
+  if (fields.dateFormatted && !showDateInHighlight) {
     detailRows.push({ label: 'Fecha', value: fields.dateFormatted });
   }
   if (fields.ministryName) {
     detailRows.push({ label: 'Ministerio', value: fields.ministryName });
+  }
+  if (fields.subareaName) {
+    detailRows.push({ label: 'Subárea', value: fields.subareaName });
   }
   if (fields.teamName) {
     detailRows.push({ label: 'Equipo', value: fields.teamName });
@@ -463,82 +863,133 @@ export function renderEmailFromJob(input: {
   if (fields.roleName) {
     detailRows.push({ label: 'Función', value: fields.roleName });
   }
-  if (fields.arrivalTime) {
+  if (fields.arrivalTime && !showArrivalInHighlight) {
     detailRows.push({
       label: 'Hora de llegada',
-      value: `${fields.arrivalTime} hrs (Chile)`,
-      highlight: descriptor.highlightArrival,
+      value: `${fields.arrivalTime} hrs`,
+      accent: true,
     });
   }
   if (fields.startsTime) {
-    const startDisplay = fields.endsTime
-      ? `${fields.startsTime} – ${fields.endsTime} hrs`
-      : `${fields.startsTime} hrs`;
-    detailRows.push({ label: 'Hora de inicio', value: startDisplay });
+    const isRange = Boolean(fields.endsTime);
+    detailRows.push({
+      label: isRange ? 'Horario del servicio' : 'Hora de inicio',
+      value: isRange ? `${fields.startsTime} – ${fields.endsTime} hrs` : `${fields.startsTime} hrs`,
+    });
   }
   if (fields.location) {
     detailRows.push({ label: 'Lugar', value: fields.location });
   }
 
   const greetingText = fields.recipientName
-    ? `Hola ${fields.recipientName},`
-    : 'Hola,';
+    ? `Hola, ${fields.recipientName}.`
+    : 'Hola.';
 
-  const arrivalHighlightHtml =
-    descriptor.highlightArrival && fields.arrivalTime
-      ? `
+  const p = descriptor.palette;
+
+  const highlightColumnsHtml = (() => {
+    if (!hasHighlightBox) return '';
+    if (showDateInHighlight && showArrivalInHighlight) {
+      return `
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="vc-highlight-box" style="background-color:${p.softBg};border:1px solid ${p.softBorder};border-left:4px solid ${p.accent};border-radius:10px;">
+          <tr>
+            <td class="vc-stack-col" style="padding:14px 16px;vertical-align:top;width:58%;">
+              <div class="vc-accent-label" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${p.accentText};margin-bottom:4px;">
+                Fecha del servicio
+              </div>
+              <div class="vc-text-primary" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:16px;font-weight:700;line-height:1.3;color:#1F1B18;">
+                ${escapeHtml(fields.dateFormatted)}
+              </div>
+            </td>
+            <td class="vc-stack-col vc-arrival-col" style="padding:14px 16px;border-left:1px solid ${p.softBorder};vertical-align:top;width:42%;">
+              <div class="vc-accent-label" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${p.accentText};margin-bottom:4px;">
+                Hora de llegada
+              </div>
+              <div class="vc-text-primary" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:20px;font-weight:700;line-height:1.2;color:#1F1B18;">
+                ${escapeHtml(fields.arrivalTime)} hrs
+              </div>
+            </td>
+          </tr>
+        </table>`;
+    }
+
+    if (showArrivalInHighlight) {
+      return `
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="vc-highlight-box" style="background-color:${p.softBg};border:1px solid ${p.softBorder};border-left:4px solid ${p.accent};border-radius:10px;">
+          <tr>
+            <td style="padding:14px 16px;">
+              <div class="vc-accent-label" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${p.accentText};margin-bottom:4px;">
+                Hora de llegada
+              </div>
+              <div class="vc-text-primary" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:20px;font-weight:700;line-height:1.2;color:#1F1B18;">
+                ${escapeHtml(fields.arrivalTime)} hrs
+              </div>
+            </td>
+          </tr>
+        </table>`;
+    }
+
+    return `
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="vc-highlight-box" style="background-color:${p.softBg};border:1px solid ${p.softBorder};border-left:4px solid ${p.accent};border-radius:10px;">
         <tr>
-          <td style="padding:0 24px 16px 24px;">
-            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#FFF4EC;border:1px solid #F0C4A0;border-left:4px solid #DC8541;border-radius:8px;">
-              <tr>
-                <td style="padding:14px 16px;">
-                  <div style="font-family:Arial,Helvetica,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#9A4F17;margin-bottom:4px;">
-                    Hora de llegada destacada
-                  </div>
-                  <div style="font-family:Arial,Helvetica,sans-serif;font-size:20px;font-weight:700;color:#1F1B18;">
-                    ${escapeHtml(fields.arrivalTime)} hrs
-                  </div>
-                </td>
-              </tr>
-            </table>
+          <td style="padding:14px 16px;">
+            <div class="vc-accent-label" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${p.accentText};margin-bottom:4px;">
+              Fecha del servicio
+            </div>
+            <div class="vc-text-primary" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:16px;font-weight:700;line-height:1.3;color:#1F1B18;">
+              ${escapeHtml(fields.dateFormatted)}
+            </div>
           </td>
         </tr>
-      `
-      : '';
+      </table>`;
+  })();
+
+  const highlightSectionHtml = hasHighlightBox
+    ? `
+          <tr>
+            <td class="vc-pad-x" style="padding:0 28px 16px 28px;">
+              ${highlightColumnsHtml}
+            </td>
+          </tr>`
+    : '';
 
   const rowsHtml =
     detailRows.length > 0
       ? `
-        <tr>
-          <td style="padding:0 24px 20px 24px;">
-            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#FAF8F5;border:1px solid #E7DFD7;border-radius:8px;">
-              ${detailRows
-                .map(
-                  (row, idx) => `
-                <tr>
-                  <td style="padding:10px 14px;${idx > 0 ? 'border-top:1px solid #EAE3DC;' : ''}font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#6E655E;width:38%;vertical-align:top;">
-                    ${escapeHtml(row.label)}
-                  </td>
-                  <td style="padding:10px 14px;${idx > 0 ? 'border-top:1px solid #EAE3DC;' : ''}font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:${row.highlight ? '700' : '600'};color:${row.highlight ? '#9A4F17' : '#1F1B18'};vertical-align:top;">
-                    ${escapeHtml(row.value)}
-                  </td>
-                </tr>`
-                )
-                .join('')}
-            </table>
-          </td>
-        </tr>
-      `
+          <tr>
+            <td class="vc-pad-x" style="padding:0 28px 18px 28px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="vc-details-card" style="background-color:#FAF8F5;border:1px solid #E6DFD7;border-radius:10px;">
+                ${detailRows
+                  .map(
+                    (row, idx) => `
+                  <tr>
+                    <td class="vc-detail-label${idx > 0 ? ' vc-divider' : ''}" style="padding:9px 14px;${idx > 0 ? 'border-top:1px solid #EAE3DC;' : ''}font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:13px;color:#6E655E;width:38%;vertical-align:top;">
+                      ${escapeHtml(row.label)}
+                    </td>
+                    <td class="vc-detail-value${idx > 0 ? ' vc-divider' : ''}" style="padding:9px 14px;${idx > 0 ? 'border-top:1px solid #EAE3DC;' : ''}font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:14px;font-weight:${row.accent ? '700' : '600'};color:${row.accent ? p.accentText : '#1F1B18'};vertical-align:top;">
+                      ${escapeHtml(row.value)}
+                    </td>
+                  </tr>`
+                  )
+                  .join('')}
+              </table>
+            </td>
+          </tr>`
       : '';
 
   const messageBlockHtml = fields.messageBody
     ? `
-        <tr>
-          <td style="padding:0 24px 18px 24px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#3D3631;">
-            ${escapeHtml(fields.messageBody)}
-          </td>
-        </tr>
-      `
+          <tr>
+            <td class="vc-pad-x" style="padding:0 28px 18px 28px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="vc-note-box" style="background-color:#FAF8F5;border:1px solid #EAE3DC;border-radius:8px;">
+                <tr>
+                  <td class="vc-text-secondary" style="padding:11px 14px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:13px;line-height:1.5;color:#4E4640;">
+                    ${escapeHtml(fields.messageBody)}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>`
     : '';
 
   const html = `<!DOCTYPE html>
@@ -546,65 +997,130 @@ export function renderEmailFromJob(input: {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="supported-color-schemes" content="light dark" />
   <title>${escapeHtml(finalSubject)}</title>
+  <style>
+    @media only screen and (max-width: 520px) {
+      .vc-outer { padding: 12px 8px !important; }
+      .vc-pad-x { padding-left: 18px !important; padding-right: 18px !important; }
+      .vc-header { padding: 18px !important; }
+      .vc-stack-col { display: block !important; width: auto !important; }
+      .vc-arrival-col { border-left: 0 !important; border-top: 1px solid ${p.softBorder} !important; padding-top: 12px !important; }
+      .vc-cta-btn { display: block !important; text-align: center !important; }
+      .vc-detail-label { width: 42% !important; }
+    }
+    @media (prefers-color-scheme: dark) {
+      body, .vc-outer { background-color: #141210 !important; }
+      .vc-card { background-color: #1E1B18 !important; border-color: #342E29 !important; }
+      .vc-text-primary, .vc-detail-value { color: #F5F2EE !important; }
+      .vc-text-secondary, .vc-detail-label { color: #C9C0B8 !important; }
+      .vc-text-muted { color: #9E948C !important; }
+      .vc-details-card, .vc-note-box, .vc-footer { background-color: #26221E !important; border-color: #38312B !important; }
+      .vc-divider { border-top-color: #38312B !important; }
+      .vc-highlight-box { background-color: ${p.darkSoftBg} !important; border-color: ${p.darkSoftBorder} !important; border-left-color: ${p.accent} !important; }
+      .vc-arrival-col { border-left-color: ${p.darkSoftBorder} !important; border-top-color: ${p.darkSoftBorder} !important; }
+      .vc-accent-label { color: ${p.darkAccentText} !important; }
+      .vc-badge { background-color: ${p.darkSoftBg} !important; color: ${p.darkAccentText} !important; }
+      .vc-footer-link { color: #EAB184 !important; }
+    }
+  </style>
 </head>
-<body style="margin:0;padding:0;background-color:#F4EFEA;-webkit-text-size-adjust:100%;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F4EFEA;padding:24px 12px;">
+<body style="margin:0;padding:0;background-color:#F4F1ED;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#F4F1ED;opacity:0;">
+    ${escapeHtml(descriptor.preheader)}&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;
+  </div>
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="vc-outer" style="background-color:#F4F1ED;padding:24px 12px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#FFFFFF;border:1px solid #E7DFD7;border-radius:12px;overflow:hidden;">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" class="vc-card" style="max-width:600px;background-color:#FFFFFF;border:1px solid #E6DFD7;border-radius:12px;overflow:hidden;">
           <tr>
-            <td style="background-color:#1F1B18;padding:20px 24px;">
-              <div style="font-family:Arial,Helvetica,sans-serif;font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:#EAB184;font-weight:700;">
-                Iglesia Viña Los Ángeles
-              </div>
-              <div style="font-family:Arial,Helvetica,sans-serif;font-size:20px;color:#FFFFFF;font-weight:700;margin-top:4px;">
-                Viña Connect
-              </div>
+            <td class="vc-header" style="background-color:#1F1B18;padding:20px 28px;border-bottom:3px solid ${p.accent};">
+              <table role="presentation" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td style="vertical-align:middle;padding-right:14px;">
+                    <img src="${INSTITUTIONAL_LOGO_URL}" width="52" height="52" alt="Viña Connect — Iglesia Viña Los Ángeles" style="display:block;width:52px;height:52px;border:0;border-radius:10px;background-color:#202020;color:#FFFFFF;font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;" />
+                  </td>
+                  <td style="vertical-align:middle;">
+                    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:#EAB184;font-weight:700;line-height:1.2;">
+                      Iglesia Viña Los Ángeles
+                    </div>
+                    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:21px;color:#FFFFFF;font-weight:700;line-height:1.2;margin-top:3px;">
+                      Viña Connect
+                    </div>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
           <tr>
-            <td style="padding:24px 24px 10px 24px;">
-              <div style="font-family:Arial,Helvetica,sans-serif;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#DC8541;margin-bottom:6px;">
-                ${escapeHtml(descriptor.eyebrow)}
-              </div>
-              <h1 style="margin:0 0 12px 0;font-family:Arial,Helvetica,sans-serif;font-size:21px;line-height:1.3;color:#1F1B18;">
+            <td class="vc-pad-x" style="padding:24px 28px 16px 28px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" style="margin-bottom:12px;">
+                <tr>
+                  <td class="vc-badge" style="background-color:${p.badgeBg};color:${p.badgeText};border-radius:6px;padding:4px 10px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;">
+                    ${escapeHtml(descriptor.eyebrow)}
+                  </td>
+                </tr>
+              </table>
+              <h1 class="vc-text-primary" style="margin:0 0 12px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:22px;line-height:1.28;font-weight:700;color:#1F1B18;">
                 ${escapeHtml(descriptor.heading)}
               </h1>
-              <p style="margin:0 0 10px 0;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#3D3631;">
+              <p class="vc-text-primary" style="margin:0 0 10px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:15px;line-height:1.5;font-weight:600;color:#2D2723;">
                 ${escapeHtml(greetingText)}
               </p>
-              <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#554E48;">
+              <p class="vc-text-secondary" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#524A44;">
                 ${escapeHtml(descriptor.intro)}
               </p>
             </td>
           </tr>
-          ${arrivalHighlightHtml}
+          ${highlightSectionHtml}
           ${rowsHtml}
           ${messageBlockHtml}
           <tr>
-            <td style="padding:4px 24px 24px 24px;">
-              <table role="presentation" cellspacing="0" cellpadding="0">
+            <td class="vc-pad-x" style="padding:2px 28px 20px 28px;">
+              <table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;">
                 <tr>
-                  <td style="border-radius:8px;background-color:#DC8541;">
-                    <a href="${escapeHtml(ctaHref)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 22px;font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;">
+                  <td>
+                    <a href="${escapeHrefAttr(ctaHref)}" target="_blank" rel="noopener noreferrer" class="vc-cta-btn" style="display:inline-block;padding:13px 24px;border-radius:8px;background-color:${p.accent};font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:14px;font-weight:700;color:#FFFFFF;text-decoration:none;text-align:center;">
                       ${escapeHtml(descriptor.ctaLabel)}
                     </a>
                   </td>
                 </tr>
               </table>
-              <p style="margin:12px 0 0 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#6E655E;">
-                Para confirmar, rechazar o gestionar turnos deberás iniciar sesión en tu cuenta personal de Viña Connect.
+              <p class="vc-text-muted" style="margin:11px 0 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:12px;line-height:1.45;color:#6E655E;">
+                Por tu seguridad, deberás iniciar sesión en Viña Connect para confirmar, rechazar o gestionar este turno.
               </p>
             </td>
           </tr>
           <tr>
-            <td style="background-color:#FAF8F5;border-top:1px solid #E7DFD7;padding:16px 24px;">
-              <p style="margin:0 0 4px 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#6E655E;font-weight:700;">
-                Viña Connect · Coordinación Ministerial
+            <td class="vc-pad-x" style="padding:0 28px 22px 28px;">
+              <p class="vc-text-secondary" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#3D3631;">
+                ${escapeHtml(descriptor.closing)}
               </p>
-              <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:1.5;color:#8A8179;">
-                Iglesia Viña Los Ángeles · Horario de referencia: America/Santiago. Este correo es informativo y no ejecuta acciones automáticas al abrir enlaces.
+            </td>
+          </tr>
+          <tr>
+            <td class="vc-footer vc-pad-x" style="background-color:#FAF8F5;border-top:1px solid #E6DFD7;padding:18px 28px;">
+              <p class="vc-text-primary" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:13px;font-weight:700;color:#2D2723;">
+                Viña Connect
+              </p>
+              <p class="vc-text-secondary" style="margin:2px 0 10px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:12px;color:#6E655E;">
+                Iglesia Viña Los Ángeles
+              </p>
+              <p class="vc-text-muted" style="margin:0 0 4px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:11px;line-height:1.5;color:#7B726A;">
+                Este correo fue generado automáticamente por Viña Connect.
+              </p>
+              <p class="vc-text-muted" style="margin:0 0 10px 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:11px;line-height:1.5;color:#7B726A;">
+                Puedes administrar tus preferencias de notificación desde tu perfil.
+              </p>
+              <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,Helvetica,sans-serif;font-size:11px;line-height:1.7;color:#7B726A;">
+                <a href="${escapeHrefAttr(profilePrefsHref)}" class="vc-footer-link" style="color:#8E440C;text-decoration:underline;">Mi perfil y preferencias</a>
+                &nbsp;&middot;&nbsp;
+                <a href="${escapeHrefAttr(privacyHref)}" class="vc-footer-link" style="color:#8E440C;text-decoration:underline;">Política de privacidad</a>
+                &nbsp;&middot;&nbsp;
+                <a href="${escapeHrefAttr(termsHref)}" class="vc-footer-link" style="color:#8E440C;text-decoration:underline;">Condiciones del servicio</a>
+                &nbsp;&middot;&nbsp;
+                <a href="${escapeHrefAttr(homeHref)}" class="vc-footer-link" style="color:#8E440C;text-decoration:underline;">Sitio principal</a>
               </p>
             </td>
           </tr>
@@ -616,7 +1132,7 @@ export function renderEmailFromJob(input: {
 </html>`;
 
   const textLines: string[] = [
-    `VIÑA CONNECT — IGLESIA VIÑA LOS ÁNGELES`,
+    'VIÑA CONNECT — IGLESIA VIÑA LOS ÁNGELES',
     descriptor.eyebrow.toUpperCase(),
     '',
     descriptor.heading,
@@ -624,6 +1140,16 @@ export function renderEmailFromJob(input: {
     greetingText,
     descriptor.intro,
   ];
+
+  if (showDateInHighlight || showArrivalInHighlight) {
+    textLines.push('');
+    if (showDateInHighlight && fields.dateFormatted) {
+      textLines.push(`FECHA DEL SERVICIO: ${fields.dateFormatted}`);
+    }
+    if (showArrivalInHighlight && fields.arrivalTime) {
+      textLines.push(`HORA DE LLEGADA: ${fields.arrivalTime} hrs`);
+    }
+  }
 
   if (detailRows.length > 0) {
     textLines.push('');
@@ -639,68 +1165,253 @@ export function renderEmailFromJob(input: {
   textLines.push(
     '',
     `${descriptor.ctaLabel}: ${ctaHref}`,
-    '(Debes iniciar sesión en Viña Connect para confirmar, rechazar o gestionar turnos.)',
+    '(Por tu seguridad, deberás iniciar sesión en Viña Connect para confirmar, rechazar o gestionar este turno.)',
     '',
-    'Horario de referencia: America/Santiago · Iglesia Viña Los Ángeles'
+    descriptor.closing,
+    '',
+    '—',
+    'Viña Connect',
+    'Iglesia Viña Los Ángeles',
+    'Este correo fue generado automáticamente por Viña Connect.',
+    'Puedes administrar tus preferencias de notificación desde tu perfil.',
+    `Mi perfil y preferencias: ${profilePrefsHref}`,
+    `Política de privacidad: ${privacyHref}`,
+    `Condiciones del servicio: ${termsHref}`,
+    `Sitio principal: ${homeHref}`,
+    'Horario de referencia: America/Santiago'
   );
 
   return {
     templateKind,
     subject: finalSubject,
+    preheader: descriptor.preheader,
     html,
     text: textLines.join('\n'),
   };
 }
 
 /**
- * Genera datos completamente sintéticos para pruebas controladas en modo test.
+ * Genera datos completamente sintéticos y coherentes en zona horaria America/Santiago
+ * para pruebas controladas en EMAIL_WORKER_MODE=test y vistas previas locales.
  * Nunca lee datos ni correos reales de servidores.
  */
 export function buildSyntheticTestJob(
-  choice: TestEmailTemplateChoice = 'assignment'
+  choice: TestEmailTemplateChoice = 'assignment',
+  baseDate: Date = new Date()
 ): Pick<ClaimedEmailJob, 'job_type' | 'subject' | 'payload'> {
-  const referenceStart = new Date(Date.now() + 72 * 60 * 60 * 1000);
-  referenceStart.setUTCHours(14, 0, 0, 0);
-  const referenceArrival = new Date(referenceStart.getTime() - 60 * 60 * 1000);
-  const referenceEnd = new Date(referenceStart.getTime() + 2 * 60 * 60 * 1000);
+  // Próximo domingo en horario America/Santiago (siempre coherente con "Reunión Dominical")
+  const sundayStart = getNextWeekdayInSantiago(0, 2, 11, 0, baseDate);
+  const sundayArrival = new Date(sundayStart.getTime() - 60 * 60 * 1000);
+  const sundayEnd = new Date(sundayStart.getTime() + 2 * 60 * 60 * 1000);
 
-  if (choice === 'reminder') {
-    return {
-      job_type: 'service_reminder',
-      subject: '[PRUEBA CONTROLADA] Recordatorio de servicio — Viña Connect',
-      payload: {
-        recipient_name: 'Servidor de Prueba',
-        event_name: 'Reunión Dominical de Prueba',
-        ministry_name: 'Alabanza (Prueba)',
-        team_name: 'Equipo de Prueba',
-        role_name: 'Sonido y Mezcla (Prueba)',
-        arrival_at: referenceArrival.toISOString(),
-        starts_at: referenceStart.toISOString(),
-        ends_at: referenceEnd.toISOString(),
-        location: 'Templo Principal (Dato sintético de prueba)',
-        action_url: '/mis-turnos',
-        message:
-          'Este correo fue generado exclusivamente con datos sintéticos desde EMAIL_WORKER_MODE=test.',
-      },
-    };
+  // Próximo miércoles en horario America/Santiago (para ejemplos de reunión entre semana)
+  const wednesdayStart = getNextWeekdayInSantiago(3, 2, 20, 0, baseDate);
+  const wednesdayArrival = new Date(wednesdayStart.getTime() - 45 * 60 * 1000);
+  const wednesdayEnd = new Date(wednesdayStart.getTime() + 90 * 60 * 1000);
+
+  const syntheticNotice =
+    'Correo de prueba generado con datos sintéticos desde EMAIL_WORKER_MODE=test.';
+
+  switch (choice) {
+    case 'planning_published':
+      return {
+        job_type: 'planning_published',
+        subject: '[PRUEBA] Planificación publicada — Viña Connect',
+        payload: {
+          recipient_name: 'Camila Soto',
+          event_name: 'Reunión Dominical',
+          ministry_name: 'Alabanza y Música',
+          subarea_name: 'Banda Principal',
+          team_name: 'Equipo A',
+          role_name: 'Voz de apoyo',
+          arrival_at: sundayArrival.toISOString(),
+          starts_at: sundayStart.toISOString(),
+          ends_at: sundayEnd.toISOString(),
+          location: 'Templo Principal',
+          action_url: '/mi-calendario',
+          message: syntheticNotice,
+        },
+      };
+    case 'reminder':
+      return {
+        job_type: 'service_reminder',
+        subject: '[PRUEBA] Recordatorio de servicio — Viña Connect',
+        payload: {
+          recipient_name: 'Matías Fuentes',
+          event_name: 'Reunión Dominical',
+          ministry_name: 'Producción Técnica',
+          subarea_name: 'Audio',
+          team_name: 'Equipo B',
+          role_name: 'Sonido y Mezcla',
+          arrival_at: sundayArrival.toISOString(),
+          starts_at: sundayStart.toISOString(),
+          ends_at: sundayEnd.toISOString(),
+          location: 'Templo Principal',
+          action_url: '/mis-turnos',
+          message: syntheticNotice,
+        },
+      };
+    case 'assignment_updated':
+      return {
+        job_type: 'assignment_updated',
+        subject: '[PRUEBA] Turno actualizado — Viña Connect',
+        payload: {
+          recipient_name: 'Valentina Rojas',
+          event_name: 'Reunión de Oración',
+          ministry_name: 'Hospitalidad',
+          subarea_name: 'Recepción',
+          team_name: 'Equipo Bienvenida',
+          role_name: 'Anfitriona de acceso',
+          arrival_at: wednesdayArrival.toISOString(),
+          starts_at: wednesdayStart.toISOString(),
+          ends_at: wednesdayEnd.toISOString(),
+          location: 'Acceso Principal',
+          action_url: '/mis-turnos',
+          message: syntheticNotice,
+        },
+      };
+    case 'reconfirmation_required':
+      return {
+        job_type: 'reconfirmation_required',
+        subject: '[PRUEBA] Nueva confirmación requerida — Viña Connect',
+        payload: {
+          recipient_name: 'Diego Herrera',
+          event_name: 'Reunión Dominical',
+          ministry_name: 'Producción Técnica',
+          subarea_name: 'Transmisión',
+          team_name: 'Equipo Video',
+          role_name: 'Operador de cámara',
+          arrival_at: sundayArrival.toISOString(),
+          starts_at: sundayStart.toISOString(),
+          ends_at: sundayEnd.toISOString(),
+          location: 'Templo Principal',
+          action_url: '/mis-turnos',
+          message: syntheticNotice,
+        },
+      };
+    case 'assignment_cancelled':
+      return {
+        job_type: 'assignment_cancelled',
+        subject: '[PRUEBA] Turno cancelado — Viña Connect',
+        payload: {
+          recipient_name: 'Sofía Medina',
+          event_name: 'Reunión de Oración',
+          ministry_name: 'Hospitalidad',
+          team_name: 'Equipo Café',
+          role_name: 'Apoyo de cafetería',
+          starts_at: wednesdayStart.toISOString(),
+          ends_at: wednesdayEnd.toISOString(),
+          location: 'Patio Cubierto',
+          action_url: '/mi-calendario',
+          message: syntheticNotice,
+        },
+      };
+    case 'replacement_requested':
+      return {
+        job_type: 'replacement_requested',
+        subject: '[PRUEBA] Solicitud de reemplazo — Viña Connect',
+        payload: {
+          recipient_name: 'Ignacio Muñoz',
+          event_name: 'Reunión Dominical',
+          ministry_name: 'Alabanza y Música',
+          subarea_name: 'Instrumentos',
+          team_name: 'Equipo A',
+          role_name: 'Guitarra acústica',
+          arrival_at: sundayArrival.toISOString(),
+          starts_at: sundayStart.toISOString(),
+          ends_at: sundayEnd.toISOString(),
+          location: 'Templo Principal',
+          action_url: '/reemplazos',
+          message: syntheticNotice,
+        },
+      };
+    case 'replacement_approved':
+      return {
+        job_type: 'replacement_approved',
+        subject: '[PRUEBA] Reemplazo aprobado — Viña Connect',
+        payload: {
+          recipient_name: 'Fernanda Castro',
+          event_name: 'Reunión Dominical',
+          ministry_name: 'Hospitalidad',
+          subarea_name: 'Recepción',
+          role_name: 'Bienvenida',
+          starts_at: sundayStart.toISOString(),
+          ends_at: sundayEnd.toISOString(),
+          location: 'Acceso Norte',
+          resolution_status: 'approved',
+          action_url: '/mis-turnos',
+          message: syntheticNotice,
+        },
+      };
+    case 'replacement_rejected':
+      return {
+        job_type: 'replacement_rejected',
+        subject: '[PRUEBA] Actualización sobre tu reemplazo — Viña Connect',
+        payload: {
+          recipient_name: 'Tomás Silva',
+          event_name: 'Reunión Dominical',
+          ministry_name: 'Producción Técnica',
+          subarea_name: 'Proyección',
+          role_name: 'Operador de letras',
+          starts_at: sundayStart.toISOString(),
+          ends_at: sundayEnd.toISOString(),
+          location: 'Templo Principal',
+          resolution_status: 'rejected',
+          action_url: '/reemplazos',
+          message: syntheticNotice,
+        },
+      };
+    case 'replacement_assigned':
+      return {
+        job_type: 'replacement_assigned',
+        subject: '[PRUEBA] Asignación por reemplazo — Viña Connect',
+        payload: {
+          recipient_name: 'Paula Navarro',
+          event_name: 'Reunión Dominical',
+          ministry_name: 'Hospitalidad',
+          subarea_name: 'Recepción',
+          team_name: 'Equipo B',
+          role_name: 'Anfitriona de puerta',
+          arrival_at: sundayArrival.toISOString(),
+          starts_at: sundayStart.toISOString(),
+          ends_at: sundayEnd.toISOString(),
+          location: 'Acceso Norte',
+          action_url: '/mis-turnos',
+          message: syntheticNotice,
+        },
+      };
+    case 'generic':
+      return {
+        job_type: 'generic_notice',
+        subject: '[PRUEBA] Notificación de Viña Connect',
+        payload: {
+          recipient_name: 'Servidor de Prueba',
+          event_name: 'Reunión Dominical',
+          ministry_name: 'Coordinación General',
+          starts_at: sundayStart.toISOString(),
+          action_url: '/mis-turnos',
+          message: syntheticNotice,
+        },
+      };
+    case 'assignment':
+    default:
+      return {
+        job_type: 'new_assignment',
+        subject: '[PRUEBA] Nueva asignación de servicio — Viña Connect',
+        payload: {
+          recipient_name: 'Servidor de Prueba',
+          event_name: 'Reunión Dominical',
+          ministry_name: 'Hospitalidad',
+          subarea_name: 'Recepción',
+          team_name: 'Equipo Bienvenida',
+          role_name: 'Anfitrión de puerta',
+          arrival_at: sundayArrival.toISOString(),
+          starts_at: sundayStart.toISOString(),
+          ends_at: sundayEnd.toISOString(),
+          location: 'Acceso Norte',
+          action_url: '/mis-turnos',
+          message: syntheticNotice,
+        },
+      };
   }
-
-  return {
-    job_type: 'new_assignment',
-    subject: '[PRUEBA CONTROLADA] Nueva asignación de servicio — Viña Connect',
-    payload: {
-      recipient_name: 'Servidor de Prueba',
-      event_name: 'Reunión General de Prueba',
-      ministry_name: 'Hospitalidad (Prueba)',
-      team_name: 'Bienvenida (Prueba)',
-      role_name: 'Anfitrión de Puerta (Prueba)',
-      arrival_at: referenceArrival.toISOString(),
-      starts_at: referenceStart.toISOString(),
-      ends_at: referenceEnd.toISOString(),
-      location: 'Acceso Norte (Dato sintético de prueba)',
-      action_url: '/mis-turnos',
-      message:
-        'Esta es una prueba controlada sin lectura de datos reales ni modificación de notification_jobs.',
-    },
-  };
 }
