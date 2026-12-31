@@ -47,6 +47,7 @@ export const LeaderDashboardPage: React.FC = () => {
     joinRequests: sbJoinRequests,
     profilesById: sbProfilesById,
     isLoading: sbLoading,
+    error: sbMinistriesError,
     isMutating: sbMutating,
     resolveJoinRequest,
   } = useSupabaseMinistries();
@@ -54,9 +55,13 @@ export const LeaderDashboardPage: React.FC = () => {
     events: sbEvents,
     eventMinistries: sbEventMinistries,
     isLoading: sbEventsLoading,
+    error: sbEventsError,
   } = useSupabaseEvents();
-  const { snapshot: sbLeaderOps, isLoading: sbLeaderOpsLoading } =
-    useSupabaseLeaderOperationalSnapshot();
+  const {
+    snapshot: sbLeaderOps,
+    isLoading: sbLeaderOpsLoading,
+    error: sbLeaderOpsError,
+  } = useSupabaseLeaderOperationalSnapshot();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -278,6 +283,13 @@ export const LeaderDashboardPage: React.FC = () => {
             Consultando tus ministerios en Supabase...
           </p>
         </div>
+      ) : isSupabaseMinistries && sbMinistriesError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-light-error bg-light-error-container/30 dark:bg-dark-error-container/20 p-gutter-lg text-body-md text-light-on-error-container dark:text-dark-on-error-container"
+        >
+          {sbMinistriesError.message}
+        </div>
       ) : manageableMinistries.length === 0 ? (
         <EmptyState
           title="No tienes ministerios asignados como líder"
@@ -299,7 +311,7 @@ export const LeaderDashboardPage: React.FC = () => {
                 }`}
               >
                 {isSupabaseServices
-                  ? sbLeaderOpsLoading
+                  ? sbLeaderOpsLoading || sbLeaderOpsError
                     ? '—'
                     : sbLeaderOps?.vacanciesCount ?? 0
                   : isSupabaseAuth
@@ -312,7 +324,9 @@ export const LeaderDashboardPage: React.FC = () => {
                   className="font-label text-label-sm text-light-primary hover:underline"
                 >
                   {isSupabaseServices
-                    ? `${sbLeaderOps?.pendingPlanningsCount ?? 0} planif. pendientes`
+                    ? sbLeaderOpsError
+                      ? 'Error al cargar métricas'
+                      : `${sbLeaderOps?.pendingPlanningsCount ?? 0} planif. pendientes`
                     : 'Revisar en planificador'}
                 </Link>
               ) : (
@@ -328,7 +342,7 @@ export const LeaderDashboardPage: React.FC = () => {
               </span>
               <span className="font-headline text-headline-lg tabular-nums">
                 {isSupabaseServices
-                  ? sbLeaderOpsLoading
+                  ? sbLeaderOpsLoading || sbLeaderOpsError
                     ? '—'
                     : sbLeaderOps?.pendingConfirmationsCount ?? 0
                   : isSupabaseAuth
@@ -348,7 +362,7 @@ export const LeaderDashboardPage: React.FC = () => {
               </span>
               <span className="font-headline text-headline-lg tabular-nums text-light-on-primary-container dark:text-dark-on-primary-container">
                 {isSupabaseServices
-                  ? sbLeaderOpsLoading
+                  ? sbLeaderOpsLoading || sbLeaderOpsError
                     ? '—'
                     : sbLeaderOps?.pendingReplacementRequestsCount ?? 0
                   : isSupabaseAuth
@@ -406,6 +420,10 @@ export const LeaderDashboardPage: React.FC = () => {
                 sbEventsLoading ? (
                   <p className="text-body-md text-light-on-surface-muted">
                     Consultando reuniones en Supabase...
+                  </p>
+                ) : sbEventsError ? (
+                  <p role="alert" className="text-body-md text-light-error dark:text-dark-error">
+                    {sbEventsError.message}
                   </p>
                 ) : sbUpcomingEvents.length === 0 ? (
                   <p className="text-body-md text-light-on-surface-muted">

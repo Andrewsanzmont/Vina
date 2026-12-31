@@ -8,11 +8,15 @@ import React, {
   useState,
 } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getEnvConfig, type EnvConfig } from '../lib/env';
+import {
+  INSTITUTIONAL_PRIMARY_COLOR,
+  getEnvConfig,
+  type EnvConfig,
+  type PlatformRuntimeMode,
+} from '../lib/env';
 import { getSupabaseClient } from '../lib/supabaseClient';
 import { createUuid } from '../lib/uuid';
 import { demoRepository } from '../services/repositories/demoRepository';
-import { supabaseRepository } from '../services/repositories/supabase/supabaseRepository';
 import type { User } from '@supabase/supabase-js';
 import {
   getUserPasswordAuthStatus,
@@ -46,6 +50,9 @@ const SESSION_PROFILE_KEY = 'vc_demo_active_profile_id';
 
 interface PlatformContextValue {
   env: EnvConfig;
+  runtimeMode: PlatformRuntimeMode;
+  isModularSupabase: boolean;
+  isIntentionalDemo: boolean;
   isDemoMode: boolean;
   isSupabaseAuth: boolean;
   isSupabaseUsers: boolean;
@@ -102,7 +109,10 @@ const PlatformContext = createContext<PlatformContextValue | null>(null);
 
 export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const env = useMemo(() => getEnvConfig(), []);
-  const isDemoMode = env.mode === 'demo';
+  const runtimeMode = env.runtimeMode;
+  const isModularSupabase = runtimeMode === 'modular_supabase';
+  const isIntentionalDemo = runtimeMode === 'intentional_demo';
+  const isDemoMode = env.shouldLoadDemoRepository;
   const isSupabaseAuth = env.authMode === 'supabase';
   const isSupabaseUsers = env.usersMode === 'supabase';
   const isSupabaseMinistries = env.ministriesMode === 'supabase';
@@ -111,11 +121,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const isSupabaseServices = env.servicesMode === 'supabase';
   const isSupabaseSettings = env.settingsMode === 'supabase';
   const isSupabaseNotifications = env.notificationsMode === 'supabase';
-  const repository = isDemoMode ? demoRepository : supabaseRepository;
   const queryClient = useQueryClient();
 
   const [sessionProfileId, setSessionProfileId] = useState<UUID | null>(() => {
-    if (isSupabaseAuth || !isDemoMode) return null;
+    if (isSupabaseAuth || !env.shouldLoadDemoRepository) return null;
     try {
       return localStorage.getItem(SESSION_PROFILE_KEY) ?? DEMO_IDS.USER_MATIAS;
     } catch {
@@ -258,29 +267,40 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [env.isSupabaseConfigured, isSupabaseAuth, syncSupabaseUser]);
 
+  // Solo se carga el estado local demoRepository cuando la resolución centralizada lo autoriza
+  // (intentional_demo o mixed con VITE_APP_MODE=demo). Nunca se invoca supabaseRepository.loadState()
+  // ni se escribe vc_demo_state_v1 cuando los módulos reales de Supabase están activos.
   const {
     data: db,
-    isLoading,
-    error,
+    isLoading: isDemoStateLoading,
+    error: demoLoadError,
   } = useQuery<AppDatabaseState, Error>({
     queryKey: ['platform-state', env.mode],
-    queryFn: () => repository.loadState(),
-    enabled: env.mode === 'demo' || env.isSupabaseConfigured,
+    queryFn: () => demoRepository.loadState(),
+    enabled: env.shouldLoadDemoRepository,
     retry: false,
   });
 
-  // Aplicar color primario institucional al documento
+  const isLoading = env.shouldLoadDemoRepository ? isDemoStateLoading : false;
+  const loadError = env.shouldLoadDemoRepository ? demoLoadError ?? null : null;
+
+  // Aplicar color primario institucional al documento sin depender de semillas demo en modo real
   useEffect(() => {
-    if (db?.organization.settings.primary_color) {
-      document.documentElement.style.setProperty(
-        '--vc-primary',
-        db.organization.settings.primary_color
-      );
-    }
-  }, [db?.organization.settings.primary_color]);
+    const primaryColor = env.shouldLoadDemoRepository
+      ? db?.organization.settings.primary_color ?? INSTITUTIONAL_PRIMARY_COLOR
+      : INSTITUTIONAL_PRIMARY_COLOR;
+    document.documentElement.style.setProperty('--vc-primary', primaryColor);
+  }, [db?.organization.settings.primary_color, env.shouldLoadDemoRepository]);
 
   const mutation = useMutation({
-    mutationFn: (next: AppDatabaseState) => repository.saveState(next),
+    mutationFn: async (next: AppDatabaseState) => {
+      if (!env.shouldLoadDemoRepository) {
+        throw new Error(
+          'updateDatabase solo está disponible cuando el modo demostración local está habilitado.'
+        );
+      }
+      return demoRepository.saveState(next);
+    },
     onSuccess: (saved) => {
       queryClient.setQueryData(['platform-state', env.mode], saved);
       setLastSavedAt(new Date().toISOString());
@@ -289,6 +309,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updateDatabase = useCallback(
     async (updater: (prev: AppDatabaseState) => AppDatabaseState) => {
+      if (!env.shouldLoadDemoRepository) {
+        throw new Error(
+          'updateDatabase solo está disponible cuando el modo demostración local está habilitado.'
+        );
+      }
       const current =
         queryClient.getQueryData<AppDatabaseState>(['platform-state', env.mode]) ?? db;
       if (!current) {
@@ -297,7 +322,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const next = updater(current);
       return mutation.mutateAsync(next);
     },
-    [db, env.mode, mutation, queryClient]
+    [db, env.mode, env.shouldLoadDemoRepository, mutation, queryClient]
   );
 
   const currentUser = useMemo(() => {
@@ -574,27 +599,30 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [isSupabaseAuth, queryClient]);
 
   const resetDemoData = useCallback(async () => {
-    if (!isDemoMode) return;
-    const fresh = await repository.resetToDemoSeed();
+    if (!env.shouldLoadDemoRepository) return;
+    const fresh = await demoRepository.resetToDemoSeed();
     queryClient.setQueryData(['platform-state', env.mode], fresh);
     if (!isSupabaseAuth) {
       switchDemoPersona(DEMO_IDS.USER_MATIAS);
     }
-  }, [env.mode, isDemoMode, isSupabaseAuth, queryClient, repository, switchDemoPersona]);
+  }, [env.mode, env.shouldLoadDemoRepository, isSupabaseAuth, queryClient, switchDemoPersona]);
 
   const loadEmptyOrganization = useCallback(async () => {
-    if (!isDemoMode) return;
-    const empty = await repository.resetToEmptyOrganization();
+    if (!env.shouldLoadDemoRepository) return;
+    const empty = await demoRepository.resetToEmptyOrganization();
     queryClient.setQueryData(['platform-state', env.mode], empty);
     if (!isSupabaseAuth) {
       switchDemoPersona(DEMO_IDS.USER_ADMIN);
     }
-  }, [env.mode, isDemoMode, isSupabaseAuth, queryClient, repository, switchDemoPersona]);
+  }, [env.mode, env.shouldLoadDemoRepository, isSupabaseAuth, queryClient, switchDemoPersona]);
 
   return (
     <PlatformContext.Provider
       value={{
         env,
+        runtimeMode,
+        isModularSupabase,
+        isIntentionalDemo,
         isDemoMode,
         isSupabaseAuth,
         isSupabaseUsers,
@@ -607,7 +635,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         db,
         isLoading,
         isAuthLoading,
-        loadError: error ?? null,
+        loadError,
         authError,
         currentUser,
         currentPermissions,

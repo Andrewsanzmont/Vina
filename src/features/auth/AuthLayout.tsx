@@ -7,7 +7,7 @@ import { VinaBrandMark } from '../../components/ui/VinaBrandMark';
 
 export const AuthLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { toggleTheme } = useTheme();
-  const { isDemoMode } = usePlatform();
+  const { env } = usePlatform();
 
   return (
     <div className="min-h-screen flex flex-col justify-between p-gutter-md sm:p-gutter-lg bg-light-surface-subtle text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
@@ -24,7 +24,7 @@ export const AuthLayout: React.FC<{ children: React.ReactNode }> = ({ children }
           </div>
         </Link>
         <div className="flex items-center gap-gutter-sm">
-          {isDemoMode && (
+          {env.shouldShowDemoIndicators && (
             <span className="px-gutter-sm py-0.5 rounded bg-light-primary-container text-light-on-primary-container dark:bg-dark-primary-container dark:text-dark-on-primary-container font-label text-label-sm">
               Modo demostración
             </span>

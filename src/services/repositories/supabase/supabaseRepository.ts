@@ -3,9 +3,10 @@ import type { AppDatabaseState } from '../../../types/domain';
 import type { PlatformRepository } from '../interfaces';
 
 /**
- * Adaptador preparado para Supabase.
- * Cuando VITE_APP_MODE=supabase esté configurado con un esquema PostgreSQL real,
- * las operaciones consultarán directamente las tablas protegidas con Row Level Security.
+ * Adaptador legado de repositorio monolítico para Supabase (no utilizado en modo real modular).
+ * Viña Connect opera actualmente mediante los servicios modulares específicos bajo
+ * src/services/supabase/. PlatformContext no invoca loadState() ni saveState() sobre este
+ * adaptador mientras permanezca incompleto.
  */
 export const supabaseRepository: PlatformRepository = {
   mode: 'supabase',

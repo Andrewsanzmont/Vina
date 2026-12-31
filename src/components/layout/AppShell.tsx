@@ -240,10 +240,11 @@ export const AppShell: React.FC<AppShellProps> = ({
   maxWidthClass = 'max-w-7xl',
 }) => {
   const {
+    env,
     db,
     currentUser,
     currentPermissions,
-    isDemoMode,
+    isModularSupabase,
     isSupabaseAuth,
     isSupabaseUsers,
     isSupabaseMinistries,
@@ -525,20 +526,10 @@ export const AppShell: React.FC<AppShellProps> = ({
           .slice(0, 5)
       : [];
 
-  const allStage7SupabaseConnected =
-    isSupabaseAuth &&
-    isSupabaseUsers &&
-    isSupabaseMinistries &&
-    isSupabaseEvents &&
-    isSupabasePlanning &&
-    isSupabaseServices &&
-    isSupabaseSettings &&
-    isSupabaseNotifications;
-
   return (
     <div className="min-h-screen flex flex-col bg-light-surface-subtle text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased">
-      {/* Banner explícito de entorno activo */}
-      {isDemoMode && !allStage7SupabaseConnected && (
+      {/* Banner explícito de entorno activo (solo en modo demostración intencional o mixto) */}
+      {!isModularSupabase && env.shouldLoadDemoRepository && (
         <div className="no-print bg-light-secondary dark:bg-dark-surface-elevated text-light-on-secondary dark:text-dark-on-surface border-b border-light-outline dark:border-dark-outline px-gutter-md py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm text-label-sm">
           <div className="flex flex-wrap items-center gap-gutter-sm">
             {(isSupabaseAuth ||
@@ -616,7 +607,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 <div className="flex flex-col min-w-0">
                   <span className="font-title text-title-md truncate">Viña Connect</span>
                   <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted truncate">
-                    {isSupabaseAuth
+                    {isSupabaseAuth || isModularSupabase
                       ? MAIN_ORGANIZATION_NAME
                       : db?.organization.name ?? MAIN_ORGANIZATION_NAME}
                   </span>

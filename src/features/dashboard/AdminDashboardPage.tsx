@@ -55,6 +55,7 @@ export const AdminDashboardPage: React.FC = () => {
   const {
     ministries: sbMinistries,
     isLoading: sbMinistriesLoading,
+    error: sbMinistriesError,
   } = useSupabaseMinistries();
   const {
     events: sbEvents,
@@ -62,8 +63,11 @@ export const AdminDashboardPage: React.FC = () => {
     isLoading: sbEventsLoading,
     error: sbEventsError,
   } = useSupabaseEvents();
-  const { snapshot: sbLeaderOps, isLoading: sbLeaderOpsLoading } =
-    useSupabaseLeaderOperationalSnapshot();
+  const {
+    snapshot: sbLeaderOps,
+    isLoading: sbLeaderOpsLoading,
+    error: sbLeaderOpsError,
+  } = useSupabaseLeaderOperationalSnapshot();
   const { settings: sbOrgSettings } = useSupabaseOrganizationSettingsReadOnly();
   const {
     stats: sbNotifStats,
@@ -256,6 +260,16 @@ export const AdminDashboardPage: React.FC = () => {
       }
     >
       <div className="flex flex-col gap-gutter-lg">
+        {(sbMinistriesError || sbLeaderOpsError) && (
+          <div
+            role="alert"
+            className="rounded-xl border border-light-error bg-light-error-container/30 dark:bg-dark-error-container/20 p-gutter-md flex flex-col gap-1 text-body-md text-light-on-error-container dark:text-dark-on-error-container"
+          >
+            {sbMinistriesError && <p>{sbMinistriesError.message}</p>}
+            {sbLeaderOpsError && <p>{sbLeaderOpsError.message}</p>}
+          </div>
+        )}
+
         {/* KPI Strip */}
         <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-gutter-md">
           <article className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
@@ -263,7 +277,9 @@ export const AdminDashboardPage: React.FC = () => {
               Ministerios activos
             </span>
             <span className="font-headline text-headline-lg tabular-nums">
-              {isSupabaseMinistries && sbMinistriesLoading ? '—' : activeMinistries.length}
+              {isSupabaseMinistries && (sbMinistriesLoading || sbMinistriesError)
+                ? '—'
+                : activeMinistries.length}
             </span>
             <Link
               to="/ministerios"
@@ -278,7 +294,9 @@ export const AdminDashboardPage: React.FC = () => {
               {isSupabaseUsers ? 'Usuarios activos' : 'Servidores activos'}
             </span>
             <span className="font-headline text-headline-lg tabular-nums">
-              {isSupabaseUsers && supabaseUsersLoading ? '—' : activeUsersCount}
+              {isSupabaseUsers && (supabaseUsersLoading || supabaseUsersError)
+                ? '—'
+                : activeUsersCount}
             </span>
             <Link
               to="/admin/usuarios"
@@ -294,10 +312,14 @@ export const AdminDashboardPage: React.FC = () => {
             </span>
             <span
               className={`font-headline text-headline-lg tabular-nums ${
-                pendingUsersCount > 0 ? 'text-light-warning dark:text-dark-warning' : ''
+                !supabaseUsersError && pendingUsersCount > 0
+                  ? 'text-light-warning dark:text-dark-warning'
+                  : ''
               }`}
             >
-              {isSupabaseUsers && supabaseUsersLoading ? '—' : pendingUsersCount}
+              {isSupabaseUsers && (supabaseUsersLoading || supabaseUsersError)
+                ? '—'
+                : pendingUsersCount}
             </span>
             <Link
               to="/admin/validaciones"
@@ -313,7 +335,7 @@ export const AdminDashboardPage: React.FC = () => {
             </span>
             <span className="font-headline text-headline-lg tabular-nums">
               {isSupabaseEvents
-                ? sbEventsLoading
+                ? sbEventsLoading || sbEventsError
                   ? '—'
                   : sbUpcomingEvents.length
                 : isSupabaseAuth
@@ -340,7 +362,7 @@ export const AdminDashboardPage: React.FC = () => {
               }`}
             >
               {isSupabaseServices
-                ? sbLeaderOpsLoading
+                ? sbLeaderOpsLoading || sbLeaderOpsError
                   ? '—'
                   : sbLeaderOps?.vacanciesCount ?? 0
                 : isSupabaseAuth
@@ -354,7 +376,9 @@ export const AdminDashboardPage: React.FC = () => {
               {isSupabaseAuth && !isSupabasePlanning
                 ? 'Módulo pendiente'
                 : isSupabaseServices
-                ? `${sbLeaderOps?.pendingPlanningsCount ?? 0} planif. pendientes`
+                ? sbLeaderOpsError
+                  ? 'Error al cargar métricas'
+                  : `${sbLeaderOps?.pendingPlanningsCount ?? 0} planif. pendientes`
                 : 'Planificador'}
             </Link>
           </article>
@@ -366,7 +390,9 @@ export const AdminDashboardPage: React.FC = () => {
             <span
               className={`font-headline text-headline-lg tabular-nums ${
                 isSupabaseServices
-                  ? (sbLeaderOps?.pendingReplacementRequestsCount ?? 0) > 0
+                  ? sbLeaderOpsError
+                    ? 'text-light-on-surface-muted dark:text-dark-on-surface-muted'
+                    : (sbLeaderOps?.pendingReplacementRequestsCount ?? 0) > 0
                     ? 'text-light-warning dark:text-dark-warning'
                     : 'text-light-success dark:text-dark-success'
                   : isSupabaseAuth
@@ -377,7 +403,7 @@ export const AdminDashboardPage: React.FC = () => {
               }`}
             >
               {isSupabaseServices
-                ? sbLeaderOpsLoading
+                ? sbLeaderOpsLoading || sbLeaderOpsError
                   ? '—'
                   : sbLeaderOps?.pendingReplacementRequestsCount ?? 0
                 : isSupabaseAuth

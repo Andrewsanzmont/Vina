@@ -78,6 +78,7 @@ export const HomePage: React.FC = () => {
     ministries: sbMinistries,
     ministryMemberships: sbMemberships,
     isLoading: sbMinistriesLoading,
+    error: sbMinistriesError,
   } = useSupabaseMinistries();
   const {
     events: sbEvents,
@@ -88,6 +89,7 @@ export const HomePage: React.FC = () => {
   const {
     shifts: sbShifts,
     isLoading: sbShiftsLoading,
+    error: sbShiftsError,
     respondSingle: sbRespondSingle,
     isResponding: sbResponding,
   } = useSupabasePersonalCalendar({
@@ -469,10 +471,10 @@ export const HomePage: React.FC = () => {
               </span>
               <span
                 className={`font-headline text-headline-md tabular-nums ${
-                  sbPendingShifts.length > 0 ? 'text-light-warning' : ''
+                  !sbShiftsError && sbPendingShifts.length > 0 ? 'text-light-warning' : ''
                 }`}
               >
-                {sbShiftsLoading ? '—' : sbPendingShifts.length}
+                {sbShiftsLoading || sbShiftsError ? '—' : sbPendingShifts.length}
               </span>
             </Link>
             <Link
@@ -483,7 +485,7 @@ export const HomePage: React.FC = () => {
                 Turnos confirmados
               </span>
               <span className="font-headline text-headline-md text-light-success tabular-nums">
-                {sbShiftsLoading ? '—' : sbConfirmedShifts.length}
+                {sbShiftsLoading || sbShiftsError ? '—' : sbConfirmedShifts.length}
               </span>
             </Link>
             <Link
@@ -573,6 +575,13 @@ export const HomePage: React.FC = () => {
             sbShiftsLoading ? (
               <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg text-body-md text-light-on-surface-muted">
                 Consultando tu próximo turno en Supabase...
+              </div>
+            ) : sbShiftsError ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-light-error bg-light-error-container/30 dark:bg-dark-error-container/20 p-gutter-lg text-body-md text-light-on-error-container dark:text-dark-on-error-container"
+              >
+                {sbShiftsError.message}
               </div>
             ) : sbNextShift ? (
               (() => {
@@ -1094,6 +1103,10 @@ export const HomePage: React.FC = () => {
               {isSupabaseMinistries && sbMinistriesLoading ? (
                 <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
                   Consultando tus ministerios en Supabase...
+                </p>
+              ) : isSupabaseMinistries && sbMinistriesError ? (
+                <p role="alert" className="text-body-md text-light-error dark:text-dark-error">
+                  {sbMinistriesError.message}
                 </p>
               ) : myMinistries.length === 0 ? (
                 <div className="flex items-center gap-gutter-sm text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
