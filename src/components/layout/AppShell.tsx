@@ -767,7 +767,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         </aside>
 
         {/* Main Content Column */}
-        <div className="flex-1 flex flex-col min-w-0 pb-16 lg:pb-0">
+        <div className="flex-1 flex flex-col min-w-0 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] lg:pb-0">
           {/* Compact Mobile Header + Desktop Page Header */}
           <header className="sticky top-0 z-20 bg-light-surface dark:bg-dark-surface-elevated border-b border-light-outline dark:border-dark-outline px-gutter-md lg:px-gutter-lg py-gutter-sm lg:py-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
             <div className="flex items-center gap-gutter-sm min-w-0">
@@ -794,7 +794,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             <div className="flex flex-wrap items-center gap-gutter-sm">
               {headerActions}
               {currentUser && (
-                <div ref={bellMenuRef} className="relative">
+                <div ref={bellMenuRef} className="lg:relative">
                   <button
                     type="button"
                     onClick={() => {
@@ -819,7 +819,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                     <div
                       role="dialog"
                       aria-label="Notificaciones recientes"
-                      className="absolute right-0 top-full mt-2 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated shadow-[0_10px_30px_rgba(32,32,32,0.14)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] overflow-hidden"
+                      className="absolute right-4 lg:right-0 top-full mt-2 max-lg:max-h-[calc(100dvh-100%-5rem-env(safe-area-inset-bottom,0px))] max-lg:overflow-y-auto max-lg:overscroll-contain z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated shadow-[0_10px_30px_rgba(32,32,32,0.14)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] overflow-hidden"
                     >
                       <div className="px-gutter-md py-gutter-sm border-b border-light-outline dark:border-dark-outline bg-light-surface-subtle/60 dark:bg-dark-surface/60 flex items-center justify-between gap-2">
                         <div>
@@ -994,7 +994,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </div>
               )}
               {currentUser && (
-                <div ref={headerMenuRef} className="relative">
+                <div ref={headerMenuRef} className="lg:relative">
                   <button
                     type="button"
                     onClick={() => setHeaderMenuOpen((open) => !open)}
@@ -1030,7 +1030,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                       }}
                       onSelectTheme={handleSelectTheme}
                       onLogout={handleLogout}
-                      positionClass="right-0 top-full mt-2"
+                      positionClass="right-4 lg:right-0 top-full mt-2 max-lg:max-h-[calc(100dvh-100%-5rem-env(safe-area-inset-bottom,0px))] max-lg:overflow-y-auto max-lg:overscroll-contain"
                     />
                   )}
                 </div>
@@ -1047,7 +1047,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Mobile Bottom Navigation (Max 5 options) */}
       <nav
         aria-label="Navegación móvil"
-        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-20 bg-light-surface dark:bg-dark-surface-elevated border-t border-light-outline dark:border-dark-outline grid grid-cols-5 px-gutter-xs py-gutter-xs"
+        className="no-print lg:hidden fixed bottom-0 inset-x-0 z-20 bg-light-surface dark:bg-dark-surface-elevated border-t border-light-outline dark:border-dark-outline grid grid-cols-5 px-gutter-xs pt-gutter-xs pb-[calc(4px+env(safe-area-inset-bottom,0px))]"
       >
         {mobileBottomLinks.map((item) => {
           const Icon = item.icon;
