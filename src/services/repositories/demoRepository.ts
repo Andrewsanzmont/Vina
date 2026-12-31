@@ -1,8 +1,9 @@
+import { DEMO_STATE_STORAGE_KEY } from '../../lib/sessionCleanup';
 import type { AppDatabaseState } from '../../types/domain';
 import { createDemoSeedState, createEmptyOrganizationState } from '../mock/seedData';
 import type { PlatformRepository } from './interfaces';
 
-const STORAGE_KEY = 'vc_demo_state_v1';
+const STORAGE_KEY = DEMO_STATE_STORAGE_KEY;
 const CURRENT_SCHEMA_VERSION = 1;
 
 function readStorage(): AppDatabaseState {

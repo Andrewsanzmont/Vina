@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { THEME_STORAGE_KEY } from '../lib/sessionCleanup';
 import type { ThemePreference } from '../types/domain';
 
 interface ThemeContextValue {
@@ -6,11 +7,10 @@ interface ThemeContextValue {
   resolvedTheme: 'light' | 'dark';
   setTheme: (next: ThemePreference) => void;
   toggleTheme: () => void;
+  resetTheme: () => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
-
-const THEME_STORAGE_KEY = 'vc-theme';
 
 function getSystemTheme(): 'light' | 'dark' {
   if (typeof window === 'undefined' || !window.matchMedia) return 'light';
@@ -49,25 +49,38 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [resolvedTheme]);
 
-  const setTheme = (next: ThemePreference) => {
+  const setTheme = useCallback((next: ThemePreference) => {
     setThemeState(next);
     try {
       localStorage.setItem(THEME_STORAGE_KEY, next);
     } catch {
       // ignore
     }
-  };
+  }, []);
 
-  const toggleTheme = () => {
+  const resetTheme = useCallback(() => {
+    setThemeState('light');
+    try {
+      localStorage.removeItem(THEME_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const toggleTheme = useCallback(() => {
     setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
-  };
+  }, [resolvedTheme, setTheme]);
 
   return (
-    <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme, toggleTheme }}>
+    <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme, toggleTheme, resetTheme }}>
       {children}
     </ThemeContext.Provider>
   );
 };
+
+export function useOptionalTheme(): ThemeContextValue | null {
+  return useContext(ThemeContext);
+}
 
 export function useTheme(): ThemeContextValue {
   const ctx = useContext(ThemeContext);

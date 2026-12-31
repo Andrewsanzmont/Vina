@@ -465,13 +465,14 @@ export const AppShell: React.FC<AppShellProps> = ({
       await logout();
       navigate('/login', { replace: true });
     } catch (err) {
+      navigate('/login', { replace: true });
       showToast({
         variant: 'error',
-        title: 'No se pudo cerrar sesión',
+        title: 'Sesión local cerrada con advertencia',
         description:
           err instanceof Error
             ? err.message
-            : 'Ocurrió un error al cerrar la sesión. Intenta nuevamente.',
+            : 'Se limpiaron los datos locales, pero no fue posible confirmar el cierre remoto.',
       });
     } finally {
       setSigningOut(false);

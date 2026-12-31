@@ -414,6 +414,18 @@ export const PendingValidationPage: React.FC = () => {
     return <Navigate to="/inicio" replace />;
   }
 
+  if (membershipStatus === 'rejected') {
+    return <Navigate to="/rejected" replace />;
+  }
+
+  if (membershipStatus === 'suspended') {
+    return <Navigate to="/suspended" replace />;
+  }
+
+  if (membershipStatus === 'no_membership') {
+    return <Navigate to="/no-membership" replace />;
+  }
+
   const handleRefreshStatus = async () => {
     setChecking(true);
     try {

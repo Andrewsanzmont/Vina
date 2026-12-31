@@ -15,23 +15,39 @@ import {
   type PlatformRuntimeMode,
 } from '../lib/env';
 import { getSupabaseClient } from '../lib/supabaseClient';
+import {
+  DEMO_ACTIVE_PROFILE_STORAGE_KEY,
+  cleanupQueryClientCaches,
+  executeSessionCleanup,
+  purgeHistoricalDemoStorage,
+  type SessionCleanupReason,
+} from '../lib/sessionCleanup';
+import {
+  attachSessionRevalidationListeners,
+  classifyRevalidationError,
+  computePermissionChangeImpact,
+  createSessionRevalidationController,
+  type SessionRevalidationController,
+} from '../lib/sessionRevalidation';
 import { createUuid } from '../lib/uuid';
 import { demoRepository } from '../services/repositories/demoRepository';
+import { useOptionalTheme } from './ThemeContext';
 import type { User } from '@supabase/supabase-js';
 import {
   getUserPasswordAuthStatus,
   loadAuthenticatedUserState,
+  performSupabaseSignOut,
   requestPasswordReauthentication,
   resendSignupConfirmation,
   sendSupabasePasswordReset,
   signInWithGoogleOAuth,
   signInWithSupabasePassword,
-  signOutSupabase,
   signUpWithSupabase,
   translateSupabaseAuthError,
   updateOwnSupabasePrivatePreferences,
   updateOwnSupabaseProfile,
   updateSupabasePassword,
+  type SignOutScope,
   type SupabaseAuthSessionPayload,
   type UserPasswordAuthStatus,
 } from '../services/supabase/supabaseAuthService';
@@ -46,7 +62,7 @@ import type {
 } from '../types/domain';
 import { DEMO_IDS } from '../services/mock/seedData';
 
-const SESSION_PROFILE_KEY = 'vc_demo_active_profile_id';
+const SESSION_PROFILE_KEY = DEMO_ACTIVE_PROFILE_STORAGE_KEY;
 
 interface PlatformContextValue {
   env: EnvConfig;
@@ -99,7 +115,7 @@ interface PlatformContextValue {
     themePreference?: ThemePreference;
     notificationPreferences?: Partial<NotificationPreferences>;
   }) => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (options?: { scope?: SignOutScope }) => Promise<void>;
   updateDatabase: (updater: (prev: AppDatabaseState) => AppDatabaseState) => Promise<AppDatabaseState>;
   resetDemoData: () => Promise<void>;
   loadEmptyOrganization: () => Promise<void>;
@@ -122,6 +138,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const isSupabaseSettings = env.settingsMode === 'supabase';
   const isSupabaseNotifications = env.notificationsMode === 'supabase';
   const queryClient = useQueryClient();
+  const optionalTheme = useOptionalTheme();
+  const resetThemeRef = useRef<(() => void) | undefined>(optionalTheme?.resetTheme);
+  resetThemeRef.current = optionalTheme?.resetTheme;
 
   const [sessionProfileId, setSessionProfileId] = useState<UUID | null>(() => {
     if (isSupabaseAuth || !env.shouldLoadDemoRepository) return null;
@@ -133,6 +152,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   });
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
+  // Limpiar únicamente claves históricas demo al iniciar en modo modular_supabase
+  useEffect(() => {
+    if (runtimeMode === 'modular_supabase') {
+      purgeHistoricalDemoStorage(runtimeMode);
+    }
+  }, [runtimeMode]);
+
   // Estado real de autenticación Supabase (nunca mezclado con permisos ficticios)
   const [supabaseAuthUser, setSupabaseAuthUser] = useState<User | null>(null);
   const [supabaseSessionPayload, setSupabaseSessionPayload] =
@@ -143,18 +169,119 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [authError, setAuthError] = useState<string | null>(null);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
   const authRequestSeqRef = useRef(0);
+  const sessionEpochRef = useRef(0);
   const themePrefSeqRef = useRef(0);
   const notifPrefSeqRef = useRef(0);
+  const supabaseAuthUserRef = useRef<User | null>(null);
+  const supabaseSessionPayloadRef = useRef<SupabaseAuthSessionPayload | null>(null);
+  const pendingAuthTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const revalidationControllerRef =
+    useRef<SessionRevalidationController<SupabaseAuthSessionPayload> | null>(null);
+
+  const commitSupabaseAuthUser = useCallback((user: User | null) => {
+    supabaseAuthUserRef.current = user;
+    setSupabaseAuthUser(user);
+  }, []);
+
+  const commitSupabaseSessionPayload = useCallback(
+    (
+      next:
+        | SupabaseAuthSessionPayload
+        | null
+        | ((prev: SupabaseAuthSessionPayload | null) => SupabaseAuthSessionPayload | null)
+    ) => {
+      setSupabaseSessionPayload((prev) => {
+        const resolved = typeof next === 'function' ? next(prev) : next;
+        supabaseSessionPayloadRef.current = resolved;
+        return resolved;
+      });
+    },
+    []
+  );
+
+  const applyPermissionCaches = useCallback(
+    (
+      prev: SupabaseAuthSessionPayload | null,
+      next: SupabaseAuthSessionPayload | null
+    ) => {
+      const impact = computePermissionChangeImpact(prev, next);
+      if (impact.cachePrefixesToRemove.length > 0) {
+        cleanupQueryClientCaches(queryClient, {
+          includeDemoState:
+            runtimeMode === 'modular_supabase' && impact.cachePrefixesToRemove.includes('*'),
+          prefixesToRemove: impact.cachePrefixesToRemove,
+          clearMutations: impact.cachePrefixesToRemove.includes('*'),
+        });
+      }
+      if (impact.cachePrefixesToInvalidate.length > 0) {
+        const invalidateSet = new Set(impact.cachePrefixesToInvalidate);
+        void queryClient.invalidateQueries({
+          predicate: (query) => invalidateSet.has(String(query.queryKey[0] ?? '')),
+        });
+      }
+    },
+    [queryClient, runtimeMode]
+  );
+
+  const clearSignedOutState = useCallback(
+    (
+      errorMessage: string | null = null,
+      options?: {
+        reason?: SessionCleanupReason;
+        bumpAuthSeq?: boolean;
+        keepLoading?: boolean;
+      }
+    ) => {
+      const reason = options?.reason ?? 'signed_out';
+      sessionEpochRef.current += 1;
+      if (options?.bumpAuthSeq !== false) {
+        authRequestSeqRef.current += 1;
+      }
+      executeSessionCleanup({
+        reason,
+        runtimeMode,
+        isSupabaseAuth,
+        queryClient,
+        resetRevalidation: () => revalidationControllerRef.current?.reset(),
+        clearLastSavedAt: () => setLastSavedAt(null),
+        resetTheme: () => resetThemeRef.current?.(),
+        clearSessionState: () => {
+          commitSupabaseAuthUser(null);
+          commitSupabaseSessionPayload(null);
+          setAuthError(errorMessage);
+          setIsPasswordRecovery(false);
+          if (!options?.keepLoading) {
+            setIsAuthLoading(false);
+          }
+        },
+      });
+    },
+    [
+      commitSupabaseAuthUser,
+      commitSupabaseSessionPayload,
+      isSupabaseAuth,
+      queryClient,
+      runtimeMode,
+    ]
+  );
 
   const syncSupabaseUser = useCallback(
     async (options?: { silent?: boolean }) => {
       if (!isSupabaseAuth || !env.isSupabaseConfigured) return null;
+      const hadExistingPayload = supabaseSessionPayloadRef.current !== null;
       const silent = options?.silent ?? false;
+      const shouldBlock = !silent && !hadExistingPayload;
       const reqId = ++authRequestSeqRef.current;
-      if (!silent) {
+      const startThemeSeq = themePrefSeqRef.current;
+      const startNotifSeq = notifPrefSeqRef.current;
+
+      if (shouldBlock) {
         setIsAuthLoading(true);
       }
-      setAuthError(null);
+      if (!silent) {
+        setAuthError(null);
+      }
+
       try {
         const client = getSupabaseClient();
         const {
@@ -165,34 +292,94 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (reqId !== authRequestSeqRef.current) return null;
 
         if (error) {
+          const kind = classifyRevalidationError(error);
           const friendlyMsg = translateSupabaseAuthError(error.message);
+          if (kind === 'session_invalid') {
+            clearSignedOutState('Tu sesión expiró o fue revocada. Inicia sesión nuevamente.', {
+              reason: 'session_invalid',
+            });
+            if (silent) {
+              throw new Error('Tu sesión expiró o fue revocada. Inicia sesión nuevamente.');
+            }
+            return null;
+          }
+          if (silent && hadExistingPayload) {
+            // Error transitorio o pérdida temporal de red: no cerrar sesión válida
+            throw new Error(friendlyMsg);
+          }
           if (!silent) {
-            setSupabaseAuthUser(null);
-            setSupabaseSessionPayload(null);
-            setAuthError(friendlyMsg);
+            clearSignedOutState(friendlyMsg, { reason: 'session_invalid' });
             return null;
           }
           throw new Error(friendlyMsg);
         }
 
         if (!session?.user) {
-          setSupabaseAuthUser(null);
-          setSupabaseSessionPayload(null);
+          clearSignedOutState(null, { reason: 'signed_out' });
           return null;
         }
 
-        setSupabaseAuthUser(session.user);
+        const prevPayload = supabaseSessionPayloadRef.current;
+        const userChanged = prevPayload !== null && prevPayload.profile.id !== session.user.id;
+        if (userChanged) {
+          setIsAuthLoading(true);
+          clearSignedOutState(null, {
+            reason: 'user_switch',
+            bumpAuthSeq: false,
+            keepLoading: true,
+          });
+        }
+
+        commitSupabaseAuthUser(session.user);
         const payload = await loadAuthenticatedUserState(session.user);
         if (reqId !== authRequestSeqRef.current) return null;
 
-        setSupabaseSessionPayload(payload);
-        return payload;
+        const currentPrev = supabaseSessionPayloadRef.current;
+        let finalPayload = payload;
+        if (currentPrev && currentPrev.profile.id === payload.profile.id) {
+          const keepLocalTheme = themePrefSeqRef.current !== startThemeSeq;
+          const keepLocalNotif = notifPrefSeqRef.current !== startNotifSeq;
+          if (keepLocalTheme || keepLocalNotif) {
+            finalPayload = {
+              ...payload,
+              profile: {
+                ...payload.profile,
+                theme_preference: keepLocalTheme
+                  ? currentPrev.profile.theme_preference
+                  : payload.profile.theme_preference,
+                notification_preferences: keepLocalNotif
+                  ? currentPrev.profile.notification_preferences
+                  : payload.profile.notification_preferences,
+              },
+            };
+          }
+        }
+
+        applyPermissionCaches(currentPrev, finalPayload);
+        commitSupabaseSessionPayload(finalPayload);
+        revalidationControllerRef.current?.markSynced();
+        setAuthError(null);
+        return finalPayload;
       } catch (err) {
         if (reqId !== authRequestSeqRef.current) return null;
+        const kind = classifyRevalidationError(err);
+        if (kind === 'session_invalid') {
+          clearSignedOutState('Tu sesión expiró o fue revocada. Inicia sesión nuevamente.', {
+            reason: 'session_invalid',
+          });
+          if (silent) {
+            throw err;
+          }
+          return null;
+        }
+        if (silent && supabaseSessionPayloadRef.current !== null) {
+          // Mantener sesión actual sin otorgar nuevos permisos ni mostrar pantalla blanca
+          throw err;
+        }
         if (silent) {
           throw err;
         }
-        setSupabaseSessionPayload(null);
+        commitSupabaseSessionPayload(null);
         setAuthError(
           err instanceof Error
             ? translateSupabaseAuthError(err.message)
@@ -200,18 +387,30 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         );
         return null;
       } finally {
-        if (!silent && reqId === authRequestSeqRef.current) {
+        // Garantiza que isAuthLoading nunca quede bloqueado aunque una solicitud silenciosa
+        // haya reemplazado a una solicitud bloqueante.
+        if (reqId === authRequestSeqRef.current) {
           setIsAuthLoading(false);
         }
       }
     },
-    [env.isSupabaseConfigured, isSupabaseAuth]
+    [
+      applyPermissionCaches,
+      clearSignedOutState,
+      commitSupabaseAuthUser,
+      commitSupabaseSessionPayload,
+      env.isSupabaseConfigured,
+      isSupabaseAuth,
+    ]
   );
 
-  const refreshAuthSession = useCallback(
-    () => syncSupabaseUser({ silent: true }),
-    [syncSupabaseUser]
-  );
+  const refreshAuthSession = useCallback(async () => {
+    const controller = revalidationControllerRef.current;
+    if (controller) {
+      return controller.trigger('manual');
+    }
+    return syncSupabaseUser({ silent: true });
+  }, [syncSupabaseUser]);
 
   useEffect(() => {
     if (!isSupabaseAuth || !env.isSupabaseConfigured) {
@@ -220,7 +419,30 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     let mounted = true;
+    const controller = createSessionRevalidationController<SupabaseAuthSessionPayload>({
+      hasActiveSession: () =>
+        mounted &&
+        (supabaseAuthUserRef.current !== null || supabaseSessionPayloadRef.current !== null),
+      runCheck: () => syncSupabaseUser({ silent: true }),
+    });
+    revalidationControllerRef.current = controller;
+
     void syncSupabaseUser();
+
+    const scheduleAuthSync = (silent: boolean) => {
+      const timerId = setTimeout(() => {
+        pendingAuthTimersRef.current.delete(timerId);
+        if (!mounted) return;
+        if (silent) {
+          void controller.trigger('auth_event').catch(() => {
+            // Error transitorio durante revalidación silenciosa; no cerrar sesión válida
+          });
+        } else {
+          void syncSupabaseUser();
+        }
+      }, 0);
+      pendingAuthTimersRef.current.add(timerId);
+    };
 
     const client = getSupabaseClient();
     const {
@@ -231,12 +453,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setIsPasswordRecovery(true);
       }
       if (event === 'SIGNED_OUT' || !session?.user) {
-        authRequestSeqRef.current += 1;
-        setSupabaseAuthUser(null);
-        setSupabaseSessionPayload(null);
-        setAuthError(null);
-        setIsPasswordRecovery(false);
-        setIsAuthLoading(false);
+        clearSignedOutState(null, { reason: 'signed_out' });
         return;
       }
       if (
@@ -245,29 +462,46 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         event === 'USER_UPDATED' ||
         event === 'PASSWORD_RECOVERY'
       ) {
-        setSupabaseAuthUser(session.user);
-        // Diferir consulta async fuera del callback síncrono de onAuthStateChange
-        setTimeout(() => {
-          if (mounted) {
-            void syncSupabaseUser();
-          }
-        }, 0);
+        const sameUserLoaded =
+          supabaseSessionPayloadRef.current !== null &&
+          supabaseSessionPayloadRef.current.profile.id === session.user.id;
+        commitSupabaseAuthUser(session.user);
+        // Diferir consulta async fuera del callback síncrono de onAuthStateChange.
+        // Si ya tenemos el mismo usuario cargado, revalidar silenciosamente para evitar parpadeos
+        // y pérdida de formularios abiertos.
+        scheduleAuthSync(sameUserLoaded);
       }
     });
 
-    const handlePageShow = (pageEvent: PageTransitionEvent) => {
-      if (pageEvent.persisted && mounted) {
-        void syncSupabaseUser();
+    const cleanupLifecycleListeners = attachSessionRevalidationListeners(
+      window,
+      document,
+      controller,
+      () => {
+        // Error de red/transitorio gestionado por el controlador para reintento al recuperar conexión
       }
-    };
-    window.addEventListener('pageshow', handlePageShow);
+    );
+
+    const timersSet = pendingAuthTimersRef.current;
 
     return () => {
       mounted = false;
-      window.removeEventListener('pageshow', handlePageShow);
+      revalidationControllerRef.current = null;
+      controller.reset();
+      for (const timerId of timersSet) {
+        clearTimeout(timerId);
+      }
+      timersSet.clear();
+      cleanupLifecycleListeners();
       subscription.unsubscribe();
     };
-  }, [env.isSupabaseConfigured, isSupabaseAuth, syncSupabaseUser]);
+  }, [
+    clearSignedOutState,
+    commitSupabaseAuthUser,
+    env.isSupabaseConfigured,
+    isSupabaseAuth,
+    syncSupabaseUser,
+  ]);
 
   // Solo se carga el estado local demoRepository cuando la resolución centralizada lo autoriza
   // (intentional_demo o mixed con VITE_APP_MODE=demo). Nunca se invoca supabaseRepository.loadState()
@@ -458,14 +692,34 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const loginWithSupabase = useCallback(
     async (input: { email: string; password: string }) => {
+      authRequestSeqRef.current += 1;
+      sessionEpochRef.current += 1;
+      revalidationControllerRef.current?.reset();
       setAuthError(null);
       const payload = await signInWithSupabasePassword(input);
-      setSupabaseAuthUser(payload.user);
-      setSupabaseSessionPayload(payload);
+      const prevPayload = supabaseSessionPayloadRef.current;
+      if (prevPayload && prevPayload.profile.id !== payload.profile.id) {
+        clearSignedOutState(null, {
+          reason: 'user_switch',
+          bumpAuthSeq: false,
+          keepLoading: true,
+        });
+      } else {
+        applyPermissionCaches(prevPayload, payload);
+      }
+      commitSupabaseAuthUser(payload.user);
+      commitSupabaseSessionPayload(payload);
+      revalidationControllerRef.current?.markSynced();
       setIsPasswordRecovery(false);
+      setIsAuthLoading(false);
       return payload;
     },
-    []
+    [
+      applyPermissionCaches,
+      clearSignedOutState,
+      commitSupabaseAuthUser,
+      commitSupabaseSessionPayload,
+    ]
   );
 
   const loginWithGoogle = useCallback(async () => {
@@ -498,13 +752,18 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!supabaseSessionPayload) {
         throw new Error('No hay una sesión autenticada activa.');
       }
+      const expectedUserId = supabaseSessionPayload.profile.id;
+      const startEpoch = sessionEpochRef.current;
       const updated = await updateOwnSupabaseProfile({
-        userId: supabaseSessionPayload.profile.id,
+        userId: expectedUserId,
         fullName: input.fullName,
         avatarUrl: input.avatarUrl,
       });
-      setSupabaseSessionPayload((prev) =>
-        prev
+      if (sessionEpochRef.current !== startEpoch) {
+        return;
+      }
+      commitSupabaseSessionPayload((prev) =>
+        prev && prev.profile.id === expectedUserId
           ? {
               ...prev,
               profile: {
@@ -518,7 +777,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
       setLastSavedAt(updated.updated_at);
     },
-    [supabaseSessionPayload]
+    [commitSupabaseSessionPayload, supabaseSessionPayload]
   );
 
   const updateSupabasePreferences = useCallback(
@@ -529,16 +788,22 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!supabaseSessionPayload) {
         throw new Error('No hay una sesión autenticada activa.');
       }
+      const expectedUserId = supabaseSessionPayload.profile.id;
+      const startEpoch = sessionEpochRef.current;
       const themeReqId =
         input.themePreference !== undefined ? ++themePrefSeqRef.current : null;
       const notifReqId =
         input.notificationPreferences !== undefined ? ++notifPrefSeqRef.current : null;
 
       const res = await updateOwnSupabasePrivatePreferences({
-        userId: supabaseSessionPayload.profile.id,
+        userId: expectedUserId,
         themePreference: input.themePreference,
         notificationPreferences: input.notificationPreferences,
       });
+
+      if (sessionEpochRef.current !== startEpoch) {
+        return;
+      }
 
       const applyTheme =
         themeReqId !== null &&
@@ -553,8 +818,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return;
       }
 
-      setSupabaseSessionPayload((prev) =>
-        prev
+      commitSupabaseSessionPayload((prev) =>
+        prev && prev.profile.id === expectedUserId
           ? {
               ...prev,
               profile: {
@@ -571,7 +836,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
       setLastSavedAt(new Date().toISOString());
     },
-    [supabaseSessionPayload]
+    [commitSupabaseSessionPayload, supabaseSessionPayload]
   );
 
   const handleUpdateSupabasePassword = useCallback(
@@ -581,44 +846,72 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       try {
         const { data } = await getSupabaseClient().auth.getSession();
         if (data.session?.user) {
-          setSupabaseAuthUser(data.session.user);
+          commitSupabaseAuthUser(data.session.user);
         }
       } catch {
         // ignore best-effort refresh
       }
     },
-    []
+    [commitSupabaseAuthUser]
   );
 
-  const logout = useCallback(async () => {
-    authRequestSeqRef.current += 1;
-    const clearSupabaseCaches = () => {
-      void queryClient.cancelQueries({
-        predicate: (query) => String(query.queryKey[0] ?? '').startsWith('supabase-'),
+  const logout = useCallback(
+    async (options?: { scope?: SignOutScope }) => {
+      const scope: SignOutScope = options?.scope ?? 'local';
+      authRequestSeqRef.current += 1;
+      sessionEpochRef.current += 1;
+      revalidationControllerRef.current?.reset();
+      if (isSupabaseAuth) {
+        let signOutResult: Awaited<ReturnType<typeof performSupabaseSignOut>> | null = null;
+        try {
+          signOutResult = await performSupabaseSignOut(scope);
+        } finally {
+          const fallbackWarning =
+            scope === 'global'
+              ? 'Se limpiaron los datos locales de la interfaz, pero no fue posible confirmar la revocación de tus demás sesiones.'
+              : 'Se limpiaron los datos locales de la interfaz, pero no fue posible confirmar el cierre de sesión en este dispositivo.';
+          const warningMessage =
+            signOutResult === null
+              ? fallbackWarning
+              : !signOutResult.remoteConfirmed
+              ? signOutResult.warning ?? fallbackWarning
+              : null;
+          clearSignedOutState(warningMessage, { reason: 'logout' });
+        }
+        if (!signOutResult) {
+          throw new Error(
+            scope === 'global'
+              ? 'Se limpiaron los datos locales de la interfaz, pero no fue posible confirmar la revocación de tus demás sesiones.'
+              : 'Se limpiaron los datos locales de la interfaz, pero no fue posible confirmar el cierre de sesión en este dispositivo.'
+          );
+        }
+        if (!signOutResult.remoteConfirmed) {
+          throw new Error(
+            signOutResult.warning ??
+              'No fue posible confirmar la revocación remota de la sesión. Verifica tu conexión.'
+          );
+        }
+        return;
+      }
+      executeSessionCleanup({
+        reason: 'logout',
+        runtimeMode,
+        isSupabaseAuth: false,
+        queryClient,
+        resetRevalidation: () => revalidationControllerRef.current?.reset(),
+        clearLastSavedAt: () => setLastSavedAt(null),
+        clearSessionState: () => {
+          setSessionProfileId(null);
+        },
       });
-      queryClient.removeQueries({
-        predicate: (query) => String(query.queryKey[0] ?? '').startsWith('supabase-'),
-      });
-      setLastSavedAt(null);
-    };
-    if (isSupabaseAuth) {
-      await signOutSupabase();
-      clearSupabaseCaches();
-      setSupabaseAuthUser(null);
-      setSupabaseSessionPayload(null);
-      setAuthError(null);
-      setIsPasswordRecovery(false);
-      setIsAuthLoading(false);
-      return;
-    }
-    clearSupabaseCaches();
-    setSessionProfileId(null);
-    try {
-      localStorage.removeItem(SESSION_PROFILE_KEY);
-    } catch {
-      // ignore
-    }
-  }, [isSupabaseAuth, queryClient]);
+      try {
+        localStorage.removeItem(SESSION_PROFILE_KEY);
+      } catch {
+        // ignore
+      }
+    },
+    [clearSignedOutState, isSupabaseAuth, queryClient, runtimeMode]
+  );
 
   const resetDemoData = useCallback(async () => {
     if (!env.shouldLoadDemoRepository) return;

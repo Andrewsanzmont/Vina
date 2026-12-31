@@ -408,6 +408,17 @@ export function mergeNotificationPreferencesJson(
   return merged;
 }
 
+function wrapLoadStateError(
+  friendlyMessage: string,
+  error: { message?: string; code?: string; status?: number }
+): Error {
+  return Object.assign(new Error(friendlyMessage), {
+    originalCode: error.code,
+    originalMessage: error.message,
+    status: error.status,
+  });
+}
+
 /**
  * Carga perfil, preferencias privadas, membresía en Iglesia Viña Los Ángeles
  * y permisos reales (solo si la membresía está activa).
@@ -424,7 +435,10 @@ export async function loadAuthenticatedUserState(
     .maybeSingle<SupabaseProfileRow>();
 
   if (profileError) {
-    throw new Error('No fue posible consultar tu perfil en este momento. Intenta nuevamente.');
+    throw wrapLoadStateError(
+      'No fue posible consultar tu perfil en este momento. Intenta nuevamente.',
+      profileError
+    );
   }
   if (!profileRow) {
     throw new Error(
@@ -439,8 +453,9 @@ export async function loadAuthenticatedUserState(
     .maybeSingle<SupabaseProfilePrivateRow>();
 
   if (privateError) {
-    throw new Error(
-      'No fue posible consultar tus preferencias privadas. Intenta nuevamente.'
+    throw wrapLoadStateError(
+      'No fue posible consultar tus preferencias privadas. Intenta nuevamente.',
+      privateError
     );
   }
 
@@ -452,8 +467,9 @@ export async function loadAuthenticatedUserState(
     .maybeSingle<SupabaseOrganizationMembershipRow>();
 
   if (membershipError) {
-    throw new Error(
-      'No fue posible verificar tu membresía en la iglesia. Por seguridad, el acceso permanece restringido.'
+    throw wrapLoadStateError(
+      'No fue posible verificar tu membresía en la iglesia. Por seguridad, el acceso permanece restringido.',
+      membershipError
     );
   }
 
@@ -470,7 +486,10 @@ export async function loadAuthenticatedUserState(
       .eq('user_id', user.id);
 
     if (permError) {
-      throw new Error('No fue posible consultar tus permisos ministeriales. Intenta nuevamente.');
+      throw wrapLoadStateError(
+        'No fue posible consultar tus permisos ministeriales. Intenta nuevamente.',
+        permError
+      );
     }
 
     const typedRows = (permRows ?? []) as SupabasePermissionAssignmentRow[];
@@ -588,9 +607,24 @@ export async function signInWithSupabasePassword(params: {
   return loadAuthenticatedUserState(data.user);
 }
 
-export async function signOutSupabase(): Promise<void> {
+export type SignOutScope = 'local' | 'global';
+
+export interface SignOutSupabaseResult {
+  requestedScope: SignOutScope;
+  remoteConfirmed: boolean;
+  localSessionCleared: boolean;
+  warning?: string;
+}
+
+function isLikelyTransientSignOutError(message: string): boolean {
+  return /failed to fetch|network|timeout|load failed|fetch|offline|\b50[0234]\b/i.test(
+    message
+  );
+}
+
+export async function signOutSupabase(scope: SignOutScope = 'local'): Promise<void> {
   const client = getSupabaseClient();
-  const { error } = await client.auth.signOut();
+  const { error } = await client.auth.signOut({ scope });
   if (error) {
     const translated = translateSupabaseAuthError(error.message);
     if (translated === error.message) {
@@ -598,6 +632,77 @@ export async function signOutSupabase(): Promise<void> {
     }
     throw new Error(translated);
   }
+}
+
+export async function performSupabaseSignOut(
+  scope: SignOutScope = 'local'
+): Promise<SignOutSupabaseResult> {
+  const client = getSupabaseClient();
+
+  if (scope === 'local') {
+    try {
+      const { error } = await client.auth.signOut({ scope: 'local' });
+      if (!error) {
+        return {
+          requestedScope: 'local',
+          remoteConfirmed: true,
+          localSessionCleared: true,
+        };
+      }
+      const localSessionCleared = isLikelyTransientSignOutError(error.message);
+      return {
+        requestedScope: 'local',
+        remoteConfirmed: false,
+        localSessionCleared,
+        warning: localSessionCleared
+          ? 'Se cerró tu sesión en este dispositivo, pero no fue posible confirmar la revocación remota por un problema de conexión.'
+          : 'Se limpiaron los datos locales de la interfaz, pero no fue posible confirmar el cierre de la sesión en este dispositivo ni su revocación remota.',
+      };
+    } catch {
+      return {
+        requestedScope: 'local',
+        remoteConfirmed: false,
+        localSessionCleared: false,
+        warning:
+          'Se limpiaron los datos locales de la interfaz, pero ocurrió un error inesperado al cerrar la sesión en este dispositivo.',
+      };
+    }
+  }
+
+  // scope === 'global': intentar revocación global; ante cualquier fallo, ejecutar
+  // cierre local mediante el SDK para evitar restaurar la sesión al recargar.
+  let globalErrorMessage: string | null = null;
+  try {
+    const { error } = await client.auth.signOut({ scope: 'global' });
+    if (!error) {
+      return {
+        requestedScope: 'global',
+        remoteConfirmed: true,
+        localSessionCleared: true,
+      };
+    }
+    globalErrorMessage = error.message;
+  } catch (err) {
+    globalErrorMessage = err instanceof Error ? err.message : 'Error inesperado';
+  }
+
+  let localSessionCleared = false;
+  try {
+    const { error: localError } = await client.auth.signOut({ scope: 'local' });
+    localSessionCleared = !localError || isLikelyTransientSignOutError(localError.message);
+  } catch {
+    localSessionCleared = false;
+  }
+
+  void globalErrorMessage;
+  return {
+    requestedScope: 'global',
+    remoteConfirmed: false,
+    localSessionCleared,
+    warning: localSessionCleared
+      ? 'Se cerró tu sesión en este dispositivo, pero no fue posible confirmar la revocación de tus demás sesiones por un problema de conexión o respuesta del servidor. Inténtalo nuevamente cuando tengas conexión.'
+      : 'Se limpiaron los datos locales de la interfaz, pero no fue posible confirmar la revocación de tus demás sesiones ni el retiro completo de la sesión persistida en este dispositivo.',
+  };
 }
 
 export async function sendSupabasePasswordReset(

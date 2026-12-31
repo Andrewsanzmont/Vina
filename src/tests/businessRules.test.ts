@@ -1974,8 +1974,14 @@ describe('Viña Connect — Reglas de negocio críticas', () => {
       path.resolve(process.cwd(), 'src/contexts/PlatformContext.tsx'),
       'utf8'
     );
-    expect(platformContext).toContain("queryClient.removeQueries");
-    expect(platformContext).toContain("'supabase-'");
+    const sessionCleanup = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/lib/sessionCleanup.ts'),
+      'utf8'
+    );
+    expect(platformContext).toContain('executeSessionCleanup');
+    expect(platformContext).toContain('cleanupQueryClientCaches');
+    expect(sessionCleanup).toContain('queryClient.removeQueries');
+    expect(sessionCleanup).toContain("'supabase-'");
   });
 });
 

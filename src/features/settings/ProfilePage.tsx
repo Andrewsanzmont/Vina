@@ -69,6 +69,8 @@ export const ProfilePage: React.FC = () => {
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPref, setSavingPref] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [confirmGlobalLogoutOpen, setConfirmGlobalLogoutOpen] = useState(false);
+  const [signingOutGlobal, setSigningOutGlobal] = useState(false);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [confirmEmptyOpen, setConfirmEmptyOpen] = useState(false);
 
@@ -275,13 +277,43 @@ export const ProfilePage: React.FC = () => {
       await logout();
       navigate('/login', { replace: true });
     } catch (err) {
+      navigate('/login', { replace: true });
       showToast(
-        'No se pudo cerrar sesión',
+        'Sesión local cerrada con advertencia',
         'error',
-        err instanceof Error ? err.message : 'Intenta nuevamente en unos segundos.'
+        err instanceof Error
+          ? err.message
+          : 'Se limpiaron los datos locales, pero no fue posible confirmar el cierre remoto.'
       );
     } finally {
       setSigningOut(false);
+    }
+  };
+
+  const handleGlobalLogout = async () => {
+    if (signingOutGlobal) return;
+    setSigningOutGlobal(true);
+    try {
+      await logout({ scope: 'global' });
+      setConfirmGlobalLogoutOpen(false);
+      navigate('/login', { replace: true });
+      showToast(
+        'Sesión cerrada en este dispositivo',
+        'success',
+        'Se solicitó la revocación de tus demás sesiones de Viña Connect.'
+      );
+    } catch (err) {
+      setConfirmGlobalLogoutOpen(false);
+      navigate('/login', { replace: true });
+      showToast(
+        'Sesión local cerrada con advertencia',
+        'warning',
+        err instanceof Error
+          ? err.message
+          : 'No fue posible confirmar la revocación de tus demás sesiones.'
+      );
+    } finally {
+      setSigningOutGlobal(false);
     }
   };
 
@@ -951,6 +983,26 @@ export const ProfilePage: React.FC = () => {
                   </button>
                 </div>
               </form>
+
+              <div className="border-t border-light-outline dark:border-dark-outline pt-gutter-md flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <h3 className="font-title text-body-md font-medium text-light-on-surface dark:text-dark-on-surface">
+                    Sesiones activas
+                  </h3>
+                  <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                    El cierre de sesión habitual afecta solo a este dispositivo. Si utilizaste un equipo compartido o perdiste acceso a otro dispositivo, puedes revocar tus demás sesiones.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={signingOutGlobal}
+                  onClick={() => setConfirmGlobalLogoutOpen(true)}
+                  className="inline-flex items-center justify-center gap-1.5 px-gutter-md py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-subtle dark:hover:bg-dark-surface-subtle disabled:opacity-50 shrink-0"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" />
+                  <span>Cerrar sesión en todos los dispositivos</span>
+                </button>
+              </div>
             </>
           )}
         </section>
@@ -1010,6 +1062,19 @@ export const ProfilePage: React.FC = () => {
           showToast('Organización inicializada en cero ministerios.', 'info');
           navigate('/admin');
         }}
+      />
+      <ConfirmDialog
+        open={confirmGlobalLogoutOpen}
+        title="Cerrar sesión en todos los dispositivos"
+        description="Se cerrará tu sesión en este dispositivo y se revocarán tus demás sesiones de Viña Connect. Deberás volver a iniciar sesión para acceder."
+        confirmLabel="Cerrar todas las sesiones"
+        cancelLabel="Cancelar"
+        destructive
+        isLoading={signingOutGlobal}
+        onCancel={() => {
+          if (!signingOutGlobal) setConfirmGlobalLogoutOpen(false);
+        }}
+        onConfirm={() => void handleGlobalLogout()}
       />
     </AppShell>
   );

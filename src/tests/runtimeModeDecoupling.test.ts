@@ -226,11 +226,13 @@ vi.mock('../contexts/PlatformContext', async (importOriginal) => {
 });
 
 vi.mock('../contexts/ThemeContext', () => ({
+  useOptionalTheme: () => null,
   useTheme: () => ({
     theme: 'light',
     resolvedTheme: 'light',
     setTheme: vi.fn(),
     toggleTheme: vi.fn(),
+    resetTheme: vi.fn(),
   }),
 }));
 
