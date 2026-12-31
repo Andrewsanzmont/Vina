@@ -35,7 +35,7 @@ jobs:
       - run: bun run test
       - name: Compilar la interfaz con los ocho módulos reales
         env:
-          VITE_APP_MODE: demo
+          VITE_APP_MODE: supabase
           VITE_AUTH_MODE: supabase
           VITE_USERS_MODE: supabase
           VITE_MINISTRIES_MODE: supabase
