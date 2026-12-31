@@ -31,6 +31,7 @@ import { useSupabaseAdminUsers } from '../../hooks/useSupabaseAdminUsers';
 import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
 import { useSupabaseNotificationBell } from '../../hooks/useSupabaseNotifications';
 import { MAIN_ORGANIZATION_NAME } from '../../lib/env';
+import { executeThemePreferenceChange } from '../../lib/themePreferenceSync';
 import { DEMO_PERSONAS } from '../../services/mock/seedData';
 import {
   canManageUsers,
@@ -277,6 +278,9 @@ export const AppShell: React.FC<AppShellProps> = ({
   const headerMenuRef = useRef<HTMLDivElement | null>(null);
   const sidebarMenuRef = useRef<HTMLDivElement | null>(null);
   const bellMenuRef = useRef<HTMLDivElement | null>(null);
+  const themeRequestSeqRef = useRef(0);
+  const confirmedThemeRef = useRef<ThemePreference>(currentUser?.theme_preference ?? theme);
+  confirmedThemeRef.current = currentUser?.theme_preference ?? theme;
 
   const unreadNotificationsCount = isSupabaseNotifications
     ? sbBell.unreadCount
@@ -408,20 +412,32 @@ export const AppShell: React.FC<AppShellProps> = ({
   };
 
   const handleSelectTheme = async (nextTheme: ThemePreference) => {
-    setTheme(nextTheme);
-    if (!currentUser) return;
-    if (isSupabaseAuth) {
-      try {
-        await updateSupabasePreferences({ themePreference: nextTheme });
-      } catch (err) {
-        showToast({
-          variant: 'error',
-          title: 'No se pudo guardar la apariencia',
-          description: err instanceof Error ? err.message : 'Intenta nuevamente.',
-        });
-      }
+    if (!currentUser) {
+      setTheme(nextTheme);
       return;
     }
+    const previousTheme = confirmedThemeRef.current;
+    if (isSupabaseAuth) {
+      await executeThemePreferenceChange({
+        nextTheme,
+        previousTheme,
+        seqRef: themeRequestSeqRef,
+        applyVisualTheme: setTheme,
+        getFallbackTheme: () => confirmedThemeRef.current,
+        persist: async (selected) => {
+          await updateSupabasePreferences({ themePreference: selected });
+        },
+        onError: (err) => {
+          showToast({
+            variant: 'error',
+            title: 'No se pudo guardar la apariencia',
+            description: err instanceof Error ? err.message : 'Intenta nuevamente.',
+          });
+        },
+      });
+      return;
+    }
+    setTheme(nextTheme);
     try {
       await updateDatabase((prev) => ({
         ...prev,

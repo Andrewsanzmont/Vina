@@ -250,6 +250,7 @@ export const OnboardingPage: React.FC = () => {
       navigate('/login');
       return;
     }
+    const previousTheme = currentUser.theme_preference;
     setTheme(themePref);
     if (isSupabaseAuth) {
       try {
@@ -267,6 +268,7 @@ export const OnboardingPage: React.FC = () => {
           },
         });
       } catch (err) {
+        setTheme(previousTheme);
         showToast({
           variant: 'error',
           title: 'Error al guardar configuración',

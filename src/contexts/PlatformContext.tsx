@@ -143,6 +143,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [authError, setAuthError] = useState<string | null>(null);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
   const authRequestSeqRef = useRef(0);
+  const themePrefSeqRef = useRef(0);
+  const notifPrefSeqRef = useRef(0);
 
   const syncSupabaseUser = useCallback(
     async (options?: { silent?: boolean }) => {
@@ -527,27 +529,47 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!supabaseSessionPayload) {
         throw new Error('No hay una sesión autenticada activa.');
       }
+      const themeReqId =
+        input.themePreference !== undefined ? ++themePrefSeqRef.current : null;
+      const notifReqId =
+        input.notificationPreferences !== undefined ? ++notifPrefSeqRef.current : null;
+
       const res = await updateOwnSupabasePrivatePreferences({
         userId: supabaseSessionPayload.profile.id,
         themePreference: input.themePreference,
         notificationPreferences: input.notificationPreferences,
       });
-      const nowIso = new Date().toISOString();
+
+      const applyTheme =
+        themeReqId !== null &&
+        themeReqId === themePrefSeqRef.current &&
+        res.themePreference !== undefined;
+      const applyNotif =
+        notifReqId !== null &&
+        notifReqId === notifPrefSeqRef.current &&
+        res.notificationPreferences !== undefined;
+
+      if (!applyTheme && !applyNotif) {
+        return;
+      }
+
       setSupabaseSessionPayload((prev) =>
         prev
           ? {
               ...prev,
               profile: {
                 ...prev.profile,
-                theme_preference: input.themePreference ?? prev.profile.theme_preference,
-                notification_preferences:
-                  res.notificationPreferences ?? prev.profile.notification_preferences,
-                updated_at: nowIso,
+                theme_preference: applyTheme
+                  ? (res.themePreference as ThemePreference)
+                  : prev.profile.theme_preference,
+                notification_preferences: applyNotif
+                  ? (res.notificationPreferences as NotificationPreferences)
+                  : prev.profile.notification_preferences,
               },
             }
           : prev
       );
-      setLastSavedAt(nowIso);
+      setLastSavedAt(new Date().toISOString());
     },
     [supabaseSessionPayload]
   );

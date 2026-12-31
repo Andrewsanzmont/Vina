@@ -21,6 +21,7 @@ import { usePlatform } from '../../contexts/PlatformContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
+import { executeThemePreferenceChange } from '../../lib/themePreferenceSync';
 import { getUserRoleSummaryLabels } from '../../services/permissions';
 import {
   EMAIL_RESEND_COOLDOWN_SECONDS,
@@ -84,6 +85,9 @@ export const ProfilePage: React.FC = () => {
   const [securityError, setSecurityError] = useState<string | null>(null);
   const [securitySuccess, setSecuritySuccess] = useState<string | null>(null);
   const securityInFlightRef = useRef(false);
+  const themeRequestSeqRef = useRef(0);
+  const confirmedThemeRef = useRef<ThemePreference>(currentUser?.theme_preference ?? theme);
+  confirmedThemeRef.current = currentUser?.theme_preference ?? theme;
 
   useEffect(() => {
     if (reauthCooldown <= 0) return;
@@ -230,22 +234,33 @@ export const ProfilePage: React.FC = () => {
   };
 
   const handleThemeSelect = async (nextTheme: ThemePreference) => {
-    setTheme(nextTheme);
     if (isSupabaseAuth) {
-      try {
-        await updateSupabasePreferences({
-          themePreference: nextTheme,
-        });
-        showToast('Preferencia de apariencia guardada en Supabase.', 'success');
-      } catch (err) {
-        showToast(
-          err instanceof Error ? err.message : 'No se pudo guardar la apariencia.',
-          'error'
-        );
-      }
+      const previousTheme = confirmedThemeRef.current;
+      await executeThemePreferenceChange({
+        nextTheme,
+        previousTheme,
+        seqRef: themeRequestSeqRef,
+        applyVisualTheme: setTheme,
+        getFallbackTheme: () => confirmedThemeRef.current,
+        persist: async (selected) => {
+          await updateSupabasePreferences({
+            themePreference: selected,
+          });
+        },
+        onSuccess: () => {
+          showToast('Preferencia de apariencia guardada en Supabase.', 'success');
+        },
+        onError: (err) => {
+          showToast(
+            err instanceof Error ? err.message : 'No se pudo guardar la apariencia.',
+            'error'
+          );
+        },
+      });
       return;
     }
 
+    setTheme(nextTheme);
     await updateDatabase((prev) => ({
       ...prev,
       profiles: prev.profiles.map((p) =>

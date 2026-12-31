@@ -337,8 +337,12 @@ export function isValidHttpUrlOrEmpty(raw: string): boolean {
   }
 }
 
+export function isValidThemePreference(value: unknown): value is ThemePreference {
+  return value === 'light' || value === 'dark' || value === 'system';
+}
+
 function normalizeThemePreference(value: string | null | undefined): ThemePreference {
-  if (value === 'light' || value === 'dark' || value === 'system') return value;
+  if (isValidThemePreference(value)) return value;
   return 'system';
 }
 
@@ -664,63 +668,111 @@ export async function signInWithGoogleOAuth(origin?: string): Promise<void> {
 
 export const prepareGoogleOAuthSignIn = signInWithGoogleOAuth;
 
+type AllowedPublicProfileUpdatePayload = {
+  full_name?: string;
+  avatar_url?: string | null;
+};
+
 export async function updateOwnSupabaseProfile(params: {
   userId: string;
-  fullName: string;
-  avatarUrl: string;
+  fullName?: string;
+  avatarUrl?: string | null;
 }): Promise<{ full_name: string; avatar_url: string | null; updated_at: string }> {
-  if (!isValidHttpUrlOrEmpty(params.avatarUrl)) {
-    throw new Error('La URL del avatar debe comenzar con https:// o http://.');
+  const userId = params.userId?.trim();
+  if (!userId) {
+    throw new Error('No se pudo identificar al usuario para actualizar su perfil.');
   }
-  const client = getSupabaseClient();
-  const nowIso = new Date().toISOString();
-  const cleanAvatar = params.avatarUrl.trim() || null;
 
+  // En public.profiles el rol authenticated solo tiene UPDATE sobre
+  // full_name y avatar_url (no sobre id, created_at ni updated_at).
+  // updated_at lo administra automáticamente el trigger BEFORE UPDATE en Supabase.
+  const payload: AllowedPublicProfileUpdatePayload = {};
+
+  if (params.fullName !== undefined) {
+    const cleanFullName = params.fullName.trim();
+    if (!cleanFullName) {
+      throw new Error('El nombre completo es obligatorio.');
+    }
+    payload.full_name = cleanFullName;
+  }
+
+  if (params.avatarUrl !== undefined) {
+    const rawAvatar = params.avatarUrl ?? '';
+    if (!isValidHttpUrlOrEmpty(rawAvatar)) {
+      throw new Error('La URL del avatar debe comenzar con https:// o http://.');
+    }
+    payload.avatar_url = rawAvatar.trim() || null;
+  }
+
+  if (Object.keys(payload).length === 0) {
+    throw new Error('No hay campos válidos del perfil para actualizar.');
+  }
+
+  const client = getSupabaseClient();
   const { data, error } = await client
     .from('profiles')
-    .update({
-      full_name: params.fullName.trim(),
-      avatar_url: cleanAvatar,
-      updated_at: nowIso,
-    })
-    .eq('id', params.userId)
+    .update(payload)
+    .eq('id', userId)
     .select('full_name, avatar_url, updated_at')
-    .single();
+    .single<{ full_name: string; avatar_url: string | null; updated_at: string }>();
 
   if (error) {
+    if (error.code === 'PGRST116') {
+      throw new Error('No se encontró tu perfil para actualizar.');
+    }
     throw new Error(`No se pudo actualizar el perfil: ${error.message}`);
   }
 
-  return data as { full_name: string; avatar_url: string | null; updated_at: string };
+  if (!data) {
+    throw new Error('No se actualizó ninguna fila del perfil.');
+  }
+
+  return data;
+}
+
+type AllowedPrivatePreferencesUpdatePayload = {
+  theme_preference?: ThemePreference;
+  notification_preferences?: Record<string, unknown>;
+};
+
+export interface UpdatedPrivatePreferencesResult {
+  themePreference?: ThemePreference;
+  notificationPreferences?: NotificationPreferences;
 }
 
 export async function updateOwnSupabasePrivatePreferences(params: {
   userId: string;
   themePreference?: ThemePreference;
   notificationPreferences?: Partial<NotificationPreferences>;
-}): Promise<{ notificationPreferences?: NotificationPreferences }> {
-  const client = getSupabaseClient();
-  const nowIso = new Date().toISOString();
-  const payload: {
-    theme_preference?: ThemePreference;
-    notification_preferences?: Record<string, unknown>;
-    updated_at: string;
-  } = {
-    updated_at: nowIso,
-  };
+}): Promise<UpdatedPrivatePreferencesResult> {
+  const userId = params.userId?.trim();
+  if (!userId) {
+    throw new Error('No se pudo identificar al usuario para guardar sus preferencias.');
+  }
 
-  let normalizedNext: NotificationPreferences | undefined;
+  // En public.profile_private el rol authenticated solo tiene UPDATE sobre
+  // theme_preference y notification_preferences (no sobre updated_at, email ni user_id).
+  const payload: AllowedPrivatePreferencesUpdatePayload = {};
 
   if (params.themePreference !== undefined) {
+    if (!isValidThemePreference(params.themePreference)) {
+      throw new Error('La preferencia de apariencia seleccionada no es válida.');
+    }
     payload.theme_preference = params.themePreference;
   }
+
+  if (params.themePreference === undefined && params.notificationPreferences === undefined) {
+    throw new Error('No hay preferencias válidas para actualizar.');
+  }
+
+  const client = getSupabaseClient();
 
   if (params.notificationPreferences !== undefined) {
     // Leemos el JSON vigente para conservar cualquier propiedad adicional o desconocida existente en BD
     const { data: currentRow, error: readErr } = await client
       .from('profile_private')
       .select('notification_preferences')
-      .eq('user_id', params.userId)
+      .eq('user_id', userId)
       .maybeSingle<{ notification_preferences: Record<string, unknown> | null }>();
 
     if (readErr) {
@@ -732,17 +784,41 @@ export async function updateOwnSupabasePrivatePreferences(params: {
       params.notificationPreferences
     );
     payload.notification_preferences = mergedJson;
-    normalizedNext = normalizeNotificationPreferences(mergedJson);
   }
 
-  const { error } = await client
+  if (Object.keys(payload).length === 0) {
+    throw new Error('No hay preferencias válidas para actualizar.');
+  }
+
+  const { data, error } = await client
     .from('profile_private')
     .update(payload)
-    .eq('user_id', params.userId);
+    .eq('user_id', userId)
+    .select('theme_preference, notification_preferences')
+    .single<{
+      theme_preference: string | null;
+      notification_preferences: Record<string, unknown> | null;
+    }>();
 
   if (error) {
+    if (error.code === 'PGRST116') {
+      throw new Error('No se encontró tu registro de preferencias para actualizar.');
+    }
     throw new Error(`No se pudieron guardar tus preferencias: ${error.message}`);
   }
 
-  return { notificationPreferences: normalizedNext };
+  if (!data) {
+    throw new Error('No se actualizó ninguna fila de preferencias.');
+  }
+
+  return {
+    themePreference:
+      params.themePreference !== undefined
+        ? normalizeThemePreference(data.theme_preference)
+        : undefined,
+    notificationPreferences:
+      params.notificationPreferences !== undefined
+        ? normalizeNotificationPreferences(data.notification_preferences)
+        : undefined,
+  };
 }
