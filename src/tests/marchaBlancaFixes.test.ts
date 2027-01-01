@@ -475,7 +475,11 @@ describe('Marcha blanca — Problema 3: edición de ministerios con diferencias 
     expect(rpcSql).toContain('information_schema.columns');
 
     const repairSql = readProjectFile('supabase/pending/14.5_repair_oracion_miercoles.sql');
-    expect(repairSql).toContain('v_series_id uuid := NULL;');
+    const prayerSeriesMatch = repairSql.match(/v_series_id\s+uuid\s*:=\s*'([0-9a-f-]{36})';/i);
+    const sundaySeriesMatch = repairSql.match(/v_sunday_series_id\s+uuid\s*:=\s*'([0-9a-f-]{36})';/i);
+    expect(prayerSeriesMatch?.[1]).toBe('536ed124-6709-4c1e-9532-264b8c10a6aa');
+    expect(sundaySeriesMatch?.[1]).toBe('db01de4e-efbd-41ea-aa4c-b1cbb613eedf');
+    expect(prayerSeriesMatch?.[1]).not.toBe(sundaySeriesMatch?.[1]);
     expect(repairSql).toContain("'{weekdays}', '[3]'::jsonb");
     expect(repairSql).toContain("'2027-12-29T20:00:00'");
     expect(repairSql).toContain('v_sunday_after <> v_sunday_before');
