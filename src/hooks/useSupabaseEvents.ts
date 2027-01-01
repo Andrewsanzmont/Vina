@@ -9,6 +9,7 @@ import {
   fetchSupabaseEventDetail,
   fetchSupabaseEventsBundle,
   manageSupabaseRecurringEventsViaRpc,
+  setSupabaseEventMinistriesViaRpc,
   updateSupabaseEventViaRpc,
   type SupabaseEventDetailBundle,
   type SupabaseEventsBundle,
@@ -62,6 +63,9 @@ export function useSupabaseEvents() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['supabase-events'] }),
       queryClient.invalidateQueries({ queryKey: ['supabase-event-detail'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-planning'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-my-calendar'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-replacements'] }),
       queryClient.invalidateQueries({ queryKey: ['supabase-notifications'] }),
       queryClient.invalidateQueries({ queryKey: ['supabase-notifications-unread-count'] }),
       queryClient.invalidateQueries({ queryKey: ['supabase-notifications-recent'] }),
@@ -96,6 +100,11 @@ export function useSupabaseEvents() {
     onSuccess: invalidateEvents,
   });
 
+  const setEventMinistriesMut = useMutation({
+    mutationFn: setSupabaseEventMinistriesViaRpc,
+    onSuccess: invalidateEvents,
+  });
+
   const bundle = enabled ? query.data ?? EMPTY_EVENTS_BUNDLE : EMPTY_EVENTS_BUNDLE;
 
   const isMutating =
@@ -103,7 +112,8 @@ export function useSupabaseEvents() {
     createRecurringMut.isPending ||
     updateEventMut.isPending ||
     manageRecurringMut.isPending ||
-    cancelEventMut.isPending;
+    cancelEventMut.isPending ||
+    setEventMinistriesMut.isPending;
 
   return {
     enabled,
@@ -124,6 +134,7 @@ export function useSupabaseEvents() {
     updateEvent: updateEventMut.mutateAsync,
     manageRecurringEvents: manageRecurringMut.mutateAsync,
     cancelEvent: cancelEventMut.mutateAsync,
+    setEventMinistries: setEventMinistriesMut.mutateAsync,
   };
 }
 

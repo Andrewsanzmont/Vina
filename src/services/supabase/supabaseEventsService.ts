@@ -23,6 +23,19 @@ import {
 } from '../../utils/datetime';
 
 export const MAX_RECURRING_SPAN_DAYS = 731;
+export const SUPABASE_EVENTS_PAGE_SIZE = 500;
+export const MIN_RECURRING_SHIFT_MINUTES = -10080;
+export const MAX_RECURRING_SHIFT_MINUTES = 10080;
+
+export const WEEKDAY_NAMES_ES = [
+  'Domingo',
+  'Lunes',
+  'Martes',
+  'Miércoles',
+  'Jueves',
+  'Viernes',
+  'Sábado',
+] as const;
 
 export const PUBLIC_ASSIGNMENT_VISIBLE_STATUSES: SupabasePublishedAssignmentStatus[] = [
   'pending',
@@ -103,6 +116,7 @@ export interface RecurringPreviewSummary {
   spanDays: number;
   rpcFrequency: SupabaseRecurringFrequency;
   rpcInterval: number;
+  normalizedWeekdays: number[];
   selectedDates: string[];
   excludedDatesUsed: string[];
   meetingTimes: string[];
@@ -155,6 +169,27 @@ export function normalizeTimeToHhMmSs(rawTime: string): string {
   return rawTime.trim().slice(0, 8);
 }
 
+export function normalizeWeekdays(weekdays: number[]): number[] {
+  return Array.from(
+    new Set(weekdays.filter((w) => Number.isInteger(w) && w >= 0 && w <= 6))
+  ).sort((a, b) => a - b);
+}
+
+/**
+ * Obtiene el día de la semana (0=domingo .. 6=sábado, convención EXTRACT(DOW) de PostgreSQL)
+ * a partir de una fecha local YYYY-MM-DD sin depender de la zona horaria del navegador.
+ */
+export function getWeekdayFromLocalYmd(ymd: string): number | null {
+  const dt = parseYmdUtcNoon(ymd);
+  return dt ? dt.getUTCDay() : null;
+}
+
+export function formatWeekdaysSummaryEs(weekdays: number[]): string {
+  const normalized = normalizeWeekdays(weekdays);
+  if (normalized.length === 0) return 'Ningún día seleccionado';
+  return normalized.map((w) => WEEKDAY_NAMES_ES[w]).join(', ');
+}
+
 export function computeCalendarDaysSpan(startDateLocal: string, endDateLocal: string): number {
   const start = parseYmdUtcNoon(startDateLocal);
   const end = parseYmdUtcNoon(endDateLocal);
@@ -179,12 +214,16 @@ export function buildRecurringPreviewOccurrences(
   ).sort();
   const meetingTimesRpc = meetingTimes.map(normalizeTimeToHhMmSs);
 
+  const normalizedWeekdays =
+    rpcFrequency === 'weekly' ? normalizeWeekdays(input.weekdays) : [];
+
   const emptyBase: RecurringPreviewSummary = {
     isValid: false,
     validationError: null,
     spanDays: 0,
     rpcFrequency,
     rpcInterval,
+    normalizedWeekdays,
     selectedDates: [],
     excludedDatesUsed: [],
     meetingTimes,
@@ -257,10 +296,7 @@ export function buildRecurringPreviewOccurrences(
       cursorMs += stepMs;
     }
   } else if (rpcFrequency === 'weekly') {
-    const activeWeekdays =
-      input.weekdays.length > 0
-        ? Array.from(new Set(input.weekdays.filter((w) => w >= 0 && w <= 6)))
-        : [startDt.getUTCDay()];
+    const activeWeekdays = normalizedWeekdays;
 
     if (activeWeekdays.length === 0) {
       return {
@@ -352,6 +388,7 @@ export function buildRecurringPreviewOccurrences(
     spanDays,
     rpcFrequency,
     rpcInterval,
+    normalizedWeekdays,
     selectedDates,
     excludedDatesUsed,
     meetingTimes,
@@ -414,6 +451,32 @@ export function translateSupabaseEventError(rawMessage: string): string {
     lower.includes('rehearsal')
   ) {
     return 'Revisa los horarios ingresados: la hora de término debe ser posterior al inicio y los horarios previos coherentes.';
+  }
+  if (lower.includes('shift') || lower.includes('desplazamiento') || lower.includes('10080')) {
+    return `El desplazamiento horario debe ser un número entero entre ${MIN_RECURRING_SHIFT_MINUTES} y ${MAX_RECURRING_SHIFT_MINUTES} minutos (±7 días).`;
+  }
+  if (lower.includes('same_slot')) {
+    return 'Debes indicar si el cambio aplica únicamente al mismo horario o a todos los horarios de la serie.';
+  }
+  if (
+    lower.includes('opción inválida') ||
+    lower.includes('opcion invalida')
+  ) {
+    return 'La operación fue rechazada en Supabase con el mensaje «Opción inválida». Este literal no pertenece a vc_manage_recurring_events ni a vc_cancel_event; revisa qué función o trigger originó el mensaje usando la consulta diagnóstica de supabase/pending/14.5_marcha_blanca_fixes.sql.';
+  }
+  if (
+    (lower.includes('pgrst202') || lower.includes('could not find the function') || lower.includes('does not exist')) &&
+    lower.includes('vc_set_event_ministries')
+  ) {
+    return 'La función SQL vc_set_event_ministries aún no está instalada en Supabase. Ejecuta el script pendiente supabase/pending/14.5_marcha_blanca_fixes.sql para habilitar la edición de ministerios en reuniones.';
+  }
+  if (
+    lower.includes('planificación') ||
+    lower.includes('planificacion') ||
+    lower.includes('asignaciones') ||
+    lower.includes('ministerio protegido')
+  ) {
+    return rawMessage;
   }
   if (lower.includes('not found') || lower.includes('no encontrad')) {
     return 'La reunión solicitada no existe o no pertenece a la organización.';
@@ -508,6 +571,13 @@ export function buildCreateRecurringEventsRpcParams(input: {
     new Set(input.meetingTimesLocal.map(normalizeTimeToHhMmSs))
   ).sort();
 
+  const normalizedWeekdays =
+    input.frequency === 'weekly' ? normalizeWeekdays(input.weekdays) : null;
+
+  if (input.frequency === 'weekly' && (!normalizedWeekdays || normalizedWeekdays.length === 0)) {
+    throw new Error('Selecciona al menos un día de la semana para la recurrencia semanal.');
+  }
+
   return {
     p_organization_id: input.organizationId ?? MAIN_ORGANIZATION_ID,
     p_series_id: input.seriesId,
@@ -517,7 +587,7 @@ export function buildCreateRecurringEventsRpcParams(input: {
     p_meeting_times: timesRpc,
     p_frequency: input.frequency,
     p_interval: Math.max(1, Math.floor(input.interval)),
-    p_weekdays: input.frequency === 'weekly' ? input.weekdays : null,
+    p_weekdays: normalizedWeekdays,
     p_duration_minutes: Math.floor(input.durationMinutes),
     p_ministry_ids: input.ministryIds,
     p_exception_dates: input.exceptionDatesLocal,
@@ -571,23 +641,153 @@ export function buildManageRecurringEventsRpcParams(input: {
   newLocation?: string | null;
   newInstructions?: string | null;
 }) {
+  if (!input.eventId) {
+    throw new Error('Identificador de reunión inválido.');
+  }
+  if (!['single', 'next', 'following', 'future'].includes(input.scope)) {
+    throw new Error('Alcance de serie recurrente inválido.');
+  }
+  if (input.action !== 'edit' && input.action !== 'cancel') {
+    throw new Error('Acción de serie recurrente inválida.');
+  }
+  if (typeof input.sameSlot !== 'boolean') {
+    throw new Error('Debes indicar si la operación aplica únicamente al mismo horario.');
+  }
+
+  const isCancel = input.action === 'cancel';
+  const resolvedShiftMinutes = isCancel
+    ? 0
+    : typeof input.shiftMinutes === 'number' && Number.isFinite(input.shiftMinutes)
+      ? Math.trunc(input.shiftMinutes)
+      : 0;
+
+  if (
+    resolvedShiftMinutes < MIN_RECURRING_SHIFT_MINUTES ||
+    resolvedShiftMinutes > MAX_RECURRING_SHIFT_MINUTES
+  ) {
+    throw new Error(
+      `El desplazamiento horario debe estar entre ${MIN_RECURRING_SHIFT_MINUTES} y ${MAX_RECURRING_SHIFT_MINUTES} minutos (±7 días).`
+    );
+  }
+
   return {
     p_event_id: input.eventId,
     p_scope: input.scope,
     p_action: input.action,
     p_same_slot: input.sameSlot,
-    p_shift_minutes:
-      typeof input.shiftMinutes === 'number' && Number.isFinite(input.shiftMinutes)
-        ? Math.trunc(input.shiftMinutes)
-        : null,
-    p_new_duration_minutes:
-      typeof input.newDurationMinutes === 'number' && Number.isFinite(input.newDurationMinutes)
+    p_shift_minutes: resolvedShiftMinutes,
+    p_new_duration_minutes: isCancel
+      ? null
+      : typeof input.newDurationMinutes === 'number' && Number.isFinite(input.newDurationMinutes)
         ? Math.trunc(input.newDurationMinutes)
         : null,
-    p_new_name: input.newName?.trim() ? input.newName.trim() : null,
-    p_new_location: input.newLocation?.trim() ? input.newLocation.trim() : null,
-    p_new_instructions: input.newInstructions?.trim() ? input.newInstructions.trim() : null,
+    p_new_name: isCancel ? null : input.newName?.trim() ? input.newName.trim() : null,
+    p_new_location: isCancel ? null : input.newLocation?.trim() ? input.newLocation.trim() : null,
+    p_new_instructions: isCancel
+      ? null
+      : input.newInstructions?.trim()
+        ? input.newInstructions.trim()
+        : null,
   };
+}
+
+export interface EventMinistryDiff {
+  toAdd: UUID[];
+  toRemove: UUID[];
+  unchanged: UUID[];
+}
+
+export function computeEventMinistryDiff(
+  currentActiveIds: UUID[],
+  desiredIds: UUID[]
+): EventMinistryDiff {
+  const currentSet = new Set(currentActiveIds);
+  const desiredSet = new Set(desiredIds);
+  const toAdd = Array.from(desiredSet).filter((id) => !currentSet.has(id));
+  const toRemove = Array.from(currentSet).filter((id) => !desiredSet.has(id));
+  const unchanged = Array.from(currentSet).filter((id) => desiredSet.has(id));
+  return { toAdd, toRemove, unchanged };
+}
+
+export function getProtectedEventMinistryIds(input: {
+  publishedRevisions: Array<Pick<SupabasePlanningRevisionRow, 'ministry_id'>>;
+  publishedAssignments: Array<Pick<SupabasePublicAssignmentRow, 'ministry_id'>>;
+  eventRequirements: Array<Pick<SupabaseEventRequirementRow, 'ministry_id'>>;
+  draftMinistryIds?: UUID[];
+}): Set<UUID> {
+  const protectedIds = new Set<UUID>();
+  for (const rev of input.publishedRevisions) protectedIds.add(rev.ministry_id);
+  for (const a of input.publishedAssignments) protectedIds.add(a.ministry_id);
+  for (const req of input.eventRequirements) protectedIds.add(req.ministry_id);
+  for (const mid of input.draftMinistryIds ?? []) protectedIds.add(mid);
+  return protectedIds;
+}
+
+export function buildSetEventMinistriesRpcParams(input: {
+  eventId: UUID;
+  addMinistryIds: UUID[];
+  removeMinistryIds: UUID[];
+  scope: SupabaseRecurringScope;
+  sameSlot: boolean;
+}) {
+  if (!input.eventId) {
+    throw new Error('Identificador de reunión inválido.');
+  }
+  if (!['single', 'next', 'following', 'future'].includes(input.scope)) {
+    throw new Error('Alcance de edición de ministerios inválido.');
+  }
+  if (typeof input.sameSlot !== 'boolean') {
+    throw new Error('Debes indicar si el cambio aplica únicamente al mismo horario.');
+  }
+
+  const addIds = Array.from(new Set(input.addMinistryIds.filter(Boolean))).sort();
+  const removeIds = Array.from(new Set(input.removeMinistryIds.filter(Boolean))).sort();
+  const overlap = addIds.filter((id) => removeIds.includes(id));
+  if (overlap.length > 0) {
+    throw new Error('Un mismo ministerio no puede agregarse y retirarse simultáneamente.');
+  }
+  if (addIds.length === 0 && removeIds.length === 0) {
+    throw new Error('No hay cambios de ministerios para aplicar.');
+  }
+
+  return {
+    p_event_id: input.eventId,
+    p_add_ministry_ids: addIds,
+    p_remove_ministry_ids: removeIds,
+    p_scope: input.scope,
+    p_same_slot: input.sameSlot,
+  };
+}
+
+/**
+ * Pagina consultas PostgREST usando range(from, to) para evitar el truncamiento
+ * silencioso por defecto de 1.000 registros en Supabase.
+ */
+export async function fetchAllPagedRows<T>(
+  fetchPage: (
+    from: number,
+    to: number
+  ) => Promise<{ data: T[] | null; error: { message: string } | null }>,
+  pageSize: number = SUPABASE_EVENTS_PAGE_SIZE
+): Promise<T[]> {
+  const all: T[] = [];
+  let from = 0;
+
+  while (true) {
+    const to = from + pageSize - 1;
+    const { data, error } = await fetchPage(from, to);
+    if (error) {
+      throw new Error(translateSupabaseEventError(error.message));
+    }
+    const page = data ?? [];
+    all.push(...page);
+    if (page.length < pageSize) {
+      break;
+    }
+    from += pageSize;
+  }
+
+  return all;
 }
 
 async function fetchPublishedAssignmentsForRevisions(
@@ -601,18 +801,21 @@ async function fetchPublishedAssignmentsForRevisions(
   }
 
   const results = await Promise.all(
-    chunks.map(async (chunk) => {
-      const { data, error } = await client
-        .from('assignments')
-        .select(PUBLIC_ASSIGNMENT_SELECT_COLUMNS)
-        .in('planning_revision_id', chunk)
-        .in('status', PUBLIC_ASSIGNMENT_VISIBLE_STATUSES);
-
-      if (error) {
-        throw new Error(translateSupabaseEventError(error.message));
-      }
-      return (data ?? []) as SupabasePublicAssignmentRow[];
-    })
+    chunks.map((chunk) =>
+      fetchAllPagedRows<SupabasePublicAssignmentRow>(async (from, to) => {
+        const res = await client
+          .from('assignments')
+          .select(PUBLIC_ASSIGNMENT_SELECT_COLUMNS)
+          .in('planning_revision_id', chunk)
+          .in('status', PUBLIC_ASSIGNMENT_VISIBLE_STATUSES)
+          .order('id', { ascending: true })
+          .range(from, to);
+        return {
+          data: (res.data ?? null) as SupabasePublicAssignmentRow[] | null,
+          error: res.error,
+        };
+      })
+    )
   );
 
   return results.flat();
@@ -623,51 +826,69 @@ export async function fetchSupabaseEventsBundle(
 ): Promise<SupabaseEventsBundle> {
   const client = getSupabaseClient();
 
-  const [eventsRes, seriesRes, eventMinistriesRes, revisionsRes] = await Promise.all([
-    client
-      .from('events')
-      .select(EVENT_SELECT_COLUMNS)
-      .eq('organization_id', organizationId)
-      .order('starts_at', { ascending: true }),
-    client
-      .from('event_series')
-      .select(EVENT_SERIES_SELECT_COLUMNS)
-      .eq('organization_id', organizationId)
-      .order('created_at', { ascending: false }),
-    client
-      .from('event_ministries')
-      .select(EVENT_MINISTRY_SELECT_COLUMNS)
-      .eq('organization_id', organizationId)
-      .eq('status', 'active'),
-    client
-      .from('planning_revisions')
-      .select(PLANNING_REVISION_SELECT_COLUMNS)
-      .eq('organization_id', organizationId)
-      .eq('status', 'published'),
+  const [events, eventSeries, eventMinistries, publishedRevisions] = await Promise.all([
+    fetchAllPagedRows<SupabaseEventRow>(async (from, to) => {
+      const res = await client
+        .from('events')
+        .select(EVENT_SELECT_COLUMNS)
+        .eq('organization_id', organizationId)
+        .order('starts_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to);
+      return {
+        data: (res.data ?? null) as SupabaseEventRow[] | null,
+        error: res.error,
+      };
+    }),
+    fetchAllPagedRows<SupabaseEventSeriesRow>(async (from, to) => {
+      const res = await client
+        .from('event_series')
+        .select(EVENT_SERIES_SELECT_COLUMNS)
+        .eq('organization_id', organizationId)
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to);
+      return {
+        data: (res.data ?? null) as SupabaseEventSeriesRow[] | null,
+        error: res.error,
+      };
+    }),
+    fetchAllPagedRows<SupabaseEventMinistryRow>(async (from, to) => {
+      const res = await client
+        .from('event_ministries')
+        .select(EVENT_MINISTRY_SELECT_COLUMNS)
+        .eq('organization_id', organizationId)
+        .eq('status', 'active')
+        .order('id', { ascending: true })
+        .range(from, to);
+      return {
+        data: (res.data ?? null) as SupabaseEventMinistryRow[] | null,
+        error: res.error,
+      };
+    }),
+    fetchAllPagedRows<SupabasePlanningRevisionRow>(async (from, to) => {
+      const res = await client
+        .from('planning_revisions')
+        .select(PLANNING_REVISION_SELECT_COLUMNS)
+        .eq('organization_id', organizationId)
+        .eq('status', 'published')
+        .order('id', { ascending: true })
+        .range(from, to);
+      return {
+        data: (res.data ?? null) as SupabasePlanningRevisionRow[] | null,
+        error: res.error,
+      };
+    }),
   ]);
 
-  if (eventsRes.error) {
-    throw new Error(translateSupabaseEventError(eventsRes.error.message));
-  }
-  if (seriesRes.error) {
-    throw new Error(translateSupabaseEventError(seriesRes.error.message));
-  }
-  if (eventMinistriesRes.error) {
-    throw new Error(translateSupabaseEventError(eventMinistriesRes.error.message));
-  }
-  if (revisionsRes.error) {
-    throw new Error(translateSupabaseEventError(revisionsRes.error.message));
-  }
-
-  const publishedRevisions = (revisionsRes.data ?? []) as SupabasePlanningRevisionRow[];
   const publishedAssignments = await fetchPublishedAssignmentsForRevisions(
     publishedRevisions.map((r) => r.id)
   );
 
   return {
-    events: (eventsRes.data ?? []) as SupabaseEventRow[],
-    eventSeries: (seriesRes.data ?? []) as SupabaseEventSeriesRow[],
-    eventMinistries: (eventMinistriesRes.data ?? []) as SupabaseEventMinistryRow[],
+    events,
+    eventSeries,
+    eventMinistries,
     publishedRevisions,
     publishedAssignments,
   };
@@ -915,4 +1136,45 @@ export async function cancelSupabaseEventViaRpc(eventId: UUID): Promise<void> {
   if (error) {
     throw new Error(translateSupabaseEventError(error.message));
   }
+}
+
+/**
+ * Consulta únicamente ministry_id de revisiones en borrador o publicadas
+ * (solo uso administrativo al editar ministerios de una reunión; nunca expone asignaciones).
+ */
+export async function fetchAdminEventPlanningMinistryIds(
+  eventId: UUID,
+  organizationId: UUID = MAIN_ORGANIZATION_ID
+): Promise<UUID[]> {
+  const client = getSupabaseClient();
+  const { data, error } = await client
+    .from('planning_revisions')
+    .select('ministry_id')
+    .eq('event_id', eventId)
+    .eq('organization_id', organizationId)
+    .in('status', ['draft', 'published']);
+  if (error) {
+    throw new Error(translateSupabaseEventError(error.message));
+  }
+  return Array.from(
+    new Set(((data ?? []) as Array<{ ministry_id: UUID }>).map((row) => row.ministry_id))
+  );
+}
+
+/**
+ * Actualiza los ministerios participantes de una reunión o alcance de serie.
+ * Requiere ejecutar previamente la función SQL propuesta en:
+ * supabase/pending/14.5_marcha_blanca_fixes.sql
+ */
+export async function setSupabaseEventMinistriesViaRpc(
+  input: Parameters<typeof buildSetEventMinistriesRpcParams>[0]
+): Promise<unknown> {
+  const client = getSupabaseClient();
+  const params = buildSetEventMinistriesRpcParams(input);
+  const { data, error } = await client.rpc('vc_set_event_ministries', params);
+  if (error) {
+    const raw = `${error.code ?? ''} ${error.message}`.trim();
+    throw new Error(translateSupabaseEventError(raw));
+  }
+  return data;
 }

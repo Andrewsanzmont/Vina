@@ -14,8 +14,11 @@ import {
   buildRecurringPreviewOccurrences,
   checkRecurringSeriesExists,
   EVENT_TYPE_PRESETS,
+  formatWeekdaysSummaryEs,
+  getWeekdayFromLocalYmd,
   isProbablyNetworkError,
   MAX_RECURRING_SPAN_DAYS,
+  normalizeWeekdays,
   type RecurringUiFrequency,
 } from '../../services/supabase/supabaseEventsService';
 import type { EventRequirement, EventType, RecurrenceFrequency } from '../../types/domain';
@@ -94,7 +97,11 @@ const SupabaseRecurringEventsPage: React.FC = () => {
   });
   const [frequency, setFrequency] = useState<RecurringUiFrequency>('weekly');
   const [interval, setInterval] = useState<number>(1);
-  const [weekdays, setWeekdays] = useState<number[]>([0]);
+  const [hasManualWeekdays, setHasManualWeekdays] = useState(false);
+  const [weekdays, setWeekdays] = useState<number[]>(() => {
+    const initialWeekday = getWeekdayFromLocalYmd(getTodayLocalSantiago());
+    return initialWeekday !== null ? [initialWeekday] : [];
+  });
   const [meetingTimesLocal, setMeetingTimesLocal] = useState<string[]>(['09:30', '12:30']);
   const [newTimeInput, setNewTimeInput] = useState('19:00');
   const [durationMinutes, setDurationMinutes] = useState<number>(105);
@@ -168,7 +175,7 @@ const SupabaseRecurringEventsPage: React.FC = () => {
         meetingTimesLocal: preview.meetingTimes,
         frequency: preview.rpcFrequency,
         interval: preview.rpcInterval,
-        weekdays,
+        weekdays: preview.normalizedWeekdays,
         durationMinutes,
         ministryIds: selectedMinistryIds,
         exceptionDatesLocal,
@@ -313,7 +320,16 @@ const SupabaseRecurringEventsPage: React.FC = () => {
                 type="date"
                 required
                 value={startDateLocal}
-                onChange={(e) => setStartDateLocal(e.target.value)}
+                onChange={(e) => {
+                  const nextDate = e.target.value;
+                  setStartDateLocal(nextDate);
+                  if (!hasManualWeekdays) {
+                    const suggestedWeekday = getWeekdayFromLocalYmd(nextDate);
+                    if (suggestedWeekday !== null) {
+                      setWeekdays([suggestedWeekday]);
+                    }
+                  }
+                }}
                 className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-sm text-body-md tabular-nums"
               />
             </label>
@@ -403,7 +419,22 @@ const SupabaseRecurringEventsPage: React.FC = () => {
 
           {(frequency === 'weekly' || frequency === 'biweekly') && (
             <div className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md">Días de la semana</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-label text-label-md">Días de la semana *</span>
+                {hasManualWeekdays && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHasManualWeekdays(false);
+                      const suggested = getWeekdayFromLocalYmd(startDateLocal);
+                      setWeekdays(suggested !== null ? [suggested] : []);
+                    }}
+                    className="font-label text-label-sm text-light-primary hover:underline"
+                  >
+                    Usar día de la fecha inicial
+                  </button>
+                )}
+              </div>
               <div className="flex flex-wrap gap-gutter-xs">
                 {WEEKDAY_LABELS.map((d) => {
                   const selected = weekdays.includes(d.value);
@@ -411,11 +442,15 @@ const SupabaseRecurringEventsPage: React.FC = () => {
                     <button
                       key={d.value}
                       type="button"
-                      onClick={() =>
+                      aria-pressed={selected}
+                      onClick={() => {
+                        setHasManualWeekdays(true);
                         setWeekdays((prev) =>
-                          selected ? prev.filter((v) => v !== d.value) : [...prev, d.value].sort()
-                        )
-                      }
+                          selected
+                            ? prev.filter((v) => v !== d.value)
+                            : normalizeWeekdays([...prev, d.value])
+                        );
+                      }}
                       className={`px-gutter-sm py-gutter-xs rounded border font-label text-label-md ${
                         selected
                           ? 'border-light-primary bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container'
@@ -427,6 +462,11 @@ const SupabaseRecurringEventsPage: React.FC = () => {
                   );
                 })}
               </div>
+              <p className="text-label-sm text-light-on-surface-muted">
+                {hasManualWeekdays
+                  ? `Selección manual: ${formatWeekdaysSummaryEs(preview.normalizedWeekdays)}.`
+                  : `Propuesto según la fecha inicial: ${formatWeekdaysSummaryEs(preview.normalizedWeekdays)}.`}
+              </p>
             </div>
           )}
 
@@ -620,6 +660,12 @@ const SupabaseRecurringEventsPage: React.FC = () => {
               </div>
 
               <div className="text-body-md flex flex-col gap-1 border-b border-light-outline dark:border-dark-outline pb-gutter-sm">
+                {(frequency === 'weekly' || frequency === 'biweekly') && (
+                  <p>
+                    <span className="text-light-on-surface-muted">Días seleccionados:</span>{' '}
+                    <strong>{formatWeekdaysSummaryEs(preview.normalizedWeekdays)}</strong>
+                  </p>
+                )}
                 <p>
                   <span className="text-light-on-surface-muted">Primera reunión:</span>{' '}
                   <strong className="tabular-nums">

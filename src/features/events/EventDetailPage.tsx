@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -7,6 +7,7 @@ import {
   CalendarCheck,
   Clock,
   Edit3,
+  Lock,
   MapPin,
   RefreshCw,
   Repeat,
@@ -25,8 +26,13 @@ import { createUuid } from '../../lib/uuid';
 import { canCreateEvent, getManageableMinistryIds } from '../../services/permissions';
 import { applyEventUpdateWithScope, type SeriesEditScope } from '../../services/recurrenceService';
 import {
+  computeEventMinistryDiff,
   EVENT_TYPE_PRESETS,
+  fetchAdminEventPlanningMinistryIds,
   formatSupabaseEventLocalTimes,
+  getProtectedEventMinistryIds,
+  MAX_RECURRING_SHIFT_MINUTES,
+  MIN_RECURRING_SHIFT_MINUTES,
 } from '../../services/supabase/supabaseEventsService';
 import type { SupabaseRecurringScope } from '../../types/domain';
 import {
@@ -102,8 +108,15 @@ const SupabaseEventDetailPage: React.FC = () => {
     refetch,
   } = useSupabaseEventDetail(id);
 
-  const { updateEvent, manageRecurringEvents, cancelEvent, isMutating } = useSupabaseEvents();
+  const {
+    updateEvent,
+    manageRecurringEvents,
+    cancelEvent,
+    setEventMinistries,
+    isMutating,
+  } = useSupabaseEvents();
   const { ministries: allSbMinistries } = useSupabaseMinistries();
+  const draftReqSeqRef = useRef(0);
 
   const [editOpen, setEditOpen] = useState(false);
   const [editConfirmStep, setEditConfirmStep] = useState(false);
@@ -111,6 +124,7 @@ const SupabaseEventDetailPage: React.FC = () => {
   const [cancelSeriesOpen, setCancelSeriesOpen] = useState(false);
   const [cancelScope, setCancelScope] = useState<SupabaseRecurringScope>('single');
   const [cancelSameSlot, setCancelSameSlot] = useState(true);
+  const [cancelModalError, setCancelModalError] = useState<string | null>(null);
 
   const [scope, setScope] = useState<SupabaseRecurringScope>('single');
   const [sameSlot, setSameSlot] = useState(true);
@@ -126,6 +140,10 @@ const SupabaseEventDetailPage: React.FC = () => {
   const [editLocation, setEditLocation] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [editInstructions, setEditInstructions] = useState('');
+  const [initialMinistryIds, setInitialMinistryIds] = useState<string[]>([]);
+  const [editMinistryIds, setEditMinistryIds] = useState<string[]>([]);
+  const [draftProtectedMinistryIds, setDraftProtectedMinistryIds] = useState<string[]>([]);
+  const [loadingDraftMinistries, setLoadingDraftMinistries] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
   const requirementById = useMemo(() => {
@@ -133,6 +151,44 @@ const SupabaseEventDetailPage: React.FC = () => {
     for (const r of eventRequirements) map.set(r.id, r);
     return map;
   }, [eventRequirements]);
+
+  const protectedMinistryIds = useMemo(
+    () =>
+      getProtectedEventMinistryIds({
+        publishedRevisions,
+        publishedAssignments,
+        eventRequirements,
+        draftMinistryIds: draftProtectedMinistryIds,
+      }),
+    [publishedRevisions, publishedAssignments, eventRequirements, draftProtectedMinistryIds]
+  );
+
+  const ministryDiff = useMemo(
+    () => computeEventMinistryDiff(initialMinistryIds, editMinistryIds),
+    [initialMinistryIds, editMinistryIds]
+  );
+
+  const editableMinistryOptions = useMemo(() => {
+    const byId = new Map<string, { id: string; name: string; status: string }>();
+    for (const m of allSbMinistries) {
+      if (m.status === 'active') {
+        byId.set(m.id, { id: m.id, name: m.name, status: m.status });
+      }
+    }
+    for (const em of eventMinistries) {
+      if (!byId.has(em.ministry_id)) {
+        const meta =
+          ministriesById[em.ministry_id] ??
+          allSbMinistries.find((m) => m.id === em.ministry_id);
+        byId.set(em.ministry_id, {
+          id: em.ministry_id,
+          name: meta?.name ?? 'Ministerio vinculado',
+          status: meta?.status ?? 'inactive',
+        });
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  }, [allSbMinistries, eventMinistries, ministriesById]);
 
   if (!currentUser) return null;
 
@@ -214,6 +270,14 @@ const SupabaseEventDetailPage: React.FC = () => {
     Math.round((Date.parse(event.ends_at) - Date.parse(event.starts_at)) / 60_000)
   );
 
+  const hasMinistryChanges =
+    ministryDiff.toAdd.length > 0 || ministryDiff.toRemove.length > 0;
+
+  const getMinistryName = (ministryId: string): string =>
+    ministriesById[ministryId]?.name ??
+    allSbMinistries.find((m) => m.id === ministryId)?.name ??
+    'Ministerio';
+
   const openEditModal = () => {
     setScope('single');
     setSameSlot(true);
@@ -238,9 +302,47 @@ const SupabaseEventDetailPage: React.FC = () => {
     setEditLocation(event.location ?? '');
     setEditDescription(event.description ?? '');
     setEditInstructions(event.instructions ?? '');
+
+    const linkedIds = Array.from(new Set(eventMinistries.map((em) => em.ministry_id)));
+    setInitialMinistryIds(linkedIds);
+    setEditMinistryIds(linkedIds);
+    setDraftProtectedMinistryIds([]);
+    setLoadingDraftMinistries(true);
+    const reqSeq = ++draftReqSeqRef.current;
+    void fetchAdminEventPlanningMinistryIds(event.id)
+      .then((ids) => {
+        if (draftReqSeqRef.current === reqSeq) {
+          setDraftProtectedMinistryIds(ids);
+        }
+      })
+      .catch(() => {
+        // Si no se pueden consultar borradores, el servidor igualmente protege planning_revisions/assignments.
+      })
+      .finally(() => {
+        if (draftReqSeqRef.current === reqSeq) {
+          setLoadingDraftMinistries(false);
+        }
+      });
+
     setEditConfirmStep(false);
     setModalError(null);
     setEditOpen(true);
+  };
+
+  const handleToggleEditMinistry = (ministryId: string) => {
+    setModalError(null);
+    const isCurrentlySelected = editMinistryIds.includes(ministryId);
+    if (isCurrentlySelected && protectedMinistryIds.has(ministryId)) {
+      setModalError(
+        `No es posible retirar «${getMinistryName(ministryId)}» porque ya tiene planificación (borrador o publicada), requerimientos o asignaciones registradas.`
+      );
+      return;
+    }
+    setEditMinistryIds((prev) =>
+      prev.includes(ministryId)
+        ? prev.filter((item) => item !== ministryId)
+        : [...prev, ministryId]
+    );
   };
 
   const handlePrepareEditConfirm = (e: React.FormEvent) => {
@@ -274,6 +376,47 @@ const SupabaseEventDetailPage: React.FC = () => {
       }
     }
 
+    const removedProtected = ministryDiff.toRemove.filter((mid) =>
+      protectedMinistryIds.has(mid)
+    );
+    if (removedProtected.length > 0) {
+      setModalError(
+        `No es posible retirar ministerios con planificación o asignaciones: ${removedProtected
+          .map(getMinistryName)
+          .join(', ')}.`
+      );
+      return;
+    }
+
+    if (event.series_id && scope !== 'single') {
+      const origStartMin = hhMmToMinutes(local.startTimeLocal);
+      const nextStartMin = hhMmToMinutes(editStart);
+      const shiftMinutes = nextStartMin - origStartMin;
+      if (
+        shiftMinutes < MIN_RECURRING_SHIFT_MINUTES ||
+        shiftMinutes > MAX_RECURRING_SHIFT_MINUTES
+      ) {
+        setModalError(
+          `El desplazamiento horario debe estar entre ${MIN_RECURRING_SHIFT_MINUTES} y ${MAX_RECURRING_SHIFT_MINUTES} minutos (±7 días).`
+        );
+        return;
+      }
+      const nextDuration = hhMmToMinutes(editEnd) - nextStartMin;
+      const newDurationMinutes =
+        nextDuration !== currentDurationMinutes ? nextDuration : null;
+      const hasSeriesFieldChanges =
+        shiftMinutes !== 0 ||
+        newDurationMinutes !== null ||
+        editName.trim() !== event.name ||
+        (editLocation.trim() || null) !== (event.location ?? null) ||
+        (editInstructions.trim() || null) !== (event.instructions ?? null);
+
+      if (!hasSeriesFieldChanges && !hasMinistryChanges) {
+        setModalError('No se detectaron cambios en los datos ni en los ministerios de la serie.');
+        return;
+      }
+    }
+
     setEditConfirmStep(true);
   };
 
@@ -281,57 +424,118 @@ const SupabaseEventDetailPage: React.FC = () => {
     if (isMutating) return;
     setModalError(null);
 
+    let fieldsUpdated = false;
     try {
       if (!event.series_id || scope === 'single') {
         const resolvedType =
           editTypePreset === '__custom__' ? editCustomType.trim() : editTypePreset;
-        await updateEvent({
-          eventId: event.id,
-          name: editName.trim(),
-          startsAtIso: localSantiagoToUtcIso(editDate, editStart),
-          endsAtIso: localSantiagoToUtcIso(editDate, editEnd),
-          eventType: resolvedType || null,
-          description: editDescription.trim() || null,
-          location: editLocation.trim() || null,
-          instructions: editInstructions.trim() || null,
-          arrivalAtIso: editArrival ? localSantiagoToUtcIso(editDate, editArrival) : null,
-          rehearsalStartsAtIso: editRehearsalStart
-            ? localSantiagoToUtcIso(editDate, editRehearsalStart)
-            : null,
-          rehearsalEndsAtIso: editRehearsalEnd
-            ? localSantiagoToUtcIso(editDate, editRehearsalEnd)
-            : null,
-        });
+        const hasSingleFieldChanges =
+          editName.trim() !== event.name ||
+          (resolvedType || null) !== (event.event_type ?? null) ||
+          editDate !== local.dateLocal ||
+          editStart !== local.startTimeLocal ||
+          editEnd !== local.endTimeLocal ||
+          (editArrival || null) !== (local.arrivalTimeLocal ?? null) ||
+          (editRehearsalStart || null) !== (local.rehearsalStartTimeLocal ?? null) ||
+          (editRehearsalEnd || null) !== (local.rehearsalEndTimeLocal ?? null) ||
+          (editLocation.trim() || null) !== (event.location ?? null) ||
+          (editDescription.trim() || null) !== (event.description ?? null) ||
+          (editInstructions.trim() || null) !== (event.instructions ?? null);
+
+        if (hasSingleFieldChanges || !hasMinistryChanges) {
+          await updateEvent({
+            eventId: event.id,
+            name: editName.trim(),
+            startsAtIso: localSantiagoToUtcIso(editDate, editStart),
+            endsAtIso: localSantiagoToUtcIso(editDate, editEnd),
+            eventType: resolvedType || null,
+            description: editDescription.trim() || null,
+            location: editLocation.trim() || null,
+            instructions: editInstructions.trim() || null,
+            arrivalAtIso: editArrival ? localSantiagoToUtcIso(editDate, editArrival) : null,
+            rehearsalStartsAtIso: editRehearsalStart
+              ? localSantiagoToUtcIso(editDate, editRehearsalStart)
+              : null,
+            rehearsalEndsAtIso: editRehearsalEnd
+              ? localSantiagoToUtcIso(editDate, editRehearsalEnd)
+              : null,
+          });
+          fieldsUpdated = true;
+        }
       } else {
         const origStartMin = hhMmToMinutes(local.startTimeLocal);
         const nextStartMin = hhMmToMinutes(editStart);
-        const shiftMinutes = nextStartMin !== origStartMin ? nextStartMin - origStartMin : null;
+        const shiftMinutes = nextStartMin - origStartMin;
         const nextDuration = hhMmToMinutes(editEnd) - nextStartMin;
         const newDurationMinutes =
           nextDuration !== currentDurationMinutes ? nextDuration : null;
+        const newName = editName.trim() !== event.name ? editName.trim() : null;
+        const newLocation =
+          (editLocation.trim() || null) !== (event.location ?? null)
+            ? editLocation.trim() || null
+            : null;
+        const newInstructions =
+          (editInstructions.trim() || null) !== (event.instructions ?? null)
+            ? editInstructions.trim() || null
+            : null;
+        const hasSeriesFieldChanges =
+          shiftMinutes !== 0 ||
+          newDurationMinutes !== null ||
+          newName !== null ||
+          newLocation !== null ||
+          newInstructions !== null;
 
-        await manageRecurringEvents({
-          eventId: event.id,
-          scope,
-          action: 'edit',
-          sameSlot,
-          shiftMinutes,
-          newDurationMinutes,
-          newName: editName.trim() !== event.name ? editName.trim() : null,
-          newLocation:
-            (editLocation.trim() || null) !== (event.location ?? null)
-              ? editLocation.trim() || null
-              : null,
-          newInstructions:
-            (editInstructions.trim() || null) !== (event.instructions ?? null)
-              ? editInstructions.trim() || null
-              : null,
-        });
+        if (hasSeriesFieldChanges) {
+          await manageRecurringEvents({
+            eventId: event.id,
+            scope,
+            action: 'edit',
+            sameSlot: Boolean(sameSlot),
+            shiftMinutes,
+            newDurationMinutes,
+            newName,
+            newLocation,
+            newInstructions,
+          });
+          fieldsUpdated = true;
+        }
+      }
+
+      if (hasMinistryChanges) {
+        try {
+          await setEventMinistries({
+            eventId: event.id,
+            addMinistryIds: ministryDiff.toAdd,
+            removeMinistryIds: ministryDiff.toRemove,
+            scope: event.series_id ? scope : 'single',
+            sameSlot: event.series_id && scope !== 'single' ? Boolean(sameSlot) : true,
+          });
+        } catch (minErr) {
+          const detail =
+            minErr instanceof Error
+              ? minErr.message
+              : 'No se pudieron actualizar los ministerios.';
+          const msg = fieldsUpdated
+            ? `Los datos generales de la reunión se actualizaron, pero los ministerios no pudieron modificarse: ${detail}`
+            : detail;
+          setModalError(msg);
+          showToast(msg, 'error');
+          if (fieldsUpdated) {
+            await refetch();
+          }
+          return;
+        }
       }
 
       setEditOpen(false);
       setEditConfirmStep(false);
-      showToast('Reunión actualizada correctamente en Supabase.', 'success');
+      if (fieldsUpdated && hasMinistryChanges) {
+        showToast('Reunión y ministerios actualizados correctamente en Supabase.', 'success');
+      } else if (hasMinistryChanges) {
+        showToast('Ministerios de la reunión actualizados correctamente en Supabase.', 'success');
+      } else {
+        showToast('Reunión actualizada correctamente en Supabase.', 'success');
+      }
       await refetch();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'No se pudo actualizar la reunión.';
@@ -342,21 +546,22 @@ const SupabaseEventDetailPage: React.FC = () => {
 
   const handleConfirmSingleCancel = async () => {
     if (isMutating) return;
+    setCancelModalError(null);
     try {
       await cancelEvent(event.id);
       setCancelOpen(false);
       showToast('Reunión cancelada. Se cancelaron los turnos y recordatorios asociados.', 'info');
       await refetch();
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'No se pudo cancelar la reunión.',
-        'error'
-      );
+      const msg = err instanceof Error ? err.message : 'No se pudo cancelar la reunión.';
+      setCancelModalError(msg);
+      showToast(msg, 'error');
     }
   };
 
   const handleConfirmSeriesCancel = async () => {
     if (isMutating) return;
+    setCancelModalError(null);
     try {
       if (cancelScope === 'single') {
         await cancelEvent(event.id);
@@ -365,8 +570,8 @@ const SupabaseEventDetailPage: React.FC = () => {
           eventId: event.id,
           scope: cancelScope,
           action: 'cancel',
-          sameSlot: cancelSameSlot,
-          shiftMinutes: null,
+          sameSlot: Boolean(cancelSameSlot),
+          shiftMinutes: 0,
           newDurationMinutes: null,
           newName: null,
           newLocation: null,
@@ -380,10 +585,10 @@ const SupabaseEventDetailPage: React.FC = () => {
       );
       navigate('/eventos');
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'No se pudo cancelar la serie de reuniones.',
-        'error'
-      );
+      const msg =
+        err instanceof Error ? err.message : 'No se pudo cancelar la serie de reuniones.';
+      setCancelModalError(msg);
+      showToast(msg, 'error');
     }
   };
 
@@ -415,6 +620,7 @@ const SupabaseEventDetailPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  setCancelModalError(null);
                   if (event.series_id) {
                     setCancelScope('single');
                     setCancelSameSlot(true);
@@ -709,10 +915,33 @@ const SupabaseEventDetailPage: React.FC = () => {
                     <span className="text-light-on-surface-muted">Ubicación:</span>{' '}
                     <strong>{editLocation.trim() || 'Sin cambios / vacía'}</strong>
                   </p>
+                  <div className="pt-1 border-t border-light-outline dark:border-dark-outline flex flex-col gap-0.5">
+                    <span className="text-light-on-surface-muted">Ministerios participantes:</span>
+                    {hasMinistryChanges ? (
+                      <>
+                        {ministryDiff.toAdd.length > 0 && (
+                          <p className="text-light-success">
+                            <strong>Se agregarán:</strong>{' '}
+                            {ministryDiff.toAdd.map(getMinistryName).join(', ')}
+                          </p>
+                        )}
+                        {ministryDiff.toRemove.length > 0 && (
+                          <p className="text-light-error">
+                            <strong>Se retirarán:</strong>{' '}
+                            {ministryDiff.toRemove.map(getMinistryName).join(', ')}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-body-md">
+                        Sin cambios en ministerios ({editMinistryIds.length} vinculados).
+                      </p>
+                    )}
+                  </div>
                 </div>
 
                 <p className="text-body-md text-light-on-surface-muted">
-                  Las reuniones pasadas no serán modificadas. ¿Confirmas aplicar estos cambios?
+                  Las reuniones pasadas y la planificación, funciones, horarios y asignaciones existentes se conservan intactas. ¿Confirmas aplicar estos cambios?
                 </p>
 
                 <div className="flex justify-end gap-gutter-sm">
@@ -905,6 +1134,92 @@ const SupabaseEventDetailPage: React.FC = () => {
                   />
                 </label>
 
+                <fieldset className="rounded-lg bg-light-surface-subtle dark:bg-dark-surface border border-light-outline dark:border-dark-outline p-gutter-sm flex flex-col gap-gutter-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <legend className="font-label text-label-md">
+                      Ministerios participantes
+                    </legend>
+                    <span className="text-label-sm text-light-on-surface-muted tabular-nums">
+                      {editMinistryIds.length} seleccionados
+                    </span>
+                  </div>
+                  <p className="text-label-sm text-light-on-surface-muted">
+                    Solo se aplican las adiciones y retiros marcados aquí al alcance elegido; otros ministerios ya vinculados en otras reuniones de la serie se conservan. Los ministerios con planificación en borrador o publicada, requerimientos o asignaciones están protegidos.
+                  </p>
+                  {loadingDraftMinistries && (
+                    <p className="text-label-sm text-light-on-surface-muted">
+                      Verificando planificaciones en borrador...
+                    </p>
+                  )}
+
+                  {editableMinistryOptions.length === 0 ? (
+                    <p className="text-body-md text-light-on-surface-muted py-gutter-xs">
+                      No hay ministerios activos registrados todavía.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-xs max-h-56 overflow-y-auto pt-1">
+                      {editableMinistryOptions.map((min) => {
+                        const isSelected = editMinistryIds.includes(min.id);
+                        const wasInitiallyLinked = initialMinistryIds.includes(min.id);
+                        const isProtected = protectedMinistryIds.has(min.id);
+                        const disableUncheck = isSelected && isProtected;
+                        const statusLabel = !wasInitiallyLinked && isSelected
+                          ? 'Se agregará'
+                          : wasInitiallyLinked && !isSelected
+                          ? 'Se retirará'
+                          : isProtected && wasInitiallyLinked
+                          ? 'Protegido'
+                          : wasInitiallyLinked
+                          ? 'Actual'
+                          : null;
+
+                        return (
+                          <label
+                            key={min.id}
+                            className={`flex items-center justify-between gap-2 rounded border px-gutter-sm py-gutter-xs text-body-md transition-colors ${
+                              isSelected
+                                ? 'border-light-primary bg-light-primary-container/20 dark:bg-dark-primary-container/20'
+                                : 'border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated'
+                            } ${disableUncheck ? 'cursor-not-allowed opacity-90' : 'cursor-pointer'}`}
+                          >
+                            <span className="flex items-center gap-gutter-xs min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                disabled={disableUncheck}
+                                onChange={() => handleToggleEditMinistry(min.id)}
+                                className="rounded text-light-primary shrink-0 disabled:opacity-60"
+                              />
+                              <span className="truncate">{min.name}</span>
+                              {min.status !== 'active' && (
+                                <span className="text-label-sm text-light-on-surface-muted shrink-0">
+                                  (inactivo)
+                                </span>
+                              )}
+                            </span>
+                            {statusLabel && (
+                              <span
+                                className={`inline-flex items-center gap-0.5 text-label-sm shrink-0 ${
+                                  statusLabel === 'Se agregará'
+                                    ? 'text-light-success'
+                                    : statusLabel === 'Se retirará'
+                                    ? 'text-light-error'
+                                    : 'text-light-on-surface-muted'
+                                }`}
+                              >
+                                {isProtected && wasInitiallyLinked && (
+                                  <Lock className="w-3 h-3" aria-hidden="true" />
+                                )}
+                                <span>{statusLabel}</span>
+                              </span>
+                            )}
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </fieldset>
+
                 <div className="flex justify-end gap-gutter-sm pt-gutter-xs">
                   <button
                     type="button"
@@ -949,8 +1264,18 @@ const SupabaseEventDetailPage: React.FC = () => {
               Cancelar reunión recurrente
             </h2>
             <p className="text-body-md text-light-on-surface-muted">
-              Al cancelar se cancelarán automáticamente los turnos y recordatorios relacionados de las reuniones seleccionadas (sin modificar reuniones pasadas).
+              Las reuniones seleccionadas <strong>no se eliminan físicamente</strong>: se marcan como <strong>canceladas</strong> para conservar el historial y se cancelan automáticamente los turnos y recordatorios relacionados (sin modificar reuniones pasadas).
             </p>
+
+            {cancelModalError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm flex items-start gap-2 text-body-md text-light-on-error-container dark:text-dark-on-error-container"
+              >
+                <AlertCircle className="w-4 h-4 text-light-error shrink-0 mt-0.5" />
+                <span>{cancelModalError}</span>
+              </div>
+            )}
 
             <div className="rounded-lg bg-light-surface-subtle dark:bg-dark-surface border border-light-outline dark:border-dark-outline p-gutter-sm flex flex-col gap-gutter-xs">
               <span className="font-label text-label-md">Alcance de la cancelación</span>
@@ -960,7 +1285,10 @@ const SupabaseEventDetailPage: React.FC = () => {
                     type="radio"
                     name="cancelScope"
                     checked={cancelScope === sc}
-                    onChange={() => setCancelScope(sc)}
+                    onChange={() => {
+                      setCancelScope(sc);
+                      setCancelModalError(null);
+                    }}
                     className="text-light-primary"
                   />
                   <span>{RECURRING_SCOPE_LABELS[sc]}</span>
@@ -972,7 +1300,10 @@ const SupabaseEventDetailPage: React.FC = () => {
                   <input
                     type="checkbox"
                     checked={cancelSameSlot}
-                    onChange={(e) => setCancelSameSlot(e.target.checked)}
+                    onChange={(e) => {
+                      setCancelSameSlot(e.target.checked);
+                      setCancelModalError(null);
+                    }}
                     className="rounded text-light-primary"
                   />
                   <span>Aplicar únicamente al mismo horario ({local.startTimeLocal})</span>
@@ -984,7 +1315,10 @@ const SupabaseEventDetailPage: React.FC = () => {
               <button
                 type="button"
                 disabled={isMutating}
-                onClick={() => setCancelSeriesOpen(false)}
+                onClick={() => {
+                  setCancelModalError(null);
+                  setCancelSeriesOpen(false);
+                }}
                 className="px-gutter-md py-gutter-sm rounded border border-light-outline-strong font-label text-label-md"
               >
                 Volver

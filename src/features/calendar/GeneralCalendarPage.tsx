@@ -41,6 +41,18 @@ import { formatDateLongEs, formatDateShortEs, getTodayLocalSantiago } from '../.
 
 type ViewMode = 'month' | 'week' | 'day' | 'agenda';
 
+export function parseYmdLocalNoon(ymd: string): Date {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(y, (m || 1) - 1, d || 1, 12, 0, 0, 0);
+}
+
+export function formatDateKeyLocal(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export const GeneralCalendarPage: React.FC = () => {
   const { isSupabaseAuth, isSupabaseEvents, currentUser } = usePlatform();
   if (isSupabaseEvents) {
@@ -102,7 +114,7 @@ const SupabaseGeneralCalendarPage: React.FC = () => {
   const todayLocal = getTodayLocalSantiago();
   const [viewMode, setViewMode] = useState<ViewMode>('month');
   const [cursorDate, setCursorDate] = useState<Date>(() =>
-    parseISO(`${getTodayLocalSantiago()}T12:00:00Z`)
+    parseYmdLocalNoon(getTodayLocalSantiago())
   );
   const [selectedDateLocal, setSelectedDateLocal] = useState<string>(() =>
     getTodayLocalSantiago()
@@ -171,7 +183,14 @@ const SupabaseGeneralCalendarPage: React.FC = () => {
 
   if (!currentUser) return null;
 
-  const cursorStr = format(cursorDate, 'yyyy-MM-dd');
+  const cursorStr = formatDateKeyLocal(cursorDate);
+  const hasActiveFilters =
+    filterMinistryId !== 'all' || filterEventType !== 'all' || filterStatus !== 'all';
+  const clearFilters = () => {
+    setFilterMinistryId('all');
+    setFilterEventType('all');
+    setFilterStatus('all');
+  };
 
   const selectedEventItem =
     filteredEvents.find((e) => e.raw.id === selectedEventId) ??
@@ -207,7 +226,7 @@ const SupabaseGeneralCalendarPage: React.FC = () => {
 
   const goToday = () => {
     const today = getTodayLocalSantiago();
-    setCursorDate(parseISO(`${today}T12:00:00Z`));
+    setCursorDate(parseYmdLocalNoon(today));
     setSelectedDateLocal(today);
   };
 
@@ -360,8 +379,36 @@ const SupabaseGeneralCalendarPage: React.FC = () => {
               <option value="completed">Finalizadas</option>
               <option value="cancelled">Canceladas</option>
             </select>
+
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="px-gutter-sm py-1 rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface-subtle dark:bg-dark-surface font-label text-label-sm hover:opacity-90"
+              >
+                Limpiar filtros
+              </button>
+            )}
           </div>
         </section>
+
+        {events.length > 0 && hasActiveFilters && (
+          <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle dark:bg-dark-surface px-gutter-md py-gutter-xs flex flex-wrap items-center justify-between gap-gutter-sm text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+            <span className="tabular-nums">
+              Mostrando {filteredEvents.length} de {events.length} reuniones según filtros activos.
+              {filteredEvents.length === 0
+                ? ' Prueba limpiar los filtros para ver todas las series registradas.'
+                : ''}
+            </span>
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="font-label text-label-sm text-light-primary hover:underline"
+            >
+              Limpiar filtros
+            </button>
+          </div>
+        )}
 
         {isLoading ? (
           <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
@@ -403,7 +450,7 @@ const SupabaseGeneralCalendarPage: React.FC = () => {
                     </div>
                     <div className="grid grid-cols-7 gap-1 pt-gutter-xs">
                       {monthDays.map((day) => {
-                        const dayStr = format(day, 'yyyy-MM-dd');
+                        const dayStr = formatDateKeyLocal(day);
                         const dayEvents = filteredEvents.filter((e) => e.local.dateLocal === dayStr);
                         const inMonth = isSameMonth(day, cursorDate);
                         const isToday = dayStr === todayLocal;
@@ -488,7 +535,7 @@ const SupabaseGeneralCalendarPage: React.FC = () => {
                 {viewMode === 'week' && (
                   <div className="grid grid-cols-1 sm:grid-cols-7 gap-gutter-xs">
                     {weekDays.map((day) => {
-                      const dayStr = format(day, 'yyyy-MM-dd');
+                      const dayStr = formatDateKeyLocal(day);
                       const dayEvents = filteredEvents.filter((e) => e.local.dateLocal === dayStr);
                       return (
                         <div
