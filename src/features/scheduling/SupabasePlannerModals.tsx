@@ -52,6 +52,8 @@ interface RequirementEditorModalProps {
   revisionId: UUID;
   existingRequirement: SupabaseEventRequirementRow | null;
   activeRoles: SupabaseServiceRoleRow[];
+  areas: { id: UUID; name: string }[];
+  onCreateRole?: (name: string, areaId: UUID | null) => Promise<SupabaseServiceRoleRow>;
   activeTeams: SupabaseTeamRow[];
   isSubmitting: boolean;
   onClose: () => void;
@@ -75,6 +77,8 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
   revisionId,
   existingRequirement,
   activeRoles,
+  areas,
+  onCreateRole,
   activeTeams,
   isSubmitting,
   onClose,
@@ -87,7 +91,16 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
     ? utcIsoToLocalSantiago(inheritedArrivalIso).timeLocal
     : null;
 
-  const [roleId, setRoleId] = useState<string>('');
+  const [selectedRole, setRoleId] = useState('');
+  const [showCreate, setShowCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [roleName, setRoleName] = useState('');
+  const [areaId, setAreaId] = useState('');
+  const [created, setCreated] = useState<SupabaseServiceRoleRow | null>(null);
+  const options = created && !activeRoles.some((r) => r.id === created.id)
+    ? [...activeRoles, created] : activeRoles;
+  const roleId = selectedRole || options[0]?.id || '';
+  const creatingForm = Boolean(onCreateRole && showCreate);
   const [teamId, setTeamId] = useState<string>('');
   const [requiredCount, setRequiredCount] = useState<number>(1);
   const [arrivalTimeLocal, setArrivalTimeLocal] = useState<string>('');
@@ -120,7 +133,7 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
       );
       setInstructions(existingRequirement.instructions ?? '');
     } else {
-      setRoleId(activeRoles[0]?.id ?? '');
+      setRoleId('');
       setTeamId('');
       setRequiredCount(1);
       setArrivalTimeLocal('');
@@ -128,16 +141,47 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
       setEndsTimeLocal('');
       setInstructions('');
     }
-  }, [open, existingRequirement, activeRoles]);
+  }, [open, existingRequirement]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onCreateRole || creating || isSubmitting) return;
+    const name = roleName.trim();
+    if (!name) return setFormError('Escribe el nombre de la función.');
+    const duplicate = options.find((role) =>
+      role.name.trim().localeCompare(name, 'es', { sensitivity: 'accent' }) === 0 &&
+      (role.area_id || '') === areaId
+    );
+    if (duplicate) {
+      setRoleId(duplicate.id);
+      setShowCreate(false);
+      setFormError('Esa función ya existe en esta subárea. La seleccionamos para la reunión.');
+      return;
+    }
+    setCreating(true);
+    setFormError(null);
+    try {
+      const role = await onCreateRole(name, areaId || null);
+      setCreated(role);
+      setRoleId(role.id);
+      setShowCreate(false);
+      setRoleName('');
+      setAreaId('');
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'No se pudo crear la función.');
+    } finally {
+      setCreating(false);
+    }
+  };
 
   if (!open) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || creating || creatingForm) return;
     setFormError(null);
 
-    if (!roleId) {
+    if (!options.some((role) => role.id === roleId)) {
       setFormError('Selecciona una función activa del ministerio.');
       return;
     }
@@ -201,6 +245,7 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
           </div>
           <button
             type="button"
+            disabled={creating}
             onClick={onClose}
             aria-label="Cerrar"
             className="p-1 rounded hover:bg-light-surface-subtle dark:hover:bg-dark-surface"
@@ -216,6 +261,43 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
           </div>
         )}
 
+        {creatingForm ? (
+          <form onSubmit={handleCreate} className="flex flex-col gap-gutter-sm rounded-lg border border-light-outline dark:border-dark-outline p-gutter-sm">
+            <p className="text-body-md">La función quedará disponible en el ministerio para otras reuniones, incluso si cancelas este borrador.</p>
+            <label className="flex flex-col gap-1">
+              Nombre de la función
+              <input autoFocus required disabled={creating} value={roleName}
+                onChange={(e) => setRoleName(e.target.value)} placeholder="Ej. Operador de sonido"
+                className="rounded border bg-light-surface dark:bg-dark-surface px-2 py-2" />
+            </label>
+            <label className="flex flex-col gap-1">
+              Subárea (opcional)
+              <select value={areaId} disabled={creating} onChange={(e) => setAreaId(e.target.value)}
+                className="rounded border bg-light-surface dark:bg-dark-surface px-2 py-2">
+                <option value="">Sin subárea asociada</option>
+                {areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </label>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button type="button" disabled={creating} onClick={() => { setShowCreate(false); setFormError(null); }}>Volver</button>
+              <button type="submit" disabled={creating || !roleName.trim()}
+                className="rounded px-3 py-2 bg-light-primary text-light-on-primary disabled:opacity-50">
+                {creating ? 'Creando…' : 'Crear y seleccionar'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="flex flex-col items-start gap-1 text-body-md">
+            {options.length === 0 && <p>No hay funciones activas. Las subáreas agrupan funciones. Por ejemplo, en Audio puedes crear Operador de sonido.</p>}
+            {created && created.id === roleId && <p role="status">Función creada. Guarda la función para añadir sus cupos a la reunión.</p>}
+            {onCreateRole && (
+              <button type="button" disabled={isSubmitting}
+                className="underline font-medium text-light-primary dark:text-dark-primary"
+                onClick={() => { setFormError(null); setShowCreate(true); }}>+ Nueva función</button>
+            )}
+          </div>
+        )}
+
         <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-gutter-md">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
             <label className="flex flex-col gap-gutter-xs">
@@ -226,12 +308,12 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
                 onChange={(e) => setRoleId(e.target.value)}
                 className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md"
               >
-                {activeRoles.length === 0 ? (
+                {options.length === 0 ? (
                   <option value="">Sin funciones activas</option>
                 ) : (
-                  activeRoles.map((r) => (
+                  options.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.name}
+                      {[r.name, areas.find((a) => a.id === r.area_id)?.name].filter(Boolean).join(' · ')}
                     </option>
                   ))
                 )}
@@ -324,6 +406,7 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
           <div className="flex justify-end gap-gutter-sm pt-gutter-xs">
             <button
               type="button"
+              disabled={creating}
               onClick={onClose}
               className="px-gutter-md py-gutter-sm rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md"
             >
@@ -331,7 +414,7 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting || activeRoles.length === 0}
+              disabled={isSubmitting || creating || creatingForm || !options.some((r) => r.id === roleId)}
               className="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-50"
             >
               {isSubmitting ? 'Guardando...' : 'Guardar función'}

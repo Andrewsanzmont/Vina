@@ -89,6 +89,8 @@ export const SupabasePlannerView: React.FC = () => {
     ministries,
     teams,
     serviceRoles,
+    areas,
+    createServiceRole,
     teamMemberships,
     profilesById: ministryProfilesById,
     isLoading: ministriesLoading,
@@ -1734,7 +1736,14 @@ export const SupabasePlannerView: React.FC = () => {
           eventMinistry={requirementModal.eventMinistry}
           revisionId={requirementModal.revisionId}
           existingRequirement={requirementModal.existingRequirement}
+          key={requirementModal.revisionId}
           activeRoles={activeMinistryRoles}
+          areas={areas.filter((a) => a.ministry_id === activeMinistryId && a.status === 'active')}
+          onCreateRole={canManageRequirementsAndPublish && currentMinistry
+            ? (name, areaId) => createServiceRole({
+                ministryId: currentMinistry.id, name, areaId, description: null,
+              })
+            : undefined}
           activeTeams={ministryTeams}
           isSubmitting={isMutating}
           onClose={() => setRequirementModal(null)}

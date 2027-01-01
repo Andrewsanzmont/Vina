@@ -412,11 +412,11 @@ export const SupabaseNotificationsView: React.FC = () => {
                       <span>Correos electrónicos</span>
                     </div>
                     <span className="px-1.5 py-0.5 rounded bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container font-label text-label-sm shrink-0">
-                      Desplegado · Sin activar
+                      Según configuración
                     </span>
                   </div>
                   <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                    Integración con Resend implementada y motor desplegado en backend (<code>vina-email-worker</code>). El dominio institucional <code>notificaciones.vinaconnect.cl</code> figura verificado según la configuración documentada; la automatización de envíos permanece pendiente de activación.
+                    Puedes elegir qué correos recibir en Mi perfil. Cuando el envío está habilitado, Resend entrega los avisos de coordinación.
                   </p>
                 </div>
               </div>

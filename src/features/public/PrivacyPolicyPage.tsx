@@ -141,7 +141,7 @@ export const PrivacyPolicyPage: React.FC = () => {
               <li>
                 Los servidores activos consultan sus propios turnos, notificaciones e
                 indisponibilidades, además de la conformación publicada de las reuniones en el
-                calendario general. No ven borradores ni notas privadas de planificación.
+                calendario general. Allí pueden ver el nombre completo, ministerio, función y estado de confirmación de quienes integran los turnos publicados. El calendario general excluye borradores y notas privadas de planificación.
               </li>
               <li>
                 Las ausencias registradas en <em>Disponibilidad</em> son visibles para el servidor y
@@ -185,12 +185,10 @@ export const PrivacyPolicyPage: React.FC = () => {
                 funciones de negocio y las tareas programadas internas de recordatorios.
               </li>
               <li>
-                <strong>Resend:</strong> el motor de envío de correos transaccionales mediante
-                Edge Function se encuentra implementado en backend en{' '}
-                <strong>modo desactivado / pruebas controladas</strong>, pendiente de verificación
-                del dominio institucional y autorización expresa para envíos en producción. Cuando se
-                habilite, procesará únicamente la dirección de correo y el contenido operativo del
-                turno o recordatorio según las preferencias del usuario.
+                <strong>Resend</strong> gestiona los correos de coordinación cuando el envío está habilitado.
+                Para entregar los avisos, recibe la dirección de correo del destinatario y el contenido
+                del mensaje, que puede incluir nombres, funciones, horarios y lugar de reunión.
+                Puedes ajustar los correos y recordatorios desde Mi perfil.
               </li>
               <li>
                 <strong>Proveedor de alojamiento web (cPanelHost Chile):</strong> la interfaz web y

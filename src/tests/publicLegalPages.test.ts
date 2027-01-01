@@ -97,9 +97,9 @@ describe('Viña Connect — Identidad institucional y páginas públicas legales
     expect(info.hostingSummary).toContain('Supabase');
     expect(info.hostingSummary).toContain('infraestructura externa');
     expect(info.hostingSummary).toContain('Resend');
-    expect(info.hostingSummary).toContain('desactivado por defecto');
+    expect(info.hostingSummary).toContain('preferencias de cada usuario');
     expect(info.hostingSummary).not.toMatch(/Render Static Site|vina-2\.onrender\.com/i);
-    expect(info.lastUpdatedDate).toBe('29 de diciembre de 2026');
+    expect(info.lastUpdatedDate).toBe('1 de enero de 2027');
     expect(info.platformStage).toBe('Etapa de pruebas controladas');
     expect(
       info.pendingApprovalItems.some((item) => /dominio/i.test(item))
@@ -114,7 +114,9 @@ describe('Viña Connect — Identidad institucional y páginas públicas legales
     expect(privacySrc).toContain('HTTPS');
     expect(privacySrc).toContain('infraestructura externa');
     expect(privacySrc).toContain('info.institutionalDomainNote');
-    expect(privacySrc).toContain('modo desactivado / pruebas controladas');
+    expect(privacySrc).toContain('correos de coordinación');
+    expect(privacySrc).toContain('nombre completo');
+    expect(privacySrc).not.toContain('pendiente de verificación');
     expect(privacySrc).not.toMatch(
       /Render Static Site|vina-2\.onrender\.com|migración futura/i
     );

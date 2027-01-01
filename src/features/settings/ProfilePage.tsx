@@ -677,7 +677,7 @@ export const ProfilePage: React.FC = () => {
                     Correos de coordinación ministerial
                   </span>
                   <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
-                    Controla el envío por correo de publicaciones de planificación, nuevas asignaciones, cambios en turnos, cancelaciones, reemplazos y solicitudes de cobertura (sujeto a la activación del motor de correos).
+                    Controla el envío por correo de publicaciones de planificación, nuevas asignaciones, cambios en turnos, cancelaciones, reemplazos y solicitudes de cobertura.
                   </span>
                 </div>
                 <input
@@ -720,7 +720,7 @@ export const ProfilePage: React.FC = () => {
                   • <strong>Avisos operativos internos en la plataforma (siempre visibles):</strong> las publicaciones, cambios en turnos, cancelaciones y solicitudes de reemplazo permanecen disponibles en tu centro de notificaciones aunque desactives correos o recordatorios.
                 </p>
                 <p>
-                  • <strong>Estado del correo automático:</strong> la integración con Resend y el motor de backend están desplegados; la automatización de correos ministeriales se habilitará una vez completada la activación controlada.
+                  • Cuando el envío está habilitado, los recordatorios por correo requieren que actives ambas opciones. Se programan 48 horas antes de la hora de llegada.
                 </p>
               </div>
             </>

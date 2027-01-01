@@ -38,8 +38,8 @@ export function getInstitutionalConfig(): InstitutionalConfig {
     institutionalDomainNote:
       'Viña Connect está disponible en https://vinaconnect.cl, plataforma oficial de coordinación de servicios de la Iglesia Viña Los Ángeles.',
     hostingSummary:
-      'cPanelHost Chile (alojamiento de la interfaz web y recursos PWA en https://vinaconnect.cl mediante HTTPS), Supabase (base de datos PostgreSQL, autenticación y almacenamiento de registros en infraestructura externa) y Resend (motor de correos transaccionales preparado en backend en modo de pruebas / desactivado por defecto).',
-    lastUpdatedDate: '29 de diciembre de 2026',
+      'cPanelHost Chile (alojamiento de la interfaz web y recursos PWA en https://vinaconnect.cl mediante HTTPS), Supabase (base de datos PostgreSQL, autenticación y almacenamiento de registros en infraestructura externa) y Resend (envío de correos de coordinación según las preferencias de cada usuario).',
+    lastUpdatedDate: '1 de enero de 2027',
     pendingApprovalItems: [
       'Correo electrónico institucional oficial dedicado para consultas de privacidad, rectificación y solicitudes de eliminación de cuentas.',
       'Designación formal de la persona encargada o comité responsable ante titulares de datos en Iglesia Viña Los Ángeles.',
