@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Check,
   CheckCircle2,
   Copy,
@@ -13,11 +14,20 @@ import {
   X,
 } from 'lucide-react';
 import {
-  computeCopiedRequirementTimes,
+  buildCopyPlanningPreview,
   computePublishPreviewSummary,
+  fetchCopyPlanningPreflightData,
   formatAssignmentWarningLabel,
   getAssignmentWarningsViaRpc,
   getAvailableServersViaRpc,
+  isOccupyingAssignmentStatus,
+  suggestCopyTargetEvent,
+  type CopyPlanningEligibilityContext,
+  type CopyPlanningExecutionResult,
+  type CopyPlanningMergeStrategy,
+  type CopyPlanningMode,
+  type CopyPlanningTimeStrategy,
+  type ExecuteCopyPlanningInput,
   type PublishPreviewSummary,
 } from '../../services/supabase/supabasePlanningService';
 import type { NormalizedOrganizationSettings } from '../../services/supabase/supabaseSettingsService';
@@ -917,351 +927,882 @@ export const ServerPickerModal: React.FC<ServerPickerModalProps> = ({
 };
 
 // ============================================================
-// 3. Modal Copiar Estructura de Funciones (sin personas)
+// 3. Modal Unificado: Copiar Planificación entre Reuniones
 // ============================================================
 
-export interface CopyStructureMeetingOption {
+export interface CopyPlanningMeetingOption {
   event: SupabaseEventRow;
-  requirements: SupabaseEventRequirementRow[];
+  eventMinistry?: SupabaseEventMinistryRow;
+  draftRevision: SupabasePlanningRevisionRow | null;
+  publishedRevision: SupabasePlanningRevisionRow | null;
+  draftRequirements: SupabaseEventRequirementRow[];
+  draftAssignments: SupabasePublicAssignmentRow[];
+  publishedRequirements: SupabaseEventRequirementRow[];
+  publishedAssignments: SupabasePublicAssignmentRow[];
   hasAnyRequirements: boolean;
 }
 
-interface CopyStructureModalProps {
+interface CopyPlanningModalProps {
   open: boolean;
   ministryId: UUID;
-  meetings: CopyStructureMeetingOption[];
-  preselectedTargetIds: UUID[];
+  ministryName: string;
+  canManage: boolean;
+  meetings: CopyPlanningMeetingOption[];
+  initialSourceEventId?: UUID | null;
+  initialSourceRevisionMode?: 'draft' | 'published';
+  initialMode?: CopyPlanningMode;
   rolesById: Record<UUID, SupabaseServiceRoleRow>;
+  teamsById: Record<UUID, SupabaseTeamRow>;
+  profilesById: Record<UUID, SupabaseProfileRow>;
+  activeUserIds?: Set<UUID>;
+  ministryMemberIds?: Set<UUID>;
+  enabledRoleKeys?: Set<string>;
+  teamMemberKeys?: Set<string>;
   onClose: () => void;
-  createDraft: (input: { eventId: UUID; ministryId: UUID }) => Promise<UUID>;
-  saveRequirement: (input: {
-    revisionId: UUID;
-    roleId: UUID;
-    requiredCount: number;
-    teamId: UUID | null;
-    requirementId: UUID | null;
-    arrivalAtIso: string | null;
-    startsAtIso: string | null;
-    endsAtIso: string | null;
-    instructions: string | null;
-  }) => Promise<UUID>;
+  onReviewTarget: (targetEventId: UUID) => void;
+  onExecuteCopy: (input: ExecuteCopyPlanningInput) => Promise<CopyPlanningExecutionResult>;
 }
 
-interface CopyTargetResult {
-  eventId: UUID;
-  eventLabel: string;
-  ok: boolean;
-  message: string;
-}
-
-export const CopyStructureModal: React.FC<CopyStructureModalProps> = ({
+export const CopyPlanningModal: React.FC<CopyPlanningModalProps> = ({
   open,
   ministryId,
+  ministryName,
+  canManage,
   meetings,
-  preselectedTargetIds,
+  initialSourceEventId,
+  initialSourceRevisionMode,
+  initialMode = 'structure_and_servers',
   rolesById,
+  teamsById,
+  profilesById,
+  activeUserIds,
+  ministryMemberIds,
+  enabledRoleKeys,
+  teamMemberKeys,
   onClose,
-  createDraft,
-  saveRequirement,
+  onReviewTarget,
+  onExecuteCopy,
 }) => {
+  const inFlightRef = useRef(false);
+
   const sourceCandidates = useMemo(
-    () => meetings.filter((m) => m.requirements.length > 0),
+    () => meetings.filter((m) => m.hasAnyRequirements),
     [meetings]
   );
 
-  const [sourceEventId, setSourceEventId] = useState<string>('');
-  const [selectedTargetIds, setSelectedTargetIds] = useState<string[]>([]);
-  const [confirmStep, setConfirmStep] = useState(false);
-  const [running, setRunning] = useState(false);
-  const [results, setResults] = useState<CopyTargetResult[] | null>(null);
+  const [sourceEventId, setSourceEventId] = useState<UUID>('');
+  const [sourceRevMode, setSourceRevMode] = useState<'draft' | 'published'>('draft');
+  const [targetEventId, setTargetEventId] = useState<UUID>('');
+  const [mode, setMode] = useState<CopyPlanningMode>('structure_and_servers');
+  const [includeInstructions, setIncludeInstructions] = useState(true);
+  const [timeStrategy, setTimeStrategy] = useState<CopyPlanningTimeStrategy>('relative_offset');
+  const [mergeStrategy, setMergeStrategy] = useState<CopyPlanningMergeStrategy>('fill_missing');
 
+  const [preflightLoading, setPreflightLoading] = useState(false);
+  const [preflightContext, setPreflightContext] = useState<Partial<CopyPlanningEligibilityContext>>({});
+  const [running, setRunning] = useState(false);
+  const [execError, setExecError] = useState<string | null>(null);
+  const [result, setResult] = useState<CopyPlanningExecutionResult | null>(null);
+
+  const nowIso = useMemo(() => (open ? new Date().toISOString() : ''), [open]);
+
+  // Inicializar estado cada vez que se abre el modal
   useEffect(() => {
     if (!open) return;
-    const defaultSource = sourceCandidates[0]?.event.id ?? '';
-    setSourceEventId(defaultSource);
-    const eligibleTargets = meetings
-      .filter((m) => m.event.id !== defaultSource && !m.hasAnyRequirements)
-      .map((m) => m.event.id);
-    const initialTargets = preselectedTargetIds.filter((id) => eligibleTargets.includes(id));
-    setSelectedTargetIds(initialTargets);
-    setConfirmStep(false);
+    inFlightRef.current = false;
+    setExecError(null);
+    setResult(null);
     setRunning(false);
-    setResults(null);
-  }, [open, sourceCandidates, meetings, preselectedTargetIds]);
+    setMode(initialMode);
+    setIncludeInstructions(true);
+    setTimeStrategy('relative_offset');
+    setMergeStrategy('fill_missing');
+
+    const pickedSource =
+      sourceCandidates.find((m) => m.event.id === initialSourceEventId) ??
+      sourceCandidates[0] ??
+      null;
+
+    const nextSrcId = pickedSource?.event.id ?? '';
+    setSourceEventId(nextSrcId);
+
+    if (pickedSource) {
+      if (initialSourceRevisionMode === 'published' && pickedSource.publishedRevision && pickedSource.publishedRequirements.length > 0) {
+        setSourceRevMode('published');
+      } else if (pickedSource.draftRevision && pickedSource.draftRequirements.length > 0) {
+        setSourceRevMode('draft');
+      } else if (pickedSource.publishedRevision && pickedSource.publishedRequirements.length > 0) {
+        setSourceRevMode('published');
+      } else {
+        setSourceRevMode('draft');
+      }
+
+      const suggested = suggestCopyTargetEvent(
+        pickedSource.event,
+        meetings.map((m) => m.event),
+        new Date().toISOString()
+      );
+      setTargetEventId(suggested?.id ?? '');
+    } else {
+      setTargetEventId('');
+    }
+  }, [open, initialSourceEventId, initialSourceRevisionMode, initialMode, sourceCandidates, meetings]);
+
+  const sourceOption = useMemo(
+    () => sourceCandidates.find((m) => m.event.id === sourceEventId) ?? null,
+    [sourceCandidates, sourceEventId]
+  );
+
+  const effectiveSourceRevision = useMemo(() => {
+    if (!sourceOption) return null;
+    if (sourceRevMode === 'published' && sourceOption.publishedRevision) {
+      return {
+        revision: sourceOption.publishedRevision,
+        requirements: sourceOption.publishedRequirements,
+        assignments: sourceOption.publishedAssignments,
+        kind: 'published' as const,
+      };
+    }
+    if (sourceOption.draftRevision) {
+      return {
+        revision: sourceOption.draftRevision,
+        requirements: sourceOption.draftRequirements,
+        assignments: sourceOption.draftAssignments,
+        kind: 'draft' as const,
+      };
+    }
+    if (sourceOption.publishedRevision) {
+      return {
+        revision: sourceOption.publishedRevision,
+        requirements: sourceOption.publishedRequirements,
+        assignments: sourceOption.publishedAssignments,
+        kind: 'published' as const,
+      };
+    }
+    return null;
+  }, [sourceOption, sourceRevMode]);
+
+  const compatibleTargetOptions = useMemo(() => {
+    const referenceNowMs = nowIso ? Date.parse(nowIso) : Date.now();
+    return meetings
+      .filter(
+        (m) =>
+          m.event.id !== sourceEventId &&
+          m.event.status === 'scheduled' &&
+          Date.parse(m.event.starts_at) > referenceNowMs
+      )
+      .sort((a, b) => a.event.starts_at.localeCompare(b.event.starts_at));
+  }, [meetings, sourceEventId, nowIso]);
+
+  const suggestedTargetEvent = useMemo(() => {
+    if (!sourceOption) return null;
+    return suggestCopyTargetEvent(
+      sourceOption.event,
+      compatibleTargetOptions.map((m) => m.event),
+      nowIso || undefined
+    );
+  }, [sourceOption, compatibleTargetOptions, nowIso]);
+
+  const targetOption = useMemo(
+    () => compatibleTargetOptions.find((m) => m.event.id === targetEventId) ?? null,
+    [compatibleTargetOptions, targetEventId]
+  );
+
+  // Consultar indisponibilidades y conflictos entre ministerios para la vista previa (solo lectura, degradación segura)
+  useEffect(() => {
+    if (!open || !targetOption || !effectiveSourceRevision || mode !== 'structure_and_servers') {
+      setPreflightContext({});
+      setPreflightLoading(false);
+      return;
+    }
+
+    const userIds = Array.from(
+      new Set(
+        effectiveSourceRevision.assignments
+          .filter((a) => a.user_id !== null && isOccupyingAssignmentStatus(a.status))
+          .map((a) => a.user_id as UUID)
+      )
+    );
+
+    if (userIds.length === 0) {
+      setPreflightContext({});
+      setPreflightLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setPreflightLoading(true);
+    void fetchCopyPlanningPreflightData({
+      userIds,
+      targetEventStartsAtIso: targetOption.event.starts_at,
+      targetEventEndsAtIso: targetOption.event.ends_at,
+    })
+      .then((partial) => {
+        if (!cancelled) setPreflightContext(partial);
+      })
+      .catch(() => {
+        if (!cancelled) setPreflightContext({});
+      })
+      .finally(() => {
+        if (!cancelled) setPreflightLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, targetOption, effectiveSourceRevision, mode]);
+
+  const eligibilityContext = useMemo<CopyPlanningEligibilityContext>(
+    () => ({
+      activeUserIds,
+      ministryMemberIds,
+      enabledRoleKeys,
+      teamMemberKeys,
+      ...preflightContext,
+    }),
+    [activeUserIds, ministryMemberIds, enabledRoleKeys, teamMemberKeys, preflightContext]
+  );
+
+  const preview = useMemo(() => {
+    if (!sourceOption || !effectiveSourceRevision) return null;
+    const targetReqs = targetOption
+      ? targetOption.draftRevision
+        ? targetOption.draftRequirements
+        : targetOption.publishedRequirements
+      : [];
+    const targetAsgs = targetOption
+      ? targetOption.draftRevision
+        ? targetOption.draftAssignments
+        : targetOption.publishedAssignments
+      : [];
+
+    return buildCopyPlanningPreview({
+      ministryId,
+      sourceEvent: sourceOption.event,
+      sourceRequirements: effectiveSourceRevision.requirements,
+      sourceAssignments: effectiveSourceRevision.assignments,
+      targetEvent: targetOption?.event ?? null,
+      targetEventMinistry: targetOption?.eventMinistry ?? null,
+      targetHasDraft: Boolean(targetOption?.draftRevision),
+      targetHasPublished: Boolean(targetOption?.publishedRevision),
+      targetRequirements: targetReqs,
+      targetAssignments: targetAsgs,
+      mode,
+      timeStrategy,
+      mergeStrategy,
+      rolesById,
+      teamsById,
+      profilesById,
+      eligibilityContext,
+      nowIso: nowIso || undefined,
+    });
+  }, [
+    sourceOption,
+    effectiveSourceRevision,
+    targetOption,
+    ministryId,
+    mode,
+    timeStrategy,
+    mergeStrategy,
+    rolesById,
+    teamsById,
+    profilesById,
+    eligibilityContext,
+    nowIso,
+  ]);
 
   if (!open) return null;
 
-  const sourceMeeting = sourceCandidates.find((m) => m.event.id === sourceEventId);
-  const eligibleMeetings = meetings.filter(
-    (m) => m.event.id !== sourceEventId && !m.hasAnyRequirements
-  );
-  const skippedConfiguredMeetings = meetings.filter(
-    (m) => m.event.id !== sourceEventId && m.hasAnyRequirements
-  );
+  const sourceStartLocal = sourceOption ? utcIsoToLocalSantiago(sourceOption.event.starts_at) : null;
+  const sourceEndLocal = sourceOption ? utcIsoToLocalSantiago(sourceOption.event.ends_at) : null;
+  const targetStartLocal = targetOption ? utcIsoToLocalSantiago(targetOption.event.starts_at) : null;
+  const targetEndLocal = targetOption ? utcIsoToLocalSantiago(targetOption.event.ends_at) : null;
 
-  const toggleTarget = (evId: UUID) => {
-    setSelectedTargetIds((prev) =>
-      prev.includes(evId) ? prev.filter((id) => id !== evId) : [...prev, evId]
-    );
-  };
-
-  const handleRunCopy = async () => {
-    if (!sourceMeeting || selectedTargetIds.length === 0 || running) return;
-    setRunning(true);
-    const report: CopyTargetResult[] = [];
-
-    for (const targetId of selectedTargetIds) {
-      const targetMeeting = meetings.find((m) => m.event.id === targetId);
-      if (!targetMeeting) continue;
-      const targetLocal = utcIsoToLocalSantiago(targetMeeting.event.starts_at);
-      const label = `${formatDateShortEs(targetLocal.dateLocal)} ${targetLocal.timeLocal} · ${
-        targetMeeting.event.name
-      }`;
-
-      if (targetMeeting.hasAnyRequirements) {
-        report.push({
-          eventId: targetId,
-          eventLabel: label,
-          ok: false,
-          message: 'Omitida: la reunión ya tiene una estructura configurada.',
-        });
-        continue;
-      }
-
-      try {
-        const draftId = await createDraft({
-          eventId: targetId,
-          ministryId,
-        });
-
-        let savedCount = 0;
-        for (const srcReq of sourceMeeting.requirements) {
-          const times = computeCopiedRequirementTimes(srcReq, targetLocal.dateLocal);
-          await saveRequirement({
-            revisionId: draftId,
-            roleId: srcReq.service_role_id,
-            requiredCount: srcReq.required_count,
-            teamId: srcReq.team_id,
-            requirementId: null,
-            arrivalAtIso: times.arrivalAtIso,
-            startsAtIso: times.startsAtIso,
-            endsAtIso: times.endsAtIso,
-            instructions: srcReq.instructions,
-          });
-          savedCount += 1;
-        }
-
-        report.push({
-          eventId: targetId,
-          eventLabel: label,
-          ok: true,
-          message: `Borrador listo con ${savedCount} función(es) y cupos copiados (sin personas asignadas).`,
-        });
-      } catch (err) {
-        report.push({
-          eventId: targetId,
-          eventLabel: label,
-          ok: false,
-          message: err instanceof Error ? err.message : 'Error al copiar estructura.',
-        });
-      }
+  const handleSourceChange = (nextId: UUID) => {
+    setSourceEventId(nextId);
+    setExecError(null);
+    const nextSource = sourceCandidates.find((m) => m.event.id === nextId);
+    if (!nextSource) {
+      setTargetEventId('');
+      return;
     }
-
-    setResults(report);
-    setRunning(false);
+    if (nextSource.draftRevision && nextSource.draftRequirements.length > 0) {
+      setSourceRevMode('draft');
+    } else if (nextSource.publishedRevision && nextSource.publishedRequirements.length > 0) {
+      setSourceRevMode('published');
+    }
+    const suggested = suggestCopyTargetEvent(
+      nextSource.event,
+      meetings.map((m) => m.event),
+      nowIso || undefined
+    );
+    setTargetEventId(suggested?.id ?? '');
   };
+
+  const handleExecute = async () => {
+    if (
+      inFlightRef.current ||
+      running ||
+      !canManage ||
+      !sourceOption ||
+      !effectiveSourceRevision ||
+      !targetOption ||
+      !preview?.canExecute
+    ) {
+      return;
+    }
+    inFlightRef.current = true;
+    setRunning(true);
+    setExecError(null);
+
+    try {
+      const copyResult = await onExecuteCopy({
+        ministryId,
+        canManage,
+        sourceEvent: sourceOption.event,
+        sourceRevisionId: effectiveSourceRevision.revision.id,
+        sourceRequirements: effectiveSourceRevision.requirements,
+        sourceAssignments: effectiveSourceRevision.assignments,
+        targetEvent: targetOption.event,
+        targetEventMinistry: targetOption.eventMinistry ?? null,
+        targetExistingDraftRevisionId: targetOption.draftRevision?.id ?? null,
+        targetHasPublished: Boolean(targetOption.publishedRevision),
+        targetExistingRequirementsCount: Math.max(
+          targetOption.draftRequirements.length,
+          targetOption.publishedRequirements.length
+        ),
+        mode,
+        includeInstructions,
+        timeStrategy,
+        mergeStrategy,
+        rolesById,
+        profilesById,
+        eligibilityContext,
+        nowIso: new Date().toISOString(),
+      });
+      setResult(copyResult);
+    } catch (err) {
+      setExecError(
+        err instanceof Error ? err.message : 'No se pudo copiar la planificación.'
+      );
+    } finally {
+      inFlightRef.current = false;
+      setRunning(false);
+    }
+  };
+
+  const customTimeExample = preview?.requirements.find((r) => r.hasCustomTimes && r.copiedTimes.arrivalAtIso);
+  const exampleOrigArrival = customTimeExample?.sourceRequirement.arrival_at
+    ? utcIsoToLocalSantiago(customTimeExample.sourceRequirement.arrival_at).timeLocal
+    : null;
+  const exampleTargetArrival = customTimeExample?.copiedTimes.arrivalAtIso
+    ? utcIsoToLocalSantiago(customTimeExample.copiedTimes.arrivalAtIso).timeLocal
+    : null;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
+      aria-label="Copiar planificación"
       className="fixed inset-0 z-50 bg-negro-institucional/50 flex items-end sm:items-center justify-center sm:p-gutter-md overflow-y-auto"
     >
-      <div className="w-full sm:max-w-xl rounded-t-xl sm:rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md my-auto max-h-[90vh] overflow-y-auto">
+      <div className="w-full sm:max-w-2xl rounded-t-xl sm:rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md my-auto max-h-[92vh] overflow-y-auto">
+        {/* Cabecera */}
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h2 className="font-headline text-headline-md">Copiar estructura de funciones</h2>
+            <h2 className="font-headline text-headline-md">Copiar planificación</h2>
             <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-              Copia únicamente funciones, equipos opcionales y cantidades de cupos hacia reuniones sin estructura previa. Nunca copia personas ni confirmaciones.
+              Crea un borrador independiente en otra reunión sin alterar el origen, sin publicar y sin enviar notificaciones.
             </p>
           </div>
           <button
             type="button"
+            disabled={running}
             onClick={onClose}
             aria-label="Cerrar"
-            className="p-1 rounded hover:bg-light-surface-subtle dark:hover:bg-dark-surface"
+            className="p-1 rounded hover:bg-light-surface-subtle dark:hover:bg-dark-surface disabled:opacity-40"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {results ? (
+        {/* Vista de resultado */}
+        {result ? (
           <div className="flex flex-col gap-gutter-md">
-            <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/70 dark:bg-dark-surface/70 p-gutter-sm text-label-md">
-              Cada reunión fue procesada mediante llamadas RPC individuales (no transaccionales). Revisa el resultado por reunión:
+            <div className="rounded-xl border border-light-success bg-light-success-container/25 dark:bg-dark-success-container/25 p-gutter-md flex flex-col gap-2">
+              <div className="flex items-center gap-2 text-light-success dark:text-dark-success font-title text-title-md">
+                <CheckCircle2 className="w-5 h-5 shrink-0" />
+                <span>Planificación copiada correctamente.</span>
+              </div>
+              <p className="text-body-md text-light-on-surface dark:text-dark-on-surface">
+                El borrador quedó listo para revisar y editar en{' '}
+                <strong>{targetOption?.event.name ?? 'la reunión de destino'}</strong>
+                {targetStartLocal ? ` (${formatDateShortEs(targetStartLocal.dateLocal)} · ${targetStartLocal.timeLocal})` : ''}.
+                No se publicó ni se enviaron correos.
+              </p>
+              <ul className="list-disc list-inside text-body-md space-y-0.5 tabular-nums">
+                <li>
+                  {result.functionsCopied} función{result.functionsCopied === 1 ? '' : 'es'} copiada{result.functionsCopied === 1 ? '' : 's'}
+                  {result.functionsPreserved > 0 ? ` (${result.functionsPreserved} existente(s) preservada(s))` : ''}.
+                </li>
+                <li>
+                  {result.slotsCreated} cupo{result.slotsCreated === 1 ? '' : 's'} creado{result.slotsCreated === 1 ? '' : 's'}.
+                </li>
+                {result.mode === 'structure_and_servers' ? (
+                  <>
+                    <li>
+                      {result.serversAssigned} servidor{result.serversAssigned === 1 ? '' : 'es'} asignado{result.serversAssigned === 1 ? '' : 's'} (en borrador).
+                    </li>
+                    {result.preservedAssignments > 0 && (
+                      <li>
+                        {result.preservedAssignments} asignación{result.preservedAssignments === 1 ? '' : 'es'} existente{result.preservedAssignments === 1 ? '' : 's'} preservada{result.preservedAssignments === 1 ? '' : 's'}.
+                      </li>
+                    )}
+                    {result.sourceVacantSlots > 0 && (
+                      <li>
+                        {result.sourceVacantSlots} vacante{result.sourceVacantSlots === 1 ? '' : 's'} conservada{result.sourceVacantSlots === 1 ? '' : 's'} desde el origen.
+                      </li>
+                    )}
+                    {result.pendingSlots > 0 && (
+                      <li>
+                        {result.pendingSlots} cupo{result.pendingSlots === 1 ? '' : 's'} pendiente{result.pendingSlots === 1 ? '' : 's'} por indisponibilidad, conflicto o validación.
+                      </li>
+                    )}
+                  </>
+                ) : (
+                  <li>Todos los cupos nuevos quedaron vacantes (solo estructura).</li>
+                )}
+              </ul>
             </div>
-            <div className="max-h-64 overflow-y-auto divide-y divide-light-outline dark:divide-dark-outline">
-              {results.map((r) => (
-                <div key={r.eventId} className="py-gutter-xs flex flex-col gap-0.5">
-                  <span className="font-title text-title-md">{r.eventLabel}</span>
-                  <span
-                    className={`text-label-md ${
-                      r.ok ? 'text-light-success dark:text-dark-success' : 'text-light-error'
-                    }`}
-                  >
-                    {r.message}
-                  </span>
-                </div>
-              ))}
-            </div>
-            <div className="flex justify-end">
+
+            {result.skippedDetails.length > 0 && (
+              <div className="rounded-lg border border-light-warning bg-light-warning-container/20 dark:bg-dark-warning-container/20 p-gutter-sm flex flex-col gap-1.5">
+                <p className="font-label text-label-md flex items-center gap-1.5 text-light-on-warning-container dark:text-dark-on-warning-container">
+                  <AlertTriangle className="w-4 h-4 text-light-warning shrink-0" />
+                  <span>Cupos dejados vacantes para revisión manual</span>
+                </p>
+                <ul className="max-h-40 overflow-y-auto divide-y divide-light-outline/60 dark:divide-dark-outline/60 text-label-md">
+                  {result.skippedDetails.map((item, idx) => (
+                    <li key={`${item.roleId}-${item.slotNumber}-${idx}`} className="py-1 flex flex-col">
+                      <span className="font-medium">
+                        {item.roleName} · Cupo #{item.slotNumber}
+                        {item.userName ? ` — ${item.userName}` : ''}
+                      </span>
+                      <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                        {item.message}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {result.warnings.length > 0 && (
+              <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/60 dark:bg-dark-surface/60 p-gutter-sm flex flex-col gap-1">
+                <p className="font-label text-label-md">
+                  Advertencias informativas (no bloqueantes)
+                </p>
+                <ul className="max-h-32 overflow-y-auto text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted space-y-1">
+                  {result.warnings.map((w, idx) => (
+                    <li key={`${w.userId}-${w.roleId}-${idx}`}>
+                      <strong>{w.userName}</strong> ({w.roleName} #{w.slotNumber}):{' '}
+                      {w.warnings.length > 0
+                        ? w.warnings.map(formatAssignmentWarningLabel).join(', ')
+                        : `${w.sameDayMeetings} reunión(es) el mismo día`}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-gutter-sm">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md"
+                className="px-gutter-md py-gutter-sm rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md"
               >
                 Cerrar
               </button>
-            </div>
-          </div>
-        ) : confirmStep ? (
-          <div className="flex flex-col gap-gutter-md">
-            <div className="rounded-lg border border-light-warning bg-light-warning-container/25 p-gutter-md flex flex-col gap-1 text-body-md">
-              <p className="font-title text-title-md">Confirmar copia de estructura</p>
-              <p>
-                Se copiarán <strong>{sourceMeeting?.requirements.length ?? 0} función(es)</strong> sin personas hacia{' '}
-                <strong>{selectedTargetIds.length} reunión(es)</strong> seleccionadas. Cada reunión recibirá llamadas RPC independientes.
-              </p>
-            </div>
-            <ul className="max-h-48 overflow-y-auto divide-y divide-light-outline dark:divide-dark-outline text-body-md">
-              {selectedTargetIds.map((id) => {
-                const m = meetings.find((x) => x.event.id === id);
-                if (!m) return null;
-                const l = utcIsoToLocalSantiago(m.event.starts_at);
-                return (
-                  <li key={id} className="py-1.5 tabular-nums">
-                    {formatDateShortEs(l.dateLocal)} {l.timeLocal} · {m.event.name}
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="flex justify-end gap-gutter-sm">
               <button
                 type="button"
-                disabled={running}
-                onClick={() => setConfirmStep(false)}
-                className="px-gutter-md py-gutter-sm rounded border border-light-outline-strong font-label text-label-md"
+                onClick={() => {
+                  onReviewTarget(result.targetEventId);
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1.5 px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md hover:opacity-90"
               >
-                Volver
-              </button>
-              <button
-                type="button"
-                disabled={running}
-                onClick={() => void handleRunCopy()}
-                className="inline-flex items-center gap-1.5 px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-50"
-              >
-                <Copy className="w-4 h-4" />
-                <span>{running ? 'Copiando...' : 'Confirmar y copiar estructura'}</span>
+                <span>Revisar reunión de destino</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
             </div>
           </div>
         ) : (
           <>
-            <label className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md">Reunión origen (con funciones configuradas)</span>
-              <select
-                value={sourceEventId}
-                onChange={(e) => {
-                  const nextSrc = e.target.value;
-                  setSourceEventId(nextSrc);
-                  setSelectedTargetIds((prev) => prev.filter((id) => id !== nextSrc));
-                }}
-                className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md"
+            {execError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm text-body-md text-light-on-error-container dark:text-dark-on-error-container flex items-start gap-2"
               >
-                {sourceCandidates.length === 0 ? (
-                  <option value="">Ninguna reunión visible tiene funciones aún</option>
-                ) : (
-                  sourceCandidates.map((m) => {
-                    const l = utcIsoToLocalSantiago(m.event.starts_at);
-                    return (
-                      <option key={m.event.id} value={m.event.id}>
-                        {formatDateShortEs(l.dateLocal)} {l.timeLocal} · {m.event.name} (
-                        {m.requirements.length} funciones)
-                      </option>
-                    );
-                  })
-                )}
-              </select>
-            </label>
-
-            {sourceMeeting && (
-              <div className="rounded-lg border border-light-outline dark:border-dark-outline p-gutter-sm text-label-md flex flex-wrap gap-1.5">
-                {sourceMeeting.requirements.map((r) => (
-                  <span
-                    key={r.id}
-                    className="px-gutter-xs py-0.5 rounded bg-light-surface-subtle dark:bg-dark-surface border border-light-outline dark:border-dark-outline tabular-nums"
-                  >
-                    {rolesById[r.service_role_id]?.name ?? 'Función'} ({r.required_count})
-                  </span>
-                ))}
+                <ShieldAlert className="w-4 h-4 text-light-error shrink-0 mt-0.5" />
+                <span>{execError}</span>
               </div>
             )}
 
-            <div className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md">
-                Reuniones destino disponibles (sin estructura configurada)
-              </span>
-              {eligibleMeetings.length === 0 ? (
-                <p className="text-body-md text-light-on-surface-muted py-2">
-                  No hay otras reuniones sin estructura en el período visible.
-                </p>
-              ) : (
-                <div className="max-h-48 overflow-y-auto divide-y divide-light-outline dark:divide-dark-outline rounded-lg border border-light-outline dark:border-dark-outline">
-                  {eligibleMeetings.map((m) => {
-                    const l = utcIsoToLocalSantiago(m.event.starts_at);
-                    const checked = selectedTargetIds.includes(m.event.id);
-                    return (
-                      <label
-                        key={m.event.id}
-                        className="px-gutter-sm py-gutter-xs flex items-center gap-gutter-sm cursor-pointer hover:bg-light-surface-subtle/50 dark:hover:bg-dark-surface/50"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleTarget(m.event.id)}
-                          className="rounded border-light-outline-strong text-light-primary focus:ring-light-primary"
-                        />
-                        <span className="text-body-md tabular-nums">
+            {/* Origen y Destino */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-sm">
+              <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface/50 p-gutter-sm flex flex-col gap-2">
+                <span className="font-label text-label-sm uppercase tracking-wide text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                  Origen · {ministryName}
+                </span>
+                <select
+                  aria-label="Reunión de origen"
+                  value={sourceEventId}
+                  onChange={(e) => handleSourceChange(e.target.value)}
+                  className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md"
+                >
+                  {sourceCandidates.length === 0 ? (
+                    <option value="">Sin reuniones con funciones configuradas</option>
+                  ) : (
+                    sourceCandidates.map((m) => {
+                      const l = utcIsoToLocalSantiago(m.event.starts_at);
+                      return (
+                        <option key={m.event.id} value={m.event.id}>
                           {formatDateShortEs(l.dateLocal)} {l.timeLocal} · {m.event.name}
-                        </span>
+                        </option>
+                      );
+                    })
+                  )}
+                </select>
+                {sourceStartLocal && sourceEndLocal && sourceOption && (
+                  <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums">
+                    {formatDateShortEs(sourceStartLocal.dateLocal)} · {sourceStartLocal.timeLocal}–{sourceEndLocal.timeLocal} (America/Santiago)
+                  </p>
+                )}
+                {sourceOption &&
+                  sourceOption.draftRevision &&
+                  sourceOption.publishedRevision &&
+                  sourceOption.draftRequirements.length > 0 &&
+                  sourceOption.publishedRequirements.length > 0 && (
+                    <div className="flex flex-wrap gap-2 text-label-sm">
+                      <label className="inline-flex items-center gap-1 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="copy-source-rev"
+                          checked={sourceRevMode === 'draft'}
+                          onChange={() => setSourceRevMode('draft')}
+                        />
+                        <span>Borrador v{sourceOption.draftRevision.version}</span>
                       </label>
+                      <label className="inline-flex items-center gap-1 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="copy-source-rev"
+                          checked={sourceRevMode === 'published'}
+                          onChange={() => setSourceRevMode('published')}
+                        />
+                        <span>Publicada v{sourceOption.publishedRevision.version}</span>
+                      </label>
+                    </div>
+                  )}
+                {effectiveSourceRevision && (
+                  <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                    Versión origen: {effectiveSourceRevision.kind === 'draft' ? 'Borrador' : 'Publicada'} v
+                    {effectiveSourceRevision.revision.version} · {effectiveSourceRevision.requirements.length} función(es)
+                  </span>
+                )}
+              </div>
+
+              <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface/50 p-gutter-sm flex flex-col gap-2">
+                <span className="font-label text-label-sm uppercase tracking-wide text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                  Destino (siempre borrador)
+                </span>
+                <select
+                  aria-label="Reunión de destino"
+                  value={targetEventId}
+                  onChange={(e) => {
+                    setTargetEventId(e.target.value);
+                    setExecError(null);
+                  }}
+                  className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md"
+                >
+                  {compatibleTargetOptions.length === 0 ? (
+                    <option value="">No hay otras reuniones futuras compatibles</option>
+                  ) : (
+                    compatibleTargetOptions.map((m) => {
+                      const l = utcIsoToLocalSantiago(m.event.starts_at);
+                      const isSuggested = suggestedTargetEvent?.id === m.event.id;
+                      const sameDay =
+                        sourceStartLocal && l.dateLocal === sourceStartLocal.dateLocal;
+                      const statusHint = m.draftRevision
+                        ? 'Borrador'
+                        : m.publishedRevision
+                        ? 'Publicada'
+                        : 'Sin planificar';
+                      return (
+                        <option key={m.event.id} value={m.event.id}>
+                          {formatDateShortEs(l.dateLocal)} {l.timeLocal} · {m.event.name} ({statusHint})
+                          {isSuggested && sameDay ? ' ★ Sugerida' : ''}
+                        </option>
+                      );
+                    })
+                  )}
+                </select>
+                {targetStartLocal && targetEndLocal && targetOption && (
+                  <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums">
+                    {formatDateShortEs(targetStartLocal.dateLocal)} · {targetStartLocal.timeLocal}–{targetEndLocal.timeLocal} (America/Santiago)
+                    {suggestedTargetEvent?.id === targetOption.event.id &&
+                      sourceStartLocal?.dateLocal === targetStartLocal.dateLocal && (
+                        <span className="ml-1 font-medium text-light-primary dark:text-dark-primary">
+                          · Sugerida (mismo día)
+                        </span>
+                      )}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Modalidad de copia */}
+            <div className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md">Modalidad de copia</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-xs">
+                <label
+                  className={`rounded-lg border p-gutter-sm flex items-start gap-2 cursor-pointer transition-colors ${
+                    mode === 'structure_and_servers'
+                      ? 'border-light-primary bg-light-primary-container/20 dark:bg-dark-primary-container/20'
+                      : 'border-light-outline dark:border-dark-outline hover:border-light-outline-strong'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="copy-planning-mode"
+                    checked={mode === 'structure_and_servers'}
+                    onChange={() => setMode('structure_and_servers')}
+                    className="mt-1"
+                  />
+                  <div>
+                    <span className="font-title text-title-sm block">B. Estructura y servidores</span>
+                    <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                      Copia funciones, cupos, equipos y personas elegibles. Conserva vacantes de origen.
+                    </span>
+                  </div>
+                </label>
+
+                <label
+                  className={`rounded-lg border p-gutter-sm flex items-start gap-2 cursor-pointer transition-colors ${
+                    mode === 'structure_only'
+                      ? 'border-light-primary bg-light-primary-container/20 dark:bg-dark-primary-container/20'
+                      : 'border-light-outline dark:border-dark-outline hover:border-light-outline-strong'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="copy-planning-mode"
+                    checked={mode === 'structure_only'}
+                    onChange={() => setMode('structure_only')}
+                    className="mt-1"
+                  />
+                  <div>
+                    <span className="font-title text-title-sm block">A. Solo estructura</span>
+                    <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                      Copia funciones, cupos y equipos dejando todos los cupos vacantes.
+                    </span>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            {/* Opciones de instrucciones y horarios */}
+            <div className="rounded-lg border border-light-outline dark:border-dark-outline p-gutter-sm flex flex-col gap-2 text-body-md">
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeInstructions}
+                  onChange={(e) => setIncludeInstructions(e.target.checked)}
+                  className="mt-1 rounded border-light-outline-strong text-light-primary focus:ring-light-primary"
+                />
+                <span className="text-label-md">Incluir instrucciones específicas por función</span>
+              </label>
+
+              <label className="flex items-start gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={timeStrategy === 'relative_offset'}
+                  onChange={(e) =>
+                    setTimeStrategy(e.target.checked ? 'relative_offset' : 'inherit_target')
+                  }
+                  className="mt-1 rounded border-light-outline-strong text-light-primary focus:ring-light-primary"
+                />
+                <div>
+                  <span className="text-label-md block">
+                    Conservar diferencias relativas en horarios personalizados
+                  </span>
+                  <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                    Los horarios heredados usan la configuración de destino.
+                    {exampleOrigArrival && exampleTargetArrival
+                      ? ` Ejemplo en esta copia: llegada ${exampleOrigArrival} → ${exampleTargetArrival}.`
+                      : ' Ejemplo: llegada 1 h antes pasa de 08:30 a 11:00.'}
+                  </span>
+                </div>
+              </label>
+            </div>
+
+            {/* Protección cuando destino ya tiene planificación */}
+            {preview?.targetHasExistingPlanning && (
+              <div className="rounded-lg border border-light-warning bg-light-warning-container/20 dark:bg-dark-warning-container/20 p-gutter-sm flex flex-col gap-2">
+                <p className="font-label text-label-md flex items-center gap-1.5 text-light-on-warning-container dark:text-dark-on-warning-container">
+                  <AlertTriangle className="w-4 h-4 text-light-warning shrink-0" />
+                  <span>
+                    La reunión de destino ya tiene {preview.existingRequirementsCount} función(es) y{' '}
+                    {preview.existingOccupiedSlotsCount} asignación(es). No se sobrescribirán ni duplicarán.
+                  </span>
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2 text-label-sm">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="copy-merge-strategy"
+                      checked={mergeStrategy === 'fill_missing'}
+                      onChange={() => setMergeStrategy('fill_missing')}
+                    />
+                    <span>Completar únicamente elementos faltantes</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="copy-merge-strategy"
+                      checked={mergeStrategy === 'block_if_exists'}
+                      onChange={() => setMergeStrategy('block_if_exists')}
+                    />
+                    <span>Bloquear si ya existe planificación</span>
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* Resumen previo antes de confirmar */}
+            {preview && (
+              <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/40 dark:bg-dark-surface/40 p-gutter-sm flex flex-col gap-gutter-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-title text-title-sm">Resumen previo a confirmar</span>
+                  {preflightLoading && (
+                    <span className="text-label-sm text-light-on-surface-muted inline-flex items-center gap-1">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      Verificando indisponibilidades y conflictos...
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-xs text-center tabular-nums">
+                  <div className="rounded border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-2">
+                    <span className="font-headline text-headline-sm block">{preview.requirementsToCreate}</span>
+                    <span className="text-label-sm text-light-on-surface-muted">Funciones nuevas</span>
+                  </div>
+                  <div className="rounded border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-2">
+                    <span className="font-headline text-headline-sm block">{preview.slotsToCreate}</span>
+                    <span className="text-label-sm text-light-on-surface-muted">Cupos nuevos</span>
+                  </div>
+                  <div className="rounded border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-2">
+                    <span className="font-headline text-headline-sm block text-light-success dark:text-dark-success">
+                      {mode === 'structure_and_servers' ? preview.serversEligibleCount : 0}
+                    </span>
+                    <span className="text-label-sm text-light-on-surface-muted">Servidores a copiar</span>
+                  </div>
+                  <div className="rounded border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-2">
+                    <span className="font-headline text-headline-sm block text-light-warning">
+                      {preview.serversBlockedCount + preview.sourceVacantSlotsCount}
+                    </span>
+                    <span className="text-label-sm text-light-on-surface-muted">Vacantes / omitidos</span>
+                  </div>
+                </div>
+
+                {preview.filteredInactiveSourceAssignments > 0 && (
+                  <p className="text-label-sm text-light-on-surface-muted">
+                    Se excluyen {preview.filteredInactiveSourceAssignments} asignación(es) rechazada(s) o cancelada(s) del origen.
+                  </p>
+                )}
+
+                {preview.blockedReason && (
+                  <div className="rounded border border-light-error bg-light-error-container/25 px-gutter-sm py-1.5 text-label-md text-light-on-error-container dark:text-dark-on-error-container">
+                    {preview.blockedReason}
+                  </div>
+                )}
+
+                <div className="max-h-44 overflow-y-auto divide-y divide-light-outline dark:divide-dark-outline rounded border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface">
+                  {preview.requirements.map((item) => {
+                    const customArr =
+                      item.hasCustomTimes && item.copiedTimes.arrivalAtIso
+                        ? utcIsoToLocalSantiago(item.copiedTimes.arrivalAtIso).timeLocal
+                        : null;
+                    return (
+                      <div key={item.sourceRequirement.id} className="px-gutter-sm py-1.5 flex flex-col gap-0.5 text-label-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-medium text-light-on-surface dark:text-dark-on-surface">
+                            {item.roleName}
+                            {item.teamName ? ` · ${item.teamName}` : ''} ({item.sourceRequirement.required_count} cupo
+                            {item.sourceRequirement.required_count > 1 ? 's' : ''})
+                          </span>
+                          <span className="text-light-on-surface-muted">
+                            {item.action === 'create' ? 'Crear en borrador' : 'Preservar existente'}
+                            {customArr ? ` · Lleg. ${customArr}` : ''}
+                          </span>
+                        </div>
+                        {mode === 'structure_and_servers' && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {item.slots.map((slot) => {
+                              const tone =
+                                slot.status === 'copy_server'
+                                  ? 'text-light-success dark:text-dark-success'
+                                  : slot.status === 'skip_ineligible' || slot.status === 'skip_duplicate'
+                                  ? 'text-light-error'
+                                  : 'text-light-on-surface-muted';
+                              return (
+                                <span
+                                  key={`${item.sourceRequirement.id}-s-${slot.slotNumber}`}
+                                  title={slot.message ?? ''}
+                                  className={`px-1.5 py-0.5 rounded border border-light-outline dark:border-dark-outline ${tone}`}
+                                >
+                                  #{slot.slotNumber}{' '}
+                                  {slot.status === 'copy_server'
+                                    ? slot.sourceUserName
+                                    : slot.status === 'preserve_occupied'
+                                    ? `Conserva: ${slot.sourceUserName}`
+                                    : slot.status === 'skip_ineligible' || slot.status === 'skip_duplicate'
+                                    ? `${slot.sourceUserName ?? 'Omitido'} (${slot.reason === 'unavailable' ? 'Indisponible' : slot.reason === 'schedule_conflict' ? 'Conflicto' : 'No elegible'})`
+                                    : 'Vacante'}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
-              )}
 
-              {skippedConfiguredMeetings.length > 0 && (
-                <p className="text-label-sm text-light-on-surface-muted">
-                  Se omiten {skippedConfiguredMeetings.length} reunión(es) que ya tienen funciones configuradas para evitar duplicaciones.
+                <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                  La validación definitiva de disponibilidad, conflictos (incluyendo llegada/preparación) y membresías se ejecutará en Supabase al confirmar. La copia quedará siempre en <strong>borrador</strong>, sin publicar ni enviar correos.
                 </p>
-              )}
-            </div>
+              </div>
+            )}
 
-            <div className="flex justify-end gap-gutter-sm">
+            {/* Botones */}
+            <div className="flex justify-end gap-gutter-sm pt-gutter-xs">
               <button
                 type="button"
+                disabled={running}
                 onClick={onClose}
-                className="px-gutter-md py-gutter-sm rounded border border-light-outline-strong font-label text-label-md"
+                className="px-gutter-md py-gutter-sm rounded border border-light-outline-strong dark:border-dark-outline-strong font-label text-label-md disabled:opacity-40"
               >
                 Cancelar
               </button>
               <button
                 type="button"
-                disabled={!sourceMeeting || selectedTargetIds.length === 0}
-                onClick={() => setConfirmStep(true)}
-                className="px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md disabled:opacity-40"
+                disabled={running || preflightLoading || !preview?.canExecute || !canManage}
+                onClick={() => void handleExecute()}
+                className="inline-flex items-center gap-1.5 px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-40"
               >
-                Continuar ({selectedTargetIds.length})
+                <Copy className="w-4 h-4" />
+                <span>{running ? 'Copiando planificación...' : 'Confirmar y copiar'}</span>
               </button>
             </div>
           </>

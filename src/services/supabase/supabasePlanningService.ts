@@ -667,3 +667,1194 @@ export async function publishPlanningViaRpc(input: {
   }
   return data as UUID;
 }
+
+// ============================================================
+// Mejora Marcha Blanca — Copiar Planificación entre Reuniones
+// ============================================================
+
+export type CopyPlanningMode = 'structure_only' | 'structure_and_servers';
+export type CopyPlanningTimeStrategy = 'relative_offset' | 'inherit_target';
+export type CopyPlanningMergeStrategy = 'fill_missing' | 'block_if_exists';
+
+export type CopyPlanningServerSkipReason =
+  | 'vacant_in_source'
+  | 'structure_only'
+  | 'slot_occupied_in_target'
+  | 'already_assigned_same_role'
+  | 'inactive_user'
+  | 'inactive_ministry_membership'
+  | 'role_not_enabled'
+  | 'not_in_team'
+  | 'unavailable'
+  | 'schedule_conflict'
+  | 'backend_rejected';
+
+export interface CopyPlanningEligibilityContext {
+  activeUserIds?: Set<UUID>;
+  ministryMemberIds?: Set<UUID>;
+  /** Claves `${userId}::${serviceRoleId}` */
+  enabledRoleKeys?: Set<string>;
+  /** Claves `${userId}::${teamId}` */
+  teamMemberKeys?: Set<string>;
+  /** Indisponibilidades activas por usuario (UTC ISO). Undefined si RLS no permitió leerlas. */
+  unavailableRangesByUserId?: Record<
+    UUID,
+    Array<{ starts_at: string; ends_at: string; is_recurring?: boolean }>
+  >;
+  /** Turnos ocupados por usuario en otras reuniones/ministerios (para detectar solapes reales con llegada). */
+  activeAssignmentsByUserId?: Record<
+    UUID,
+    Array<{
+      event_id: UUID;
+      ministry_id: UUID;
+      service_role_id: UUID;
+      arrival_at: string | null;
+      starts_at: string;
+      ends_at: string;
+      revision_status?: 'draft' | 'published';
+    }>
+  >;
+  /** Pares compatibles `${roleA}::${roleB}` (simétricos). */
+  compatibleRolePairs?: Set<string>;
+}
+
+export interface CopyPlanningSkippedSlotDetail {
+  roleId: UUID;
+  roleName: string;
+  teamId: UUID | null;
+  slotNumber: number;
+  userId: UUID | null;
+  userName: string | null;
+  reason: CopyPlanningServerSkipReason;
+  message: string;
+}
+
+export interface CopyPlanningWarningDetail {
+  roleId: UUID;
+  roleName: string;
+  slotNumber: number;
+  userId: UUID;
+  userName: string;
+  warnings: string[];
+  sameDayMeetings: number;
+}
+
+export interface CopyPlanningPreviewRequirement {
+  sourceRequirement: SupabaseEventRequirementRow;
+  roleName: string;
+  teamName: string | null;
+  action: 'create' | 'preserve_existing';
+  targetRequirementId: UUID | null;
+  targetRequiredCount: number;
+  copiedTimes: {
+    arrivalAtIso: string | null;
+    startsAtIso: string | null;
+    endsAtIso: string | null;
+  };
+  hasCustomTimes: boolean;
+  slots: Array<{
+    slotNumber: number;
+    sourceUserId: UUID | null;
+    sourceUserName: string | null;
+    status: 'copy_server' | 'vacant_in_source' | 'structure_only' | 'preserve_occupied' | 'skip_ineligible' | 'skip_duplicate' | 'skip_exceeds_target_count';
+    reason?: CopyPlanningServerSkipReason;
+    message?: string;
+  }>;
+}
+
+export interface CopyPlanningPreview {
+  canExecute: boolean;
+  blockedReason: string | null;
+  targetHasExistingPlanning: boolean;
+  targetHasDraft: boolean;
+  targetHasPublished: boolean;
+  existingRequirementsCount: number;
+  existingOccupiedSlotsCount: number;
+  requirementsToCreate: number;
+  requirementsToPreserve: number;
+  slotsToCreate: number;
+  serversEligibleCount: number;
+  serversBlockedCount: number;
+  sourceVacantSlotsCount: number;
+  preservedOccupiedSlotsCount: number;
+  filteredInactiveSourceAssignments: number;
+  requirements: CopyPlanningPreviewRequirement[];
+}
+
+export interface CopyPlanningExecutionResult {
+  sourceEventId: UUID;
+  sourceRevisionId: UUID;
+  targetEventId: UUID;
+  targetDraftRevisionId: UUID;
+  mode: CopyPlanningMode;
+  functionsCopied: number;
+  functionsPreserved: number;
+  slotsCreated: number;
+  serversAssigned: number;
+  preservedAssignments: number;
+  sourceVacantSlots: number;
+  pendingSlots: number;
+  warnings: CopyPlanningWarningDetail[];
+  skippedDetails: CopyPlanningSkippedSlotDetail[];
+}
+
+export interface CopyPlanningRpcParams {
+  p_source_event_id: UUID;
+  p_source_revision_id: UUID;
+  p_target_event_id: UUID;
+  p_ministry_id: UUID;
+  p_mode: CopyPlanningMode;
+  p_include_instructions: boolean;
+  p_time_strategy: CopyPlanningTimeStrategy;
+  p_merge_strategy: CopyPlanningMergeStrategy;
+}
+
+export function buildCopyPlanningRpcParams(input: {
+  sourceEventId: UUID;
+  sourceRevisionId: UUID;
+  targetEventId: UUID;
+  ministryId: UUID;
+  mode: CopyPlanningMode;
+  includeInstructions: boolean;
+  timeStrategy: CopyPlanningTimeStrategy;
+  mergeStrategy: CopyPlanningMergeStrategy;
+}): CopyPlanningRpcParams {
+  return {
+    p_source_event_id: input.sourceEventId,
+    p_source_revision_id: input.sourceRevisionId,
+    p_target_event_id: input.targetEventId,
+    p_ministry_id: input.ministryId,
+    p_mode: input.mode,
+    p_include_instructions: Boolean(input.includeInstructions),
+    p_time_strategy: input.timeStrategy,
+    p_merge_strategy: input.mergeStrategy,
+  };
+}
+
+export function translateCopySkipReason(reason: CopyPlanningServerSkipReason): string {
+  switch (reason) {
+    case 'vacant_in_source':
+      return 'Vacante en la reunión de origen';
+    case 'structure_only':
+      return 'Copia configurada solo con estructura';
+    case 'slot_occupied_in_target':
+      return 'Cupo ya ocupado en el borrador de destino';
+    case 'already_assigned_same_role':
+      return 'El servidor ya está asignado en esta misma función';
+    case 'inactive_user':
+      return 'Usuario inactivo o sin membresía organizacional vigente';
+    case 'inactive_ministry_membership':
+      return 'No tiene membresía activa en el ministerio';
+    case 'role_not_enabled':
+      return 'No está habilitado para esta función';
+    case 'not_in_team':
+      return 'No pertenece al equipo requerido';
+    case 'unavailable':
+      return 'Indisponibilidad registrada para ese horario';
+    case 'schedule_conflict':
+      return 'Conflicto horario con otro turno (incluyendo llegada/preparación)';
+    case 'backend_rejected':
+      return 'No elegible según validación del servidor';
+  }
+}
+
+export function getRequirementMatchKey(req: Pick<SupabaseEventRequirementRow, 'service_role_id' | 'team_id'>): string {
+  return `${req.service_role_id}::${req.team_id ?? 'none'}`;
+}
+
+function isCompatibleRolePair(
+  roleA: UUID,
+  roleB: UUID,
+  compatibleRolePairs?: Set<string>
+): boolean {
+  if (!compatibleRolePairs) return false;
+  return (
+    compatibleRolePairs.has(`${roleA}::${roleB}`) ||
+    compatibleRolePairs.has(`${roleB}::${roleA}`)
+  );
+}
+
+/**
+ * Calcula los horarios personalizados de un requerimiento copiado hacia otra reunión.
+ * - `inherit_target`: devuelve nulls para que el backend herede los horarios de destino.
+ * - `relative_offset`: conserva la diferencia relativa en minutos respecto del `starts_at`
+ *   del evento de origen, proyectada en zona horaria America/Santiago (DST-safe).
+ *   Ejemplo: Origen 09:30 con llegada 08:30 (-60 min) -> Destino 12:00 produce llegada 11:00.
+ */
+export function computeRelativeCopiedRequirementTimes(
+  sourceReq: Pick<SupabaseEventRequirementRow, 'arrival_at' | 'starts_at' | 'ends_at'>,
+  sourceEventStartsAtIso: string,
+  targetEventStartsAtIso: string,
+  strategy: CopyPlanningTimeStrategy = 'relative_offset'
+): {
+  arrivalAtIso: string | null;
+  startsAtIso: string | null;
+  endsAtIso: string | null;
+} {
+  if (strategy === 'inherit_target') {
+    return {
+      arrivalAtIso: null,
+      startsAtIso: null,
+      endsAtIso: null,
+    };
+  }
+
+  const sourceStartMs = Date.parse(sourceEventStartsAtIso);
+  const targetLocal = utcIsoToLocalSantiago(targetEventStartsAtIso);
+
+  const shiftRelative = (sourceTsIso: string | null): string | null => {
+    if (!sourceTsIso) return null;
+    const sourceTsMs = Date.parse(sourceTsIso);
+    if (!Number.isFinite(sourceStartMs) || !Number.isFinite(sourceTsMs)) return null;
+    const offsetMinutes = Math.round((sourceTsMs - sourceStartMs) / 60_000);
+    // Aplicar aritmética local en America/Santiago para respetar cambios de horario
+    const [y, m, d] = targetLocal.dateLocal.split('-').map(Number);
+    const [hh, mm] = targetLocal.timeLocal.split(':').map(Number);
+    const virtualLocal = new Date(Date.UTC(y, m - 1, d, hh, mm + offsetMinutes, 0));
+    const shiftedDate = `${virtualLocal.getUTCFullYear()}-${String(virtualLocal.getUTCMonth() + 1).padStart(2, '0')}-${String(virtualLocal.getUTCDate()).padStart(2, '0')}`;
+    const shiftedTime = `${String(virtualLocal.getUTCHours()).padStart(2, '0')}:${String(virtualLocal.getUTCMinutes()).padStart(2, '0')}`;
+    return localSantiagoToUtcIso(shiftedDate, shiftedTime);
+  };
+
+  return {
+    arrivalAtIso: shiftRelative(sourceReq.arrival_at),
+    startsAtIso: shiftRelative(sourceReq.starts_at),
+    endsAtIso: shiftRelative(sourceReq.ends_at),
+  };
+}
+
+/**
+ * Sugiere automáticamente la reunión de destino más adecuada:
+ * 1) La siguiente reunión programada futura del MISMO día (America/Santiago).
+ * 2) Si no hay otra ese día, la próxima reunión futura posterior al origen.
+ * 3) En último caso, la primera reunión futura distinta al origen.
+ */
+export function suggestCopyTargetEvent(
+  sourceEvent: SupabaseEventRow,
+  candidateEvents: SupabaseEventRow[],
+  nowIso: string = new Date().toISOString()
+): SupabaseEventRow | null {
+  const nowMs = Date.parse(nowIso);
+  const sourceStartMs = Date.parse(sourceEvent.starts_at);
+  const sourceDateLocal = utcIsoToLocalSantiago(sourceEvent.starts_at).dateLocal;
+
+  const eligible = candidateEvents
+    .filter((ev) => ev.id !== sourceEvent.id && ev.status === 'scheduled' && Date.parse(ev.starts_at) > nowMs)
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+
+  if (eligible.length === 0) return null;
+
+  const sameDayLater = eligible.find(
+    (ev) =>
+      utcIsoToLocalSantiago(ev.starts_at).dateLocal === sourceDateLocal &&
+      Date.parse(ev.starts_at) > sourceStartMs
+  );
+  if (sameDayLater) return sameDayLater;
+
+  const nextAfterSource = eligible.find((ev) => Date.parse(ev.starts_at) > sourceStartMs);
+  return nextAfterSource ?? eligible[0];
+}
+
+function checkLocalServerEligibility(params: {
+  userId: UUID;
+  ministryId: UUID;
+  targetEvent: SupabaseEventRow;
+  roleId: UUID;
+  teamId: UUID | null;
+  effectiveArrivalIso: string;
+  effectiveEndsIso: string;
+  context?: CopyPlanningEligibilityContext;
+}): { ok: true } | { ok: false; reason: CopyPlanningServerSkipReason; message: string } {
+  const { userId, ministryId, targetEvent, roleId, teamId, effectiveArrivalIso, effectiveEndsIso, context } = params;
+  if (!context) return { ok: true };
+
+  if (context.activeUserIds && !context.activeUserIds.has(userId)) {
+    return {
+      ok: false,
+      reason: 'inactive_user',
+      message: translateCopySkipReason('inactive_user'),
+    };
+  }
+  if (context.ministryMemberIds && !context.ministryMemberIds.has(userId)) {
+    return {
+      ok: false,
+      reason: 'inactive_ministry_membership',
+      message: translateCopySkipReason('inactive_ministry_membership'),
+    };
+  }
+  if (context.enabledRoleKeys && !context.enabledRoleKeys.has(`${userId}::${roleId}`)) {
+    return {
+      ok: false,
+      reason: 'role_not_enabled',
+      message: translateCopySkipReason('role_not_enabled'),
+    };
+  }
+  if (teamId && context.teamMemberKeys && !context.teamMemberKeys.has(`${userId}::${teamId}`)) {
+    return {
+      ok: false,
+      reason: 'not_in_team',
+      message: translateCopySkipReason('not_in_team'),
+    };
+  }
+
+  const reqStartMs = Date.parse(effectiveArrivalIso);
+  const reqEndMs = Date.parse(effectiveEndsIso);
+
+  // Indisponibilidades registradas
+  const unavailRanges = context.unavailableRangesByUserId?.[userId] ?? [];
+  for (const av of unavailRanges) {
+    const avStart = Date.parse(av.starts_at);
+    const avEnd = Date.parse(av.ends_at);
+    if (av.is_recurring) {
+      if (avStart < reqEndMs) {
+        return {
+          ok: false,
+          reason: 'unavailable',
+          message: 'Existe una indisponibilidad recurrente pendiente de evaluación',
+        };
+      }
+    } else if (avStart < reqEndMs && avEnd > reqStartMs) {
+      return {
+        ok: false,
+        reason: 'unavailable',
+        message: translateCopySkipReason('unavailable'),
+      };
+    }
+  }
+
+  // Conflictos horarios reales (incluyendo horarios de llegada y preparación)
+  // Servir en dos reuniones del mismo día SIN solape horario es válido.
+  const otherAssignments = context.activeAssignmentsByUserId?.[userId] ?? [];
+  for (const other of otherAssignments) {
+    // La revisión publicada del mismo evento+ministerio será reemplazada por el borrador
+    if (
+      other.revision_status === 'published' &&
+      other.event_id === targetEvent.id &&
+      other.ministry_id === ministryId
+    ) {
+      continue;
+    }
+    const otherStartMs = Date.parse(other.arrival_at ?? other.starts_at);
+    const otherEndMs = Date.parse(other.ends_at);
+    if (otherStartMs < reqEndMs && otherEndMs > reqStartMs) {
+      if (isCompatibleRolePair(roleId, other.service_role_id, context.compatibleRolePairs)) {
+        continue;
+      }
+      return {
+        ok: false,
+        reason: 'schedule_conflict',
+        message: translateCopySkipReason('schedule_conflict'),
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
+export function buildCopyPlanningPreview(input: {
+  ministryId: UUID;
+  sourceEvent: SupabaseEventRow;
+  sourceRequirements: SupabaseEventRequirementRow[];
+  sourceAssignments: SupabasePublicAssignmentRow[];
+  targetEvent: SupabaseEventRow | null;
+  targetEventMinistry?: SupabaseEventMinistryRow | null;
+  targetHasDraft: boolean;
+  targetHasPublished: boolean;
+  targetRequirements: SupabaseEventRequirementRow[];
+  targetAssignments: SupabasePublicAssignmentRow[];
+  mode: CopyPlanningMode;
+  timeStrategy: CopyPlanningTimeStrategy;
+  mergeStrategy: CopyPlanningMergeStrategy;
+  rolesById: Record<UUID, { name: string }>;
+  teamsById: Record<UUID, { name: string }>;
+  profilesById: Record<UUID, { full_name: string }>;
+  eligibilityContext?: CopyPlanningEligibilityContext;
+  nowIso?: string;
+}): CopyPlanningPreview {
+  const {
+    ministryId,
+    sourceEvent,
+    sourceRequirements,
+    sourceAssignments,
+    targetEvent,
+    targetEventMinistry,
+    targetHasDraft,
+    targetHasPublished,
+    targetRequirements,
+    targetAssignments,
+    mode,
+    timeStrategy,
+    mergeStrategy,
+    rolesById,
+    teamsById,
+    profilesById,
+    eligibilityContext,
+    nowIso = new Date().toISOString(),
+  } = input;
+
+  const existingRequirementsCount = targetRequirements.length;
+  const occupyingTargetAssignments = targetAssignments.filter(
+    (a) => a.user_id !== null && isOccupyingAssignmentStatus(a.status)
+  );
+  const existingOccupiedSlotsCount = occupyingTargetAssignments.length;
+  const targetHasExistingPlanning = existingRequirementsCount > 0 || existingOccupiedSlotsCount > 0;
+
+  let blockedReason: string | null = null;
+  if (!targetEvent) {
+    blockedReason = 'Selecciona una reunión de destino compatible.';
+  } else if (targetEvent.id === sourceEvent.id) {
+    blockedReason = 'La reunión de destino no puede ser la misma reunión de origen.';
+  } else if (targetEvent.status !== 'scheduled') {
+    blockedReason = 'La reunión de destino no está programada.';
+  } else if (Date.parse(targetEvent.starts_at) <= Date.parse(nowIso)) {
+    blockedReason = 'Solo puedes copiar hacia reuniones futuras programadas.';
+  } else if (sourceRequirements.length === 0) {
+    blockedReason = 'La planificación de origen no tiene funciones configuradas para copiar.';
+  } else if (targetHasExistingPlanning && mergeStrategy === 'block_if_exists') {
+    blockedReason =
+      'La reunión de destino ya tiene una planificación registrada. Elige "Completar elementos faltantes" o selecciona otra reunión.';
+  }
+
+  const targetReqByKey = new Map<string, SupabaseEventRequirementRow>();
+  for (const r of targetRequirements) {
+    targetReqByKey.set(getRequirementMatchKey(r), r);
+  }
+
+  const filteredInactiveSourceAssignments = sourceAssignments.filter(
+    (a) => a.user_id !== null && (a.status === 'rejected' || a.status === 'cancelled')
+  ).length;
+
+  let requirementsToCreate = 0;
+  let requirementsToPreserve = 0;
+  let slotsToCreate = 0;
+  let serversEligibleCount = 0;
+  let serversBlockedCount = 0;
+  let sourceVacantSlotsCount = 0;
+  let preservedOccupiedSlotsCount = 0;
+
+  const previewRequirements: CopyPlanningPreviewRequirement[] = [];
+
+  for (const srcReq of sourceRequirements) {
+    const matchKey = getRequirementMatchKey(srcReq);
+    const existingTargetReq = targetReqByKey.get(matchKey) ?? null;
+    const isCreate = !existingTargetReq;
+
+    if (isCreate) {
+      requirementsToCreate += 1;
+      slotsToCreate += srcReq.required_count;
+    } else {
+      requirementsToPreserve += 1;
+    }
+
+    const copiedTimes = targetEvent
+      ? computeRelativeCopiedRequirementTimes(
+          srcReq,
+          sourceEvent.starts_at,
+          targetEvent.starts_at,
+          timeStrategy
+        )
+      : { arrivalAtIso: null, startsAtIso: null, endsAtIso: null };
+
+    const effectiveArrivalIso =
+      (existingTargetReq ? existingTargetReq.arrival_at : copiedTimes.arrivalAtIso) ??
+      targetEventMinistry?.arrival_at ??
+      targetEvent?.arrival_at ??
+      (existingTargetReq ? existingTargetReq.starts_at : copiedTimes.startsAtIso) ??
+      targetEvent?.starts_at ??
+      sourceEvent.starts_at;
+
+    const effectiveEndsIso =
+      (existingTargetReq ? existingTargetReq.ends_at : copiedTimes.endsAtIso) ??
+      targetEvent?.ends_at ??
+      sourceEvent.ends_at;
+
+    const targetReqCount = existingTargetReq ? existingTargetReq.required_count : srcReq.required_count;
+
+    const targetReqAssignments = existingTargetReq
+      ? occupyingTargetAssignments.filter((a) => a.event_requirement_id === existingTargetReq.id)
+      : [];
+    const occupiedUsersInReq = new Set<UUID>(
+      targetReqAssignments.map((a) => a.user_id).filter((id): id is UUID => Boolean(id))
+    );
+
+    const srcReqAssignments = sourceAssignments.filter(
+      (a) =>
+        a.user_id !== null &&
+        isOccupyingAssignmentStatus(a.status) &&
+        (a.event_requirement_id === srcReq.id ||
+          (!a.event_requirement_id && a.service_role_id === srcReq.service_role_id))
+    );
+
+    const slots: CopyPlanningPreviewRequirement['slots'] = [];
+    for (let slotNum = 1; slotNum <= srcReq.required_count; slotNum += 1) {
+      const existingTargetSlot = targetReqAssignments.find((a) => a.slot_number === slotNum);
+      if (existingTargetSlot && existingTargetSlot.user_id) {
+        preservedOccupiedSlotsCount += 1;
+        slots.push({
+          slotNumber: slotNum,
+          sourceUserId: existingTargetSlot.user_id,
+          sourceUserName: profilesById[existingTargetSlot.user_id]?.full_name ?? 'Servidor actual',
+          status: 'preserve_occupied',
+          reason: 'slot_occupied_in_target',
+          message: translateCopySkipReason('slot_occupied_in_target'),
+        });
+        continue;
+      }
+
+      if (slotNum > targetReqCount) {
+        slots.push({
+          slotNumber: slotNum,
+          sourceUserId: null,
+          sourceUserName: null,
+          status: 'skip_exceeds_target_count',
+          message: `El destino conserva ${targetReqCount} cupo(s) configurado(s)`,
+        });
+        continue;
+      }
+
+      const srcSlot = srcReqAssignments.find((a) => a.slot_number === slotNum);
+      if (!srcSlot || !srcSlot.user_id) {
+        sourceVacantSlotsCount += 1;
+        slots.push({
+          slotNumber: slotNum,
+          sourceUserId: null,
+          sourceUserName: null,
+          status: 'vacant_in_source',
+          reason: 'vacant_in_source',
+          message: translateCopySkipReason('vacant_in_source'),
+        });
+        continue;
+      }
+
+      const userName = profilesById[srcSlot.user_id]?.full_name ?? 'Servidor';
+
+      if (mode === 'structure_only') {
+        slots.push({
+          slotNumber: slotNum,
+          sourceUserId: srcSlot.user_id,
+          sourceUserName: userName,
+          status: 'structure_only',
+          reason: 'structure_only',
+          message: translateCopySkipReason('structure_only'),
+        });
+        continue;
+      }
+
+      if (occupiedUsersInReq.has(srcSlot.user_id)) {
+        serversBlockedCount += 1;
+        slots.push({
+          slotNumber: slotNum,
+          sourceUserId: srcSlot.user_id,
+          sourceUserName: userName,
+          status: 'skip_duplicate',
+          reason: 'already_assigned_same_role',
+          message: translateCopySkipReason('already_assigned_same_role'),
+        });
+        continue;
+      }
+
+      if (targetEvent) {
+        const check = checkLocalServerEligibility({
+          userId: srcSlot.user_id,
+          ministryId,
+          targetEvent,
+          roleId: srcReq.service_role_id,
+          teamId: existingTargetReq ? existingTargetReq.team_id : srcReq.team_id,
+          effectiveArrivalIso,
+          effectiveEndsIso,
+          context: eligibilityContext,
+        });
+        if (!check.ok) {
+          serversBlockedCount += 1;
+          slots.push({
+            slotNumber: slotNum,
+            sourceUserId: srcSlot.user_id,
+            sourceUserName: userName,
+            status: 'skip_ineligible',
+            reason: check.reason,
+            message: check.message,
+          });
+          continue;
+        }
+      }
+
+      occupiedUsersInReq.add(srcSlot.user_id);
+      serversEligibleCount += 1;
+      slots.push({
+        slotNumber: slotNum,
+        sourceUserId: srcSlot.user_id,
+        sourceUserName: userName,
+        status: 'copy_server',
+      });
+    }
+
+    previewRequirements.push({
+      sourceRequirement: srcReq,
+      roleName: rolesById[srcReq.service_role_id]?.name ?? 'Función',
+      teamName: srcReq.team_id ? teamsById[srcReq.team_id]?.name ?? null : null,
+      action: isCreate ? 'create' : 'preserve_existing',
+      targetRequirementId: existingTargetReq?.id ?? null,
+      targetRequiredCount: targetReqCount,
+      copiedTimes,
+      hasCustomTimes: Boolean(srcReq.arrival_at || srcReq.starts_at || srcReq.ends_at),
+      slots,
+    });
+  }
+
+  return {
+    canExecute: !blockedReason,
+    blockedReason,
+    targetHasExistingPlanning,
+    targetHasDraft,
+    targetHasPublished,
+    existingRequirementsCount,
+    existingOccupiedSlotsCount,
+    requirementsToCreate,
+    requirementsToPreserve,
+    slotsToCreate,
+    serversEligibleCount,
+    serversBlockedCount,
+    sourceVacantSlotsCount,
+    preservedOccupiedSlotsCount,
+    filteredInactiveSourceAssignments,
+    requirements: previewRequirements,
+  };
+}
+
+export async function fetchCopyPlanningTargetState(params: {
+  eventId: UUID;
+  ministryId: UUID;
+  organizationId?: UUID;
+}): Promise<{
+  draftRevision: SupabasePlanningRevisionRow | null;
+  requirements: SupabaseEventRequirementRow[];
+  assignments: SupabasePublicAssignmentRow[];
+}> {
+  const client = getSupabaseClient();
+  const organizationId = params.organizationId ?? MAIN_ORGANIZATION_ID;
+
+  const { data: revData, error: revErr } = await client
+    .from('planning_revisions')
+    .select(PLANNING_REVISION_SELECT_COLUMNS)
+    .eq('organization_id', organizationId)
+    .eq('event_id', params.eventId)
+    .eq('ministry_id', params.ministryId)
+    .eq('status', 'draft')
+    .maybeSingle();
+
+  if (revErr) {
+    throw new Error(translateSupabasePlanningError(revErr.message));
+  }
+
+  const draftRevision = (revData ?? null) as SupabasePlanningRevisionRow | null;
+  if (!draftRevision) {
+    return { draftRevision: null, requirements: [], assignments: [] };
+  }
+
+  const [requirements, assignments] = await Promise.all([
+    fetchChunkedRequirements([draftRevision.id]),
+    fetchChunkedAssignments([draftRevision.id]),
+  ]);
+
+  return { draftRevision, requirements, assignments };
+}
+
+export async function fetchCopyPlanningPreflightData(params: {
+  organizationId?: UUID;
+  userIds: UUID[];
+  targetEventStartsAtIso: string;
+  targetEventEndsAtIso: string;
+}): Promise<Partial<CopyPlanningEligibilityContext>> {
+  const organizationId = params.organizationId ?? MAIN_ORGANIZATION_ID;
+  const uniqueUserIds = Array.from(new Set(params.userIds.filter(Boolean)));
+  if (uniqueUserIds.length === 0) return {};
+
+  const client = getSupabaseClient();
+  const windowStart = new Date(Date.parse(params.targetEventStartsAtIso) - 24 * 3_600_000).toISOString();
+  const windowEnd = new Date(Date.parse(params.targetEventEndsAtIso) + 24 * 3_600_000).toISOString();
+
+  const partial: Partial<CopyPlanningEligibilityContext> = {};
+
+  const [availRes, compatRes, otherAsgRes] = await Promise.all([
+    client
+      .from('availability')
+      .select('user_id, starts_at, ends_at, is_recurring, status')
+      .eq('organization_id', organizationId)
+      .eq('status', 'active')
+      .in('user_id', uniqueUserIds)
+      .lt('starts_at', windowEnd),
+    client
+      .from('role_compatibility')
+      .select('role_a_id, role_b_id, is_compatible')
+      .eq('organization_id', organizationId)
+      .eq('is_compatible', true),
+    client
+      .from('assignments')
+      .select('event_id, ministry_id, service_role_id, user_id, arrival_at, starts_at, ends_at, status, planning_revision_id')
+      .in('user_id', uniqueUserIds)
+      .in('status', ['pending', 'confirmed', 'replacement_requested'])
+      .lt('arrival_at', windowEnd)
+      .gt('ends_at', windowStart),
+  ]);
+
+  if (!availRes.error && Array.isArray(availRes.data)) {
+    const map: NonNullable<CopyPlanningEligibilityContext['unavailableRangesByUserId']> = {};
+    for (const row of availRes.data as Array<{
+      user_id: UUID;
+      starts_at: string;
+      ends_at: string;
+      is_recurring: boolean;
+    }>) {
+      if (!map[row.user_id]) map[row.user_id] = [];
+      map[row.user_id].push({
+        starts_at: row.starts_at,
+        ends_at: row.ends_at,
+        is_recurring: row.is_recurring,
+      });
+    }
+    partial.unavailableRangesByUserId = map;
+  }
+
+  if (!compatRes.error && Array.isArray(compatRes.data)) {
+    const set = new Set<string>();
+    for (const row of compatRes.data as Array<{ role_a_id: UUID; role_b_id: UUID }>) {
+      set.add(`${row.role_a_id}::${row.role_b_id}`);
+      set.add(`${row.role_b_id}::${row.role_a_id}`);
+    }
+    partial.compatibleRolePairs = set;
+  }
+
+  if (!otherAsgRes.error && Array.isArray(otherAsgRes.data)) {
+    const rawAsgs = otherAsgRes.data as Array<{
+      event_id: UUID;
+      ministry_id: UUID;
+      service_role_id: UUID;
+      user_id: UUID | null;
+      arrival_at: string | null;
+      starts_at: string;
+      ends_at: string;
+      planning_revision_id: UUID;
+    }>;
+
+    const revIds = Array.from(new Set(rawAsgs.map((a) => a.planning_revision_id).filter(Boolean)));
+    const revStatusMap = new Map<UUID, string>();
+    if (revIds.length > 0) {
+      const { data: revStatuses, error: revStatusErr } = await client
+        .from('planning_revisions')
+        .select('id, status')
+        .in('id', revIds);
+      if (!revStatusErr && Array.isArray(revStatuses)) {
+        for (const r of revStatuses as Array<{ id: UUID; status: string }>) {
+          revStatusMap.set(r.id, r.status);
+        }
+      }
+    }
+
+    const map: NonNullable<CopyPlanningEligibilityContext['activeAssignmentsByUserId']> = {};
+    for (const a of rawAsgs) {
+      if (!a.user_id) continue;
+      const revStatus = revStatusMap.get(a.planning_revision_id);
+      if (revStatus && revStatus !== 'draft' && revStatus !== 'published') continue;
+      if (!map[a.user_id]) map[a.user_id] = [];
+      map[a.user_id].push({
+        event_id: a.event_id,
+        ministry_id: a.ministry_id,
+        service_role_id: a.service_role_id,
+        arrival_at: a.arrival_at,
+        starts_at: a.starts_at,
+        ends_at: a.ends_at,
+        revision_status: revStatus === 'published' ? 'published' : revStatus === 'draft' ? 'draft' : undefined,
+      });
+    }
+    partial.activeAssignmentsByUserId = map;
+  }
+
+  return partial;
+}
+
+export interface ExecuteCopyPlanningInput {
+  ministryId: UUID;
+  canManage: boolean;
+  sourceEvent: SupabaseEventRow;
+  sourceRevisionId: UUID;
+  sourceRequirements: SupabaseEventRequirementRow[];
+  sourceAssignments: SupabasePublicAssignmentRow[];
+  targetEvent: SupabaseEventRow;
+  targetEventMinistry?: SupabaseEventMinistryRow | null;
+  targetExistingDraftRevisionId?: UUID | null;
+  targetHasPublished?: boolean;
+  targetExistingRequirementsCount?: number;
+  mode: CopyPlanningMode;
+  includeInstructions: boolean;
+  timeStrategy: CopyPlanningTimeStrategy;
+  mergeStrategy: CopyPlanningMergeStrategy;
+  rolesById: Record<UUID, { name: string }>;
+  profilesById: Record<UUID, { full_name: string }>;
+  eligibilityContext?: CopyPlanningEligibilityContext;
+  nowIso?: string;
+}
+
+export interface ExecuteCopyPlanningDeps {
+  createDraft: (input: { eventId: UUID; ministryId: UUID }) => Promise<UUID>;
+  fetchTargetState: (input: {
+    eventId: UUID;
+    ministryId: UUID;
+  }) => Promise<{
+    draftRevision: SupabasePlanningRevisionRow | null;
+    requirements: SupabaseEventRequirementRow[];
+    assignments: SupabasePublicAssignmentRow[];
+  }>;
+  saveRequirement: typeof saveEventRequirementViaRpc;
+  getAvailableServers: typeof getAvailableServersViaRpc;
+  getAssignmentWarnings: typeof getAssignmentWarningsViaRpc;
+  assignServer: typeof assignServerViaRpc;
+}
+
+const DEFAULT_COPY_PLANNING_DEPS: ExecuteCopyPlanningDeps = {
+  createDraft: createPlanningDraftViaRpc,
+  fetchTargetState: fetchCopyPlanningTargetState,
+  saveRequirement: saveEventRequirementViaRpc,
+  getAvailableServers: getAvailableServersViaRpc,
+  getAssignmentWarnings: getAssignmentWarningsViaRpc,
+  assignServer: assignServerViaRpc,
+};
+
+/**
+ * Ejecuta la copia de planificación entre dos reuniones reutilizando exclusivamente
+ * las RPC verificadas de Supabase:
+ *   vc_create_planning_draft, vc_save_event_requirement,
+ *   vc_get_available_servers, vc_get_assignment_warnings, vc_assign_server.
+ *
+ * Garantías:
+ * - Nunca modifica la planificación de origen.
+ * - Nunca modifica una revisión publicada directamente (siempre trabaja sobre borrador).
+ * - Nunca publica automáticamente ni envía correos o notificaciones anticipadas.
+ * - Nunca copia IDs, confirmaciones, rechazos, cancelaciones ni reemplazos.
+ * - Protege contra duplicados releyendo el estado real del borrador destino tras crearlo.
+ */
+export async function executeCopyPlanningCopy(
+  input: ExecuteCopyPlanningInput,
+  deps: ExecuteCopyPlanningDeps = DEFAULT_COPY_PLANNING_DEPS
+): Promise<CopyPlanningExecutionResult> {
+  const nowMs = Date.parse(input.nowIso ?? new Date().toISOString());
+
+  if (!input.canManage) {
+    throw new Error('No tienes permisos suficientes para copiar planificaciones en este ministerio.');
+  }
+  if (input.sourceEvent.id === input.targetEvent.id) {
+    throw new Error('La reunión de destino no puede ser la misma reunión de origen.');
+  }
+  if (input.targetEvent.status !== 'scheduled') {
+    throw new Error('La reunión de destino no está programada.');
+  }
+  if (Date.parse(input.targetEvent.starts_at) <= nowMs) {
+    throw new Error('Solo puedes copiar hacia reuniones futuras programadas.');
+  }
+  if (input.sourceRequirements.length === 0) {
+    throw new Error('La planificación de origen no tiene funciones configuradas para copiar.');
+  }
+
+  const targetAlreadyHasPlanning =
+    Boolean(input.targetExistingDraftRevisionId) ||
+    Boolean(input.targetHasPublished) ||
+    (input.targetExistingRequirementsCount ?? 0) > 0;
+
+  if (targetAlreadyHasPlanning && input.mergeStrategy === 'block_if_exists') {
+    throw new Error(
+      'La reunión de destino ya tiene planificación existente. Selecciona "Completar únicamente elementos faltantes" o elige otra reunión.'
+    );
+  }
+
+  // 1. Obtener o crear el borrador de destino (nunca se toca una revisión publicada directamente).
+  let draftRevisionId = input.targetExistingDraftRevisionId ?? null;
+  if (!draftRevisionId) {
+    draftRevisionId = await deps.createDraft({
+      eventId: input.targetEvent.id,
+      ministryId: input.ministryId,
+    });
+  }
+
+  // 2. Releer el estado real del borrador de destino desde Supabase para evitar duplicados
+  //    (especialmente si vc_create_planning_draft clonó una revisión publicada previa).
+  const targetState = await deps.fetchTargetState({
+    eventId: input.targetEvent.id,
+    ministryId: input.ministryId,
+  });
+  const effectiveDraftId = targetState.draftRevision?.id ?? draftRevisionId;
+
+  const targetReqByKey = new Map<string, SupabaseEventRequirementRow>();
+  for (const r of targetState.requirements) {
+    targetReqByKey.set(getRequirementMatchKey(r), r);
+  }
+
+  const targetAssignments = targetState.assignments.filter(
+    (a) => a.user_id !== null && isOccupyingAssignmentStatus(a.status)
+  );
+
+  let functionsCopied = 0;
+  let functionsPreserved = 0;
+  let slotsCreated = 0;
+  let serversAssigned = 0;
+  let preservedAssignments = 0;
+  let sourceVacantSlots = 0;
+  let pendingSlots = 0;
+  const warnings: CopyPlanningWarningDetail[] = [];
+  const skippedDetails: CopyPlanningSkippedSlotDetail[] = [];
+
+  for (const srcReq of input.sourceRequirements) {
+    const roleName = input.rolesById[srcReq.service_role_id]?.name ?? 'Función';
+    const matchKey = getRequirementMatchKey(srcReq);
+    let targetReqId: UUID;
+    let targetReqCount: number;
+    let effectiveTeamId: UUID | null;
+    let effectiveArrivalIso: string;
+    let effectiveEndsIso: string;
+
+    const existingReq = targetReqByKey.get(matchKey);
+    if (existingReq) {
+      functionsPreserved += 1;
+      targetReqId = existingReq.id;
+      targetReqCount = existingReq.required_count;
+      effectiveTeamId = existingReq.team_id;
+      effectiveArrivalIso =
+        existingReq.arrival_at ??
+        input.targetEventMinistry?.arrival_at ??
+        input.targetEvent.arrival_at ??
+        existingReq.starts_at ??
+        input.targetEvent.starts_at;
+      effectiveEndsIso = existingReq.ends_at ?? input.targetEvent.ends_at;
+    } else {
+      const copiedTimes = computeRelativeCopiedRequirementTimes(
+        srcReq,
+        input.sourceEvent.starts_at,
+        input.targetEvent.starts_at,
+        input.timeStrategy
+      );
+      targetReqId = await deps.saveRequirement({
+        revisionId: effectiveDraftId,
+        roleId: srcReq.service_role_id,
+        requiredCount: srcReq.required_count,
+        teamId: srcReq.team_id,
+        requirementId: null,
+        arrivalAtIso: copiedTimes.arrivalAtIso,
+        startsAtIso: copiedTimes.startsAtIso,
+        endsAtIso: copiedTimes.endsAtIso,
+        instructions: input.includeInstructions ? srcReq.instructions : null,
+      });
+      functionsCopied += 1;
+      slotsCreated += srcReq.required_count;
+      targetReqCount = srcReq.required_count;
+      effectiveTeamId = srcReq.team_id;
+      effectiveArrivalIso =
+        copiedTimes.arrivalAtIso ??
+        input.targetEventMinistry?.arrival_at ??
+        input.targetEvent.arrival_at ??
+        copiedTimes.startsAtIso ??
+        input.targetEvent.starts_at;
+      effectiveEndsIso = copiedTimes.endsAtIso ?? input.targetEvent.ends_at;
+
+      targetReqByKey.set(matchKey, {
+        ...srcReq,
+        id: targetReqId,
+        planning_revision_id: effectiveDraftId,
+        event_id: input.targetEvent.id,
+        arrival_at: copiedTimes.arrivalAtIso,
+        starts_at: copiedTimes.startsAtIso,
+        ends_at: copiedTimes.endsAtIso,
+        instructions: input.includeInstructions ? srcReq.instructions : null,
+      });
+    }
+
+    if (input.mode === 'structure_only') {
+      continue;
+    }
+
+    // Asignaciones existentes que ocupan este requerimiento en el borrador destino
+    const reqExistingAssignments = targetAssignments.filter(
+      (a) => a.event_requirement_id === targetReqId
+    );
+    const occupiedSlotNumbers = new Set<number>(reqExistingAssignments.map((a) => a.slot_number));
+    const assignedUsersInReq = new Set<UUID>(
+      reqExistingAssignments.map((a) => a.user_id).filter((id): id is UUID => Boolean(id))
+    );
+
+    // Solo copiar asignaciones activas/ocupantes del origen (nunca rechazadas ni canceladas)
+    const srcReqAssignments = input.sourceAssignments.filter(
+      (a) =>
+        a.user_id !== null &&
+        isOccupyingAssignmentStatus(a.status) &&
+        (a.event_requirement_id === srcReq.id ||
+          (!a.event_requirement_id && a.service_role_id === srcReq.service_role_id))
+    );
+
+    for (let slotNum = 1; slotNum <= srcReq.required_count; slotNum += 1) {
+      if (occupiedSlotNumbers.has(slotNum)) {
+        preservedAssignments += 1;
+        continue;
+      }
+
+      if (slotNum > targetReqCount) {
+        continue;
+      }
+
+      const srcSlot = srcReqAssignments.find((a) => a.slot_number === slotNum);
+      if (!srcSlot || !srcSlot.user_id) {
+        sourceVacantSlots += 1;
+        continue;
+      }
+
+      const userId = srcSlot.user_id;
+      const userName = input.profilesById[userId]?.full_name ?? 'Servidor';
+
+      if (assignedUsersInReq.has(userId)) {
+        pendingSlots += 1;
+        skippedDetails.push({
+          roleId: srcReq.service_role_id,
+          roleName,
+          teamId: effectiveTeamId,
+          slotNumber: slotNum,
+          userId,
+          userName,
+          reason: 'already_assigned_same_role',
+          message: translateCopySkipReason('already_assigned_same_role'),
+        });
+        continue;
+      }
+
+      // Validación autoritativa del backend (usuario activo, membresías, función, equipo,
+      // indisponibilidad, conflictos horarios con llegada/preparación y compatibilidad).
+      let availableList: SupabaseAvailableServerRow[] = [];
+      try {
+        availableList = await deps.getAvailableServers({
+          requirementId: targetReqId,
+          slotNumber: slotNum,
+        });
+      } catch (err) {
+        pendingSlots += 1;
+        skippedDetails.push({
+          roleId: srcReq.service_role_id,
+          roleName,
+          teamId: effectiveTeamId,
+          slotNumber: slotNum,
+          userId,
+          userName,
+          reason: 'backend_rejected',
+          message:
+            err instanceof Error
+              ? err.message
+              : 'No se pudo verificar disponibilidad en el servidor.',
+        });
+        continue;
+      }
+
+      const isAvailable = availableList.some((cand) => cand.user_id === userId);
+      if (!isAvailable) {
+        const localDiag = checkLocalServerEligibility({
+          userId,
+          ministryId: input.ministryId,
+          targetEvent: input.targetEvent,
+          roleId: srcReq.service_role_id,
+          teamId: effectiveTeamId,
+          effectiveArrivalIso,
+          effectiveEndsIso,
+          context: input.eligibilityContext,
+        });
+        const reason: CopyPlanningServerSkipReason = localDiag.ok
+          ? 'backend_rejected'
+          : localDiag.reason;
+        const message = localDiag.ok
+          ? 'No elegible, indisponible o con conflicto horario según validación del servidor.'
+          : localDiag.message;
+
+        pendingSlots += 1;
+        skippedDetails.push({
+          roleId: srcReq.service_role_id,
+          roleName,
+          teamId: effectiveTeamId,
+          slotNumber: slotNum,
+          userId,
+          userName,
+          reason,
+          message,
+        });
+        continue;
+      }
+
+      // Advertencias informativas no bloqueantes (ej. doble reunión el mismo día, sobrecarga)
+      try {
+        const warnRes = await deps.getAssignmentWarnings({
+          requirementId: targetReqId,
+          userId,
+        });
+        if (warnRes.warnings.length > 0 || warnRes.same_day_meetings > 0) {
+          warnings.push({
+            roleId: srcReq.service_role_id,
+            roleName,
+            slotNumber: slotNum,
+            userId,
+            userName,
+            warnings: warnRes.warnings,
+            sameDayMeetings: warnRes.same_day_meetings,
+          });
+        }
+      } catch {
+        // Advertencias informativas no bloquean la copia de servidores elegibles
+      }
+
+      try {
+        // Siempre crea una nueva asignación en borrador (propio UUID, version=1, status='pending')
+        await deps.assignServer({
+          requirementId: targetReqId,
+          userId,
+          slotNumber: slotNum,
+        });
+        serversAssigned += 1;
+        occupiedSlotNumbers.add(slotNum);
+        assignedUsersInReq.add(userId);
+      } catch (err) {
+        pendingSlots += 1;
+        const msg = err instanceof Error ? err.message : 'Error al asignar servidor en el borrador.';
+        const lower = msg.toLowerCase();
+        const inferredReason: CopyPlanningServerSkipReason = lower.includes('indispon')
+          ? 'unavailable'
+          : lower.includes('conflicto')
+          ? 'schedule_conflict'
+          : lower.includes('equipo')
+          ? 'not_in_team'
+          : lower.includes('habilitad')
+          ? 'role_not_enabled'
+          : lower.includes('ministerio')
+          ? 'inactive_ministry_membership'
+          : 'backend_rejected';
+        skippedDetails.push({
+          roleId: srcReq.service_role_id,
+          roleName,
+          teamId: effectiveTeamId,
+          slotNumber: slotNum,
+          userId,
+          userName,
+          reason: inferredReason,
+          message: msg,
+        });
+      }
+    }
+  }
+
+  return {
+    sourceEventId: input.sourceEvent.id,
+    sourceRevisionId: input.sourceRevisionId,
+    targetEventId: input.targetEvent.id,
+    targetDraftRevisionId: effectiveDraftId,
+    mode: input.mode,
+    functionsCopied,
+    functionsPreserved,
+    slotsCreated,
+    serversAssigned,
+    preservedAssignments,
+    sourceVacantSlots,
+    pendingSlots,
+    warnings,
+    skippedDetails,
+  };
+}
+

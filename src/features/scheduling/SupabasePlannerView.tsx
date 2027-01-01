@@ -52,12 +52,12 @@ import {
   utcIsoToLocalSantiago,
 } from '../../utils/datetime';
 import {
-  CopyStructureModal,
+  CopyPlanningModal,
   PublishPreviewModal,
   RequirementEditorModal,
   ServerPickerModal,
   TeamsReferencePanel,
-  type CopyStructureMeetingOption,
+  type CopyPlanningMeetingOption,
   type DraftPublishCandidate,
   type SupabaseSlotPickerTarget,
 } from './SupabasePlannerModals';
@@ -91,7 +91,10 @@ export const SupabasePlannerView: React.FC = () => {
     serviceRoles,
     areas,
     createServiceRole,
+    ministryMemberships,
     teamMemberships,
+    userServiceRoles,
+    activeUsers,
     profilesById: ministryProfilesById,
     isLoading: ministriesLoading,
     error: ministriesError,
@@ -156,6 +159,7 @@ export const SupabasePlannerView: React.FC = () => {
     removeAssignment,
     discardDraft,
     publishPlanning,
+    copyPlanning,
   } = useSupabasePlanning(activeMinistryId);
 
   const mergedProfilesById = useMemo(
@@ -189,7 +193,11 @@ export const SupabasePlannerView: React.FC = () => {
   const [teamsPanelOpen, setTeamsPanelOpen] = useState(false);
   const [requirementModal, setRequirementModal] = useState<RequirementModalState | null>(null);
   const [slotPickerTarget, setSlotPickerTarget] = useState<SupabaseSlotPickerTarget | null>(null);
-  const [copyModalOpen, setCopyModalOpen] = useState(false);
+  const [copyModalState, setCopyModalState] = useState<{
+    open: boolean;
+    sourceEventId: UUID | null;
+    sourceRevisionMode?: 'draft' | 'published';
+  }>({ open: false, sourceEventId: null });
   const [publishModalOpen, setPublishModalOpen] = useState(false);
   const [discardTarget, setDiscardTarget] = useState<{
     revision: SupabasePlanningRevisionRow;
@@ -440,19 +448,55 @@ export const SupabasePlannerView: React.FC = () => {
     });
   }, [visibleMeetings, revisionsByEventId, revisionViewModeByEvent, requirementsByRevisionId, filterTeamId, rolesById, teamsById]);
 
-  // Opciones para Copiar Estructura (todas las reuniones participantes del ministerio)
-  const copyMeetingOptions: CopyStructureMeetingOption[] = useMemo(() => {
+  // Opciones para Copiar Planificación (todas las reuniones participantes del ministerio)
+  const copyMeetingOptions: CopyPlanningMeetingOption[] = useMemo(() => {
     return events.map((ev) => {
       const entry = revisionsByEventId[ev.id];
-      const targetRev = entry?.draft ?? entry?.published ?? null;
-      const revReqs = targetRev ? requirementsByRevisionId[targetRev.id] ?? [] : [];
+      const draftRevision = entry?.draft ?? null;
+      const publishedRevision = entry?.published ?? null;
+      const draftRequirements = draftRevision ? requirementsByRevisionId[draftRevision.id] ?? [] : [];
+      const draftAssignments = draftRevision ? assignmentsByRevisionId[draftRevision.id] ?? [] : [];
+      const publishedRequirements = publishedRevision ? requirementsByRevisionId[publishedRevision.id] ?? [] : [];
+      const publishedAssignments = publishedRevision ? assignmentsByRevisionId[publishedRevision.id] ?? [] : [];
       return {
         event: ev,
-        requirements: revReqs,
-        hasAnyRequirements: revReqs.length > 0,
+        eventMinistry: eventMinistryByEventId[ev.id],
+        draftRevision,
+        publishedRevision,
+        draftRequirements,
+        draftAssignments,
+        publishedRequirements,
+        publishedAssignments,
+        hasAnyRequirements: draftRequirements.length > 0 || publishedRequirements.length > 0,
       };
     });
-  }, [events, revisionsByEventId, requirementsByRevisionId]);
+  }, [events, revisionsByEventId, requirementsByRevisionId, assignmentsByRevisionId, eventMinistryByEventId]);
+
+  // Conjuntos de elegibilidad ya cargados en memoria para la vista previa de copia
+  const copyEligibilitySets = useMemo(() => {
+    const activeUserIds = new Set<UUID>(activeUsers.map((u) => u.userId));
+    const ministryMemberIds = new Set<UUID>(
+      ministryMemberships
+        .filter((mm) => mm.ministry_id === activeMinistryId && mm.status === 'active')
+        .map((mm) => mm.user_id)
+    );
+    const enabledRoleKeys = new Set<string>(
+      userServiceRoles
+        .filter((ur) => ur.ministry_id === activeMinistryId && ur.status === 'active')
+        .map((ur) => `${ur.user_id}::${ur.service_role_id}`)
+    );
+    const teamMemberKeys = new Set<string>(
+      teamMemberships
+        .filter((tm) => tm.status === 'active')
+        .map((tm) => `${tm.user_id}::${tm.team_id}`)
+    );
+    return { activeUserIds, ministryMemberIds, enabledRoleKeys, teamMemberKeys };
+  }, [activeUsers, ministryMemberships, userServiceRoles, teamMemberships, activeMinistryId]);
+
+  const hasFutureCopyTarget = useMemo(() => {
+    const nowMs = Date.now();
+    return events.filter((ev) => ev.status === 'scheduled' && Date.parse(ev.starts_at) > nowMs).length > 0;
+  }, [events]);
 
   // Borradores publicables dentro de las reuniones del filtro de período actual
   const visibleDraftCandidates: DraftPublishCandidate[] = useMemo(() => {
@@ -781,13 +825,19 @@ export const SupabasePlannerView: React.FC = () => {
               disabled={
                 !activeMinistryId ||
                 !copyMeetingOptions.some((m) => m.hasAnyRequirements) ||
-                !copyMeetingOptions.some((m) => !m.hasAnyRequirements)
+                !hasFutureCopyTarget ||
+                events.length < 2
               }
-              onClick={() => setCopyModalOpen(true)}
+              onClick={() =>
+                setCopyModalState({
+                  open: true,
+                  sourceEventId: selectedEventIds[0] ?? null,
+                })
+              }
               className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-sm disabled:opacity-40"
             >
               <Copy className="w-4 h-4" />
-              <span className="hidden sm:inline">Copiar estructura</span>
+              <span className="hidden sm:inline">Copiar planificación</span>
             </button>
           )}
 
@@ -1457,6 +1507,26 @@ export const SupabasePlannerView: React.FC = () => {
                                     </button>
                                   </>
                                 )}
+                                {canManageRequirementsAndPublish &&
+                                  displayedRev &&
+                                  (requirementsByRevisionId[displayedRev.id]?.length ?? 0) > 0 && (
+                                    <button
+                                      type="button"
+                                      disabled={isMutating}
+                                      onClick={() =>
+                                        setCopyModalState({
+                                          open: true,
+                                          sourceEventId: event.id,
+                                          sourceRevisionMode: isEditingDraft ? 'draft' : 'published',
+                                        })
+                                      }
+                                      title="Copiar planificación hacia otra reunión"
+                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface-elevated text-[11px] hover:border-light-primary disabled:opacity-50"
+                                    >
+                                      <Copy className="w-3 h-3" />
+                                      <span>Copiar planificación</span>
+                                    </button>
+                                  )}
                               </div>
                             </div>
                           </th>
@@ -1473,7 +1543,7 @@ export const SupabasePlannerView: React.FC = () => {
                         >
                           Ninguna de las reuniones mostradas tiene funciones configuradas aún. Usa{' '}
                           <strong>Crear borrador</strong> y <strong>+ Función</strong> en cada reunión o{' '}
-                          <strong>Copiar estructura</strong>.
+                          <strong>Copiar planificación</strong>.
                         </td>
                       </tr>
                     ) : (
@@ -1649,6 +1719,25 @@ export const SupabasePlannerView: React.FC = () => {
                             </button>
                           </>
                         )}
+                        {canManageRequirementsAndPublish &&
+                          displayedRev &&
+                          (requirementsByRevisionId[displayedRev.id]?.length ?? 0) > 0 && (
+                            <button
+                              type="button"
+                              disabled={isMutating}
+                              onClick={() =>
+                                setCopyModalState({
+                                  open: true,
+                                  sourceEventId: event.id,
+                                  sourceRevisionMode: isEditingDraft ? 'draft' : 'published',
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface text-label-sm disabled:opacity-50"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Copiar planificación</span>
+                            </button>
+                          )}
                       </div>
 
                       {!displayedRev ? (
@@ -1781,17 +1870,39 @@ export const SupabasePlannerView: React.FC = () => {
         }}
       />
 
-      {/* Modal copiar estructura de funciones (sin personas) */}
-      {activeMinistryId && (
-        <CopyStructureModal
-          open={copyModalOpen}
+      {/* Modal unificado: copiar planificación entre reuniones */}
+      {activeMinistryId && currentMinistry && (
+        <CopyPlanningModal
+          open={copyModalState.open}
           ministryId={activeMinistryId}
+          ministryName={currentMinistry.name}
+          canManage={canManageRequirementsAndPublish}
           meetings={copyMeetingOptions}
-          preselectedTargetIds={selectedEventIds}
+          initialSourceEventId={copyModalState.sourceEventId}
+          initialSourceRevisionMode={copyModalState.sourceRevisionMode}
           rolesById={rolesById}
-          onClose={() => setCopyModalOpen(false)}
-          createDraft={createDraft}
-          saveRequirement={saveRequirement}
+          teamsById={teamsById}
+          profilesById={mergedProfilesById}
+          activeUserIds={copyEligibilitySets.activeUserIds}
+          ministryMemberIds={copyEligibilitySets.ministryMemberIds}
+          enabledRoleKeys={copyEligibilitySets.enabledRoleKeys}
+          teamMemberKeys={copyEligibilitySets.teamMemberKeys}
+          onClose={() => setCopyModalState({ open: false, sourceEventId: null })}
+          onReviewTarget={(targetEventId) => {
+            setRevisionViewModeByEvent((prev) => ({ ...prev, [targetEventId]: 'draft' }));
+            if (!visibleMeetings.some((m) => m.event.id === targetEventId)) {
+              setPeriodScope('meeting');
+              setSelectedMeetingId(targetEventId);
+            }
+          }}
+          onExecuteCopy={async (input) => {
+            const res = await copyPlanning(input);
+            showToast(
+              `Planificación copiada en borrador (${res.functionsCopied} función(es), ${res.serversAssigned} servidor(es) asignado(s)).`,
+              'success'
+            );
+            return res;
+          }}
         />
       )}
 

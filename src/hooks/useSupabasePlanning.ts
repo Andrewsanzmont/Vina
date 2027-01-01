@@ -6,10 +6,12 @@ import {
   assignServerViaRpc,
   createPlanningDraftViaRpc,
   discardPlanningDraftViaRpc,
+  executeCopyPlanningCopy,
   fetchSupabasePlanningBundle,
   publishPlanningViaRpc,
   removeAssignmentViaRpc,
   saveEventRequirementViaRpc,
+  type ExecuteCopyPlanningInput,
   type SupabasePlanningBundle,
 } from '../services/supabase/supabasePlanningService';
 import type { UUID } from '../types/domain';
@@ -61,6 +63,8 @@ export function useSupabasePlanning(ministryId: UUID) {
       queryClient.invalidateQueries({ queryKey: ['supabase-planning'] }),
       queryClient.invalidateQueries({ queryKey: ['supabase-events'] }),
       queryClient.invalidateQueries({ queryKey: ['supabase-event-detail'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-my-calendar'] }),
+      queryClient.invalidateQueries({ queryKey: ['supabase-replacements'] }),
       queryClient.invalidateQueries({ queryKey: ['supabase-notifications'] }),
       queryClient.invalidateQueries({ queryKey: ['supabase-notifications-unread-count'] }),
       queryClient.invalidateQueries({ queryKey: ['supabase-notifications-recent'] }),
@@ -174,6 +178,22 @@ export function useSupabasePlanning(ministryId: UUID) {
     },
   });
 
+  const copyPlanningMut = useMutation({
+    mutationFn: async (input: ExecuteCopyPlanningInput) => {
+      markSaving();
+      try {
+        const res = await executeCopyPlanningCopy(input);
+        markSaved();
+        return res;
+      } catch (err) {
+        markError(err);
+        throw err;
+      } finally {
+        await invalidatePlanningAndEvents();
+      }
+    },
+  });
+
   const verifySavedAndRefresh = useCallback(async () => {
     if (!enabled) return;
     if (
@@ -182,7 +202,8 @@ export function useSupabasePlanning(ministryId: UUID) {
       assignServerMut.isPending ||
       removeAssignmentMut.isPending ||
       discardDraftMut.isPending ||
-      publishPlanningMut.isPending
+      publishPlanningMut.isPending ||
+      copyPlanningMut.isPending
     ) {
       throw new Error('Espera a que terminen de guardarse los cambios pendientes.');
     }
@@ -194,6 +215,7 @@ export function useSupabasePlanning(ministryId: UUID) {
     markSaved();
   }, [
     assignServerMut.isPending,
+    copyPlanningMut.isPending,
     createDraftMut.isPending,
     discardDraftMut.isPending,
     enabled,
@@ -211,7 +233,8 @@ export function useSupabasePlanning(ministryId: UUID) {
     assignServerMut.isPending ||
     removeAssignmentMut.isPending ||
     discardDraftMut.isPending ||
-    publishPlanningMut.isPending;
+    publishPlanningMut.isPending ||
+    copyPlanningMut.isPending;
 
   const bundle = enabled ? query.data ?? EMPTY_PLANNING_BUNDLE : EMPTY_PLANNING_BUNDLE;
 
@@ -235,5 +258,6 @@ export function useSupabasePlanning(ministryId: UUID) {
     removeAssignment: removeAssignmentMut.mutateAsync,
     discardDraft: discardDraftMut.mutateAsync,
     publishPlanning: publishPlanningMut.mutateAsync,
+    copyPlanning: copyPlanningMut.mutateAsync,
   };
 }
