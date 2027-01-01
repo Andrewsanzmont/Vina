@@ -58,6 +58,10 @@ export function derivePlanningStatus(
   return 'unplanned';
 }
 
+export const SERVICE_CONTINUITY_WARNING_CODE = 'service_continuity';
+export const SERVICE_CONTINUITY_NOTICE =
+  'Continuidad de servicio: el servidor ya participa en la reunión anterior.';
+
 export function formatAssignmentWarningLabel(code: string): string {
   switch (code) {
     case 'monthly_overload':
@@ -66,6 +70,8 @@ export function formatAssignmentWarningLabel(code: string): string {
       return 'Semanas consecutivas de servicio';
     case 'multiple_meetings':
       return 'Múltiples reuniones en el mismo día';
+    case SERVICE_CONTINUITY_WARNING_CODE:
+      return SERVICE_CONTINUITY_NOTICE;
     default:
       return code;
   }
@@ -701,11 +707,14 @@ export interface CopyPlanningEligibilityContext {
     UUID,
     Array<{ starts_at: string; ends_at: string; is_recurring?: boolean }>
   >;
-  /** Turnos ocupados por usuario en otras reuniones/ministerios (para detectar solapes reales con llegada). */
+  /** Turnos ocupados por usuario en otras reuniones/ministerios (para detectar solapes reales con llegada y continuidad de servicio). */
   activeAssignmentsByUserId?: Record<
     UUID,
     Array<{
+      organization_id?: UUID;
       event_id: UUID;
+      event_name?: string;
+      event_starts_at?: string;
       ministry_id: UUID;
       service_role_id: UUID;
       arrival_at: string | null;
@@ -717,6 +726,10 @@ export interface CopyPlanningEligibilityContext {
   /** Pares compatibles `${roleA}::${roleB}` (simétricos). */
   compatibleRolePairs?: Set<string>;
 }
+
+export type ActiveAssignmentConflictCandidate = NonNullable<
+  CopyPlanningEligibilityContext['activeAssignmentsByUserId']
+>[UUID][number];
 
 export interface CopyPlanningSkippedSlotDetail {
   roleId: UUID;
@@ -759,6 +772,7 @@ export interface CopyPlanningPreviewRequirement {
     status: 'copy_server' | 'vacant_in_source' | 'structure_only' | 'preserve_occupied' | 'skip_ineligible' | 'skip_duplicate' | 'skip_exceeds_target_count';
     reason?: CopyPlanningServerSkipReason;
     message?: string;
+    continuityNotice?: string;
   }>;
 }
 
@@ -775,6 +789,7 @@ export interface CopyPlanningPreview {
   slotsToCreate: number;
   serversEligibleCount: number;
   serversBlockedCount: number;
+  continuityCount: number;
   sourceVacantSlotsCount: number;
   preservedOccupiedSlotsCount: number;
   filteredInactiveSourceAssignments: number;
@@ -796,6 +811,43 @@ export interface CopyPlanningExecutionResult {
   pendingSlots: number;
   warnings: CopyPlanningWarningDetail[];
   skippedDetails: CopyPlanningSkippedSlotDetail[];
+}
+
+export type CopyPlanningOutcomeKind = 'completed' | 'partial' | 'no_changes';
+
+export interface CopyPlanningOutcomeSummary {
+  kind: CopyPlanningOutcomeKind;
+  title: string;
+}
+
+export function classifyCopyPlanningOutcome(
+  result: Pick<
+    CopyPlanningExecutionResult,
+    'mode' | 'functionsCopied' | 'serversAssigned' | 'pendingSlots' | 'sourceVacantSlots' | 'skippedDetails'
+  >
+): CopyPlanningOutcomeSummary {
+  if (result.functionsCopied === 0 && result.serversAssigned === 0 && result.pendingSlots === 0) {
+    return {
+      kind: 'no_changes',
+      title: 'Sin cambios realizados.',
+    };
+  }
+  if (result.functionsCopied === 0 && result.serversAssigned === 0 && result.pendingSlots > 0) {
+    return {
+      kind: 'partial',
+      title: 'Copia parcial.',
+    };
+  }
+  if (result.pendingSlots > 0 || result.skippedDetails.length > 0) {
+    return {
+      kind: 'partial',
+      title: 'Copia parcial.',
+    };
+  }
+  return {
+    kind: 'completed',
+    title: 'Copia completada.',
+  };
 }
 
 export interface CopyPlanningRpcParams {
@@ -955,17 +1007,224 @@ export function suggestCopyTargetEvent(
   return nextAfterSource ?? eligible[0];
 }
 
-function checkLocalServerEligibility(params: {
+export function formatScheduleConflictMessage(other: {
+  event_name?: string;
+  arrival_at: string | null;
+  starts_at: string;
+  ends_at: string;
+}): string {
+  const startLocal = utcIsoToLocalSantiago(other.starts_at);
+  const endLocal = utcIsoToLocalSantiago(other.ends_at);
+  const arrivalLocal = other.arrival_at ? utcIsoToLocalSantiago(other.arrival_at) : null;
+  const label = other.event_name?.trim() ? `"${other.event_name.trim()}"` : 'otra reunión';
+  const showArrival =
+    arrivalLocal &&
+    (arrivalLocal.dateLocal !== startLocal.dateLocal || arrivalLocal.timeLocal !== startLocal.timeLocal);
+  const schedule = showArrival
+    ? `llegada ${arrivalLocal.timeLocal} · ${startLocal.timeLocal}–${endLocal.timeLocal}`
+    : `${startLocal.timeLocal}–${endLocal.timeLocal}`;
+  return `Conflicto horario con ${label} (${schedule}).`;
+}
+
+export type ShiftOverlapEvaluation =
+  | { kind: 'none' }
+  | { kind: 'compatible_role' }
+  | {
+      kind: 'service_continuity';
+      notice: string;
+      relatedEventId: UUID;
+      relatedEventName: string;
+    }
+  | {
+      kind: 'conflict';
+      message: string;
+      conflictingEventId: UUID;
+      conflictingEventName: string;
+    };
+
+/**
+ * Evalúa si un turno candidato y otro turno existente tienen conflicto real o
+ * califican para la regla de **Continuidad de servicio**:
+ *   - Mismo servidor (evaluado por quien invoca con la lista de turnos del usuario)
+ *   - Misma organización
+ *   - Mismo ministerio
+ *   - Misma función
+ *   - Reuniones distintas del mismo día en America/Santiago
+ *   - El primer servicio termina antes o exactamente cuando comienza el segundo servicio efectivo
+ *   - El único traslape corresponde al tiempo de llegada/preparación del segundo servicio
+ *   - Sin superposición entre servicios efectivos
+ *
+ * Simétrico: funciona tanto si la reunión 1 ya existe y se asigna la 2,
+ * como si la reunión 2 ya existe y se asigna la 1.
+ */
+export function evaluateShiftOverlap(params: {
+  organizationId: UUID;
+  ministryId: UUID;
+  targetEventId: UUID;
+  targetEventStartsAtIso: string;
+  roleId: UUID;
+  effectiveArrivalIso: string;
+  effectiveStartsIso: string;
+  effectiveEndsIso: string;
+  other: ActiveAssignmentConflictCandidate;
+  compatibleRolePairs?: Set<string>;
+}): ShiftOverlapEvaluation {
+  const {
+    organizationId,
+    ministryId,
+    targetEventId,
+    targetEventStartsAtIso,
+    roleId,
+    effectiveArrivalIso,
+    effectiveStartsIso,
+    effectiveEndsIso,
+    other,
+    compatibleRolePairs,
+  } = params;
+
+  // La revisión publicada del mismo evento y ministerio será reemplazada por el borrador
+  if (
+    other.revision_status === 'published' &&
+    other.event_id === targetEventId &&
+    other.ministry_id === ministryId
+  ) {
+    return { kind: 'none' };
+  }
+
+  const reqFullStartMs = Date.parse(effectiveArrivalIso);
+  const reqServiceStartMs = Date.parse(effectiveStartsIso);
+  const reqEndMs = Date.parse(effectiveEndsIso);
+
+  const otherFullStartMs = Date.parse(other.arrival_at ?? other.starts_at);
+  const otherServiceStartMs = Date.parse(other.starts_at);
+  const otherEndMs = Date.parse(other.ends_at);
+
+  if (
+    !Number.isFinite(reqFullStartMs) ||
+    !Number.isFinite(reqServiceStartMs) ||
+    !Number.isFinite(reqEndMs) ||
+    !Number.isFinite(otherFullStartMs) ||
+    !Number.isFinite(otherServiceStartMs) ||
+    !Number.isFinite(otherEndMs)
+  ) {
+    return { kind: 'none' };
+  }
+
+  // ¿Hay traslape considerando llegada/preparación?
+  const fullWindowOverlaps = otherFullStartMs < reqEndMs && otherEndMs > reqFullStartMs;
+  if (!fullWindowOverlaps) {
+    return { kind: 'none' };
+  }
+
+  // Compatibilidad explícita de roles configurada en la organización
+  if (isCompatibleRolePair(roleId, other.service_role_id, compatibleRolePairs)) {
+    return { kind: 'compatible_role' };
+  }
+
+  // Regla de continuidad de servicio entre reuniones consecutivas
+  const sameOrg = !other.organization_id || other.organization_id === organizationId;
+  const sameMinistry = other.ministry_id === ministryId;
+  const sameRole = other.service_role_id === roleId;
+  const differentEvents = other.event_id !== targetEventId;
+  const targetDayLocal = utcIsoToLocalSantiago(targetEventStartsAtIso).dateLocal;
+  const otherDayLocal = utcIsoToLocalSantiago(other.event_starts_at ?? other.starts_at).dateLocal;
+  const sameDayInSantiago = targetDayLocal === otherDayLocal;
+
+  const noEffectiveServiceOverlap =
+    otherEndMs <= reqServiceStartMs || reqEndMs <= otherServiceStartMs;
+
+  if (
+    sameOrg &&
+    sameMinistry &&
+    sameRole &&
+    differentEvents &&
+    sameDayInSantiago &&
+    noEffectiveServiceOverlap
+  ) {
+    return {
+      kind: 'service_continuity',
+      notice: SERVICE_CONTINUITY_NOTICE,
+      relatedEventId: other.event_id,
+      relatedEventName: other.event_name?.trim() || 'reunión anterior',
+    };
+  }
+
+  return {
+    kind: 'conflict',
+    message: formatScheduleConflictMessage(other),
+    conflictingEventId: other.event_id,
+    conflictingEventName: other.event_name?.trim() || 'otra reunión',
+  };
+}
+
+/**
+ * Helper reutilizable para la asignación manual (`ServerPickerModal`) y otras vistas:
+ * devuelve el aviso informativo de continuidad cuando el servidor ya participa en
+ * una reunión consecutiva bajo las condiciones válidas (y sin conflictos verdaderos).
+ */
+export function findServiceContinuityNoticeForAssignment(params: {
+  organizationId?: UUID;
+  ministryId: UUID;
+  targetEventId: UUID;
+  targetEventStartsAtIso: string;
+  roleId: UUID;
+  effectiveArrivalIso: string;
+  effectiveStartsIso: string;
+  effectiveEndsIso: string;
+  userAssignments: ActiveAssignmentConflictCandidate[];
+  compatibleRolePairs?: Set<string>;
+}): { notice: string | null; conflictMessage: string | null } {
+  const organizationId = params.organizationId ?? MAIN_ORGANIZATION_ID;
+  let notice: string | null = null;
+  for (const other of params.userAssignments) {
+    const evalRes = evaluateShiftOverlap({
+      organizationId,
+      ministryId: params.ministryId,
+      targetEventId: params.targetEventId,
+      targetEventStartsAtIso: params.targetEventStartsAtIso,
+      roleId: params.roleId,
+      effectiveArrivalIso: params.effectiveArrivalIso,
+      effectiveStartsIso: params.effectiveStartsIso,
+      effectiveEndsIso: params.effectiveEndsIso,
+      other,
+      compatibleRolePairs: params.compatibleRolePairs,
+    });
+    if (evalRes.kind === 'conflict') {
+      return { notice: null, conflictMessage: evalRes.message };
+    }
+    if (evalRes.kind === 'service_continuity') {
+      notice = evalRes.notice;
+    }
+  }
+  return { notice, conflictMessage: null };
+}
+
+export function checkLocalServerEligibility(params: {
+  organizationId?: UUID;
   userId: UUID;
   ministryId: UUID;
   targetEvent: SupabaseEventRow;
   roleId: UUID;
   teamId: UUID | null;
   effectiveArrivalIso: string;
+  effectiveStartsIso?: string;
   effectiveEndsIso: string;
   context?: CopyPlanningEligibilityContext;
-}): { ok: true } | { ok: false; reason: CopyPlanningServerSkipReason; message: string } {
-  const { userId, ministryId, targetEvent, roleId, teamId, effectiveArrivalIso, effectiveEndsIso, context } = params;
+}):
+  | { ok: true; continuityNotice?: string }
+  | { ok: false; reason: CopyPlanningServerSkipReason; message: string } {
+  const {
+    organizationId = params.targetEvent.organization_id || MAIN_ORGANIZATION_ID,
+    userId,
+    ministryId,
+    targetEvent,
+    roleId,
+    teamId,
+    effectiveArrivalIso,
+    effectiveStartsIso = targetEvent.starts_at,
+    effectiveEndsIso,
+    context,
+  } = params;
   if (!context) return { ok: true };
 
   if (context.activeUserIds && !context.activeUserIds.has(userId)) {
@@ -1000,7 +1259,7 @@ function checkLocalServerEligibility(params: {
   const reqStartMs = Date.parse(effectiveArrivalIso);
   const reqEndMs = Date.parse(effectiveEndsIso);
 
-  // Indisponibilidades registradas
+  // Indisponibilidades registradas (la continuidad de servicio NUNCA las anula)
   const unavailRanges = context.unavailableRangesByUserId?.[userId] ?? [];
   for (const av of unavailRanges) {
     const avStart = Date.parse(av.starts_at);
@@ -1022,33 +1281,36 @@ function checkLocalServerEligibility(params: {
     }
   }
 
-  // Conflictos horarios reales (incluyendo horarios de llegada y preparación)
-  // Servir en dos reuniones del mismo día SIN solape horario es válido.
+  // Conflictos horarios reales y regla de continuidad de servicio.
+  // Se evalúan TODOS los turnos para que un tercer turno incompatible siga bloqueando.
   const otherAssignments = context.activeAssignmentsByUserId?.[userId] ?? [];
+  let continuityNotice: string | undefined;
   for (const other of otherAssignments) {
-    // La revisión publicada del mismo evento+ministerio será reemplazada por el borrador
-    if (
-      other.revision_status === 'published' &&
-      other.event_id === targetEvent.id &&
-      other.ministry_id === ministryId
-    ) {
-      continue;
-    }
-    const otherStartMs = Date.parse(other.arrival_at ?? other.starts_at);
-    const otherEndMs = Date.parse(other.ends_at);
-    if (otherStartMs < reqEndMs && otherEndMs > reqStartMs) {
-      if (isCompatibleRolePair(roleId, other.service_role_id, context.compatibleRolePairs)) {
-        continue;
-      }
+    const evalRes = evaluateShiftOverlap({
+      organizationId,
+      ministryId,
+      targetEventId: targetEvent.id,
+      targetEventStartsAtIso: targetEvent.starts_at,
+      roleId,
+      effectiveArrivalIso,
+      effectiveStartsIso,
+      effectiveEndsIso,
+      other,
+      compatibleRolePairs: context.compatibleRolePairs,
+    });
+    if (evalRes.kind === 'conflict') {
       return {
         ok: false,
         reason: 'schedule_conflict',
-        message: translateCopySkipReason('schedule_conflict'),
+        message: evalRes.message,
       };
+    }
+    if (evalRes.kind === 'service_continuity') {
+      continuityNotice = evalRes.notice;
     }
   }
 
-  return { ok: true };
+  return continuityNotice ? { ok: true, continuityNotice } : { ok: true };
 }
 
 export function buildCopyPlanningPreview(input: {
@@ -1132,6 +1394,8 @@ export function buildCopyPlanningPreview(input: {
   let sourceVacantSlotsCount = 0;
   let preservedOccupiedSlotsCount = 0;
 
+  let continuityCount = 0;
+
   const previewRequirements: CopyPlanningPreviewRequirement[] = [];
 
   for (const srcReq of sourceRequirements) {
@@ -1155,13 +1419,16 @@ export function buildCopyPlanningPreview(input: {
         )
       : { arrivalAtIso: null, startsAtIso: null, endsAtIso: null };
 
+    const effectiveStartsIso =
+      (existingTargetReq ? existingTargetReq.starts_at : copiedTimes.startsAtIso) ??
+      targetEvent?.starts_at ??
+      sourceEvent.starts_at;
+
     const effectiveArrivalIso =
       (existingTargetReq ? existingTargetReq.arrival_at : copiedTimes.arrivalAtIso) ??
       targetEventMinistry?.arrival_at ??
       targetEvent?.arrival_at ??
-      (existingTargetReq ? existingTargetReq.starts_at : copiedTimes.startsAtIso) ??
-      targetEvent?.starts_at ??
-      sourceEvent.starts_at;
+      effectiveStartsIso;
 
     const effectiveEndsIso =
       (existingTargetReq ? existingTargetReq.ends_at : copiedTimes.endsAtIso) ??
@@ -1253,14 +1520,17 @@ export function buildCopyPlanningPreview(input: {
         continue;
       }
 
+      let continuityNotice: string | undefined;
       if (targetEvent) {
         const check = checkLocalServerEligibility({
+          organizationId: targetEvent.organization_id || MAIN_ORGANIZATION_ID,
           userId: srcSlot.user_id,
           ministryId,
           targetEvent,
           roleId: srcReq.service_role_id,
           teamId: existingTargetReq ? existingTargetReq.team_id : srcReq.team_id,
           effectiveArrivalIso,
+          effectiveStartsIso,
           effectiveEndsIso,
           context: eligibilityContext,
         });
@@ -1276,6 +1546,10 @@ export function buildCopyPlanningPreview(input: {
           });
           continue;
         }
+        if (check.continuityNotice) {
+          continuityNotice = check.continuityNotice;
+          continuityCount += 1;
+        }
       }
 
       occupiedUsersInReq.add(srcSlot.user_id);
@@ -1285,6 +1559,7 @@ export function buildCopyPlanningPreview(input: {
         sourceUserId: srcSlot.user_id,
         sourceUserName: userName,
         status: 'copy_server',
+        ...(continuityNotice ? { continuityNotice } : {}),
       });
     }
 
@@ -1314,6 +1589,7 @@ export function buildCopyPlanningPreview(input: {
     slotsToCreate,
     serversEligibleCount,
     serversBlockedCount,
+    continuityCount,
     sourceVacantSlotsCount,
     preservedOccupiedSlotsCount,
     filteredInactiveSourceAssignments,
@@ -1437,27 +1713,50 @@ export async function fetchCopyPlanningPreflightData(params: {
     }>;
 
     const revIds = Array.from(new Set(rawAsgs.map((a) => a.planning_revision_id).filter(Boolean)));
-    const revStatusMap = new Map<UUID, string>();
-    if (revIds.length > 0) {
-      const { data: revStatuses, error: revStatusErr } = await client
-        .from('planning_revisions')
-        .select('id, status')
-        .in('id', revIds);
-      if (!revStatusErr && Array.isArray(revStatuses)) {
-        for (const r of revStatuses as Array<{ id: UUID; status: string }>) {
-          revStatusMap.set(r.id, r.status);
-        }
+    const eventIds = Array.from(new Set(rawAsgs.map((a) => a.event_id).filter(Boolean)));
+
+    const [revRes, evRes] = await Promise.all([
+      revIds.length > 0
+        ? client
+            .from('planning_revisions')
+            .select('id, status, organization_id')
+            .in('id', revIds)
+        : Promise.resolve({ data: [], error: null }),
+      eventIds.length > 0
+        ? client
+            .from('events')
+            .select('id, name, starts_at')
+            .in('id', eventIds)
+        : Promise.resolve({ data: [], error: null }),
+    ]);
+
+    const revMap = new Map<UUID, { status: string; organization_id: UUID }>();
+    if (!revRes.error && Array.isArray(revRes.data)) {
+      for (const r of revRes.data as Array<{ id: UUID; status: string; organization_id: UUID }>) {
+        revMap.set(r.id, { status: r.status, organization_id: r.organization_id });
+      }
+    }
+
+    const evMap = new Map<UUID, { name: string; starts_at: string }>();
+    if (!evRes.error && Array.isArray(evRes.data)) {
+      for (const e of evRes.data as Array<{ id: UUID; name: string; starts_at: string }>) {
+        evMap.set(e.id, { name: e.name, starts_at: e.starts_at });
       }
     }
 
     const map: NonNullable<CopyPlanningEligibilityContext['activeAssignmentsByUserId']> = {};
     for (const a of rawAsgs) {
       if (!a.user_id) continue;
-      const revStatus = revStatusMap.get(a.planning_revision_id);
+      const revInfo = revMap.get(a.planning_revision_id);
+      const revStatus = revInfo?.status;
       if (revStatus && revStatus !== 'draft' && revStatus !== 'published') continue;
+      const evInfo = evMap.get(a.event_id);
       if (!map[a.user_id]) map[a.user_id] = [];
       map[a.user_id].push({
+        organization_id: revInfo?.organization_id,
         event_id: a.event_id,
+        event_name: evInfo?.name,
+        event_starts_at: evInfo?.starts_at,
         ministry_id: a.ministry_id,
         service_role_id: a.service_role_id,
         arrival_at: a.arrival_at,
@@ -1608,6 +1907,7 @@ export async function executeCopyPlanningCopy(
     let targetReqCount: number;
     let effectiveTeamId: UUID | null;
     let effectiveArrivalIso: string;
+    let effectiveStartsIso: string;
     let effectiveEndsIso: string;
 
     const existingReq = targetReqByKey.get(matchKey);
@@ -1616,12 +1916,12 @@ export async function executeCopyPlanningCopy(
       targetReqId = existingReq.id;
       targetReqCount = existingReq.required_count;
       effectiveTeamId = existingReq.team_id;
+      effectiveStartsIso = existingReq.starts_at ?? input.targetEvent.starts_at;
       effectiveArrivalIso =
         existingReq.arrival_at ??
         input.targetEventMinistry?.arrival_at ??
         input.targetEvent.arrival_at ??
-        existingReq.starts_at ??
-        input.targetEvent.starts_at;
+        effectiveStartsIso;
       effectiveEndsIso = existingReq.ends_at ?? input.targetEvent.ends_at;
     } else {
       const copiedTimes = computeRelativeCopiedRequirementTimes(
@@ -1645,12 +1945,12 @@ export async function executeCopyPlanningCopy(
       slotsCreated += srcReq.required_count;
       targetReqCount = srcReq.required_count;
       effectiveTeamId = srcReq.team_id;
+      effectiveStartsIso = copiedTimes.startsAtIso ?? input.targetEvent.starts_at;
       effectiveArrivalIso =
         copiedTimes.arrivalAtIso ??
         input.targetEventMinistry?.arrival_at ??
         input.targetEvent.arrival_at ??
-        copiedTimes.startsAtIso ??
-        input.targetEvent.starts_at;
+        effectiveStartsIso;
       effectiveEndsIso = copiedTimes.endsAtIso ?? input.targetEvent.ends_at;
 
       targetReqByKey.set(matchKey, {
@@ -1747,23 +2047,31 @@ export async function executeCopyPlanningCopy(
         continue;
       }
 
+      const localDiag = checkLocalServerEligibility({
+        organizationId: input.targetEvent.organization_id || MAIN_ORGANIZATION_ID,
+        userId,
+        ministryId: input.ministryId,
+        targetEvent: input.targetEvent,
+        roleId: srcReq.service_role_id,
+        teamId: effectiveTeamId,
+        effectiveArrivalIso,
+        effectiveStartsIso,
+        effectiveEndsIso,
+        context: input.eligibilityContext,
+      });
+
       const isAvailable = availableList.some((cand) => cand.user_id === userId);
       if (!isAvailable) {
-        const localDiag = checkLocalServerEligibility({
-          userId,
-          ministryId: input.ministryId,
-          targetEvent: input.targetEvent,
-          roleId: srcReq.service_role_id,
-          teamId: effectiveTeamId,
-          effectiveArrivalIso,
-          effectiveEndsIso,
-          context: input.eligibilityContext,
-        });
+        const isBackendPendingContinuity = localDiag.ok && Boolean(localDiag.continuityNotice);
         const reason: CopyPlanningServerSkipReason = localDiag.ok
-          ? 'backend_rejected'
+          ? isBackendPendingContinuity
+            ? 'schedule_conflict'
+            : 'backend_rejected'
           : localDiag.reason;
         const message = localDiag.ok
-          ? 'No elegible, indisponible o con conflicto horario según validación del servidor.'
+          ? isBackendPendingContinuity
+            ? 'Continuidad de servicio: el servidor ya participa en la reunión anterior, pero la validación actual de Supabase aún bloquea el traslape de llegada/preparación hasta aplicar la regla SQL.'
+            : 'No elegible, indisponible o con conflicto horario según validación del servidor.'
           : localDiag.message;
 
         pendingSlots += 1;
@@ -1780,25 +2088,40 @@ export async function executeCopyPlanningCopy(
         continue;
       }
 
-      // Advertencias informativas no bloqueantes (ej. doble reunión el mismo día, sobrecarga)
+      // Advertencias informativas no bloqueantes (ej. continuidad de servicio, doble reunión, sobrecarga)
+      const localContinuityCodes =
+        localDiag.ok && localDiag.continuityNotice ? [SERVICE_CONTINUITY_WARNING_CODE] : [];
       try {
         const warnRes = await deps.getAssignmentWarnings({
           requirementId: targetReqId,
           userId,
         });
-        if (warnRes.warnings.length > 0 || warnRes.same_day_meetings > 0) {
+        const mergedWarnings = Array.from(
+          new Set([...localContinuityCodes, ...warnRes.warnings])
+        );
+        if (mergedWarnings.length > 0 || warnRes.same_day_meetings > 0) {
           warnings.push({
             roleId: srcReq.service_role_id,
             roleName,
             slotNumber: slotNum,
             userId,
             userName,
-            warnings: warnRes.warnings,
+            warnings: mergedWarnings,
             sameDayMeetings: warnRes.same_day_meetings,
           });
         }
       } catch {
-        // Advertencias informativas no bloquean la copia de servidores elegibles
+        if (localContinuityCodes.length > 0) {
+          warnings.push({
+            roleId: srcReq.service_role_id,
+            roleName,
+            slotNumber: slotNum,
+            userId,
+            userName,
+            warnings: localContinuityCodes,
+            sameDayMeetings: 1,
+          });
+        }
       }
 
       try {

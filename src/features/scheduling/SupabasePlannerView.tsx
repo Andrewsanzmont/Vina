@@ -32,8 +32,10 @@ import { useSupabasePlanning } from '../../hooks/useSupabasePlanning';
 import { useSupabaseOrganizationSettingsReadOnly } from '../../hooks/useSupabaseSettings';
 import { canManageMinistry, getManageableMinistryIds, isGeneralAdmin } from '../../services/permissions';
 import {
+  classifyCopyPlanningOutcome,
   derivePlanningStatus,
   isOccupyingAssignmentStatus,
+  type ActiveAssignmentConflictCandidate,
 } from '../../services/supabase/supabasePlanningService';
 import type {
   PlanningStatus,
@@ -497,6 +499,38 @@ export const SupabasePlannerView: React.FC = () => {
     const nowMs = Date.now();
     return events.filter((ev) => ev.status === 'scheduled' && Date.parse(ev.starts_at) > nowMs).length > 0;
   }, [events]);
+
+  // Turnos activos en memoria por servidor (para avisar continuidad de servicio al asignar manualmente)
+  const existingAssignmentsByUserId = useMemo(() => {
+    const map: Record<UUID, ActiveAssignmentConflictCandidate[]> = {};
+    for (const ev of events) {
+      if (ev.status !== 'scheduled') continue;
+      const entry = revisionsByEventId[ev.id];
+      const revs = [entry?.draft, entry?.published].filter(
+        (r): r is SupabasePlanningRevisionRow => Boolean(r)
+      );
+      for (const rev of revs) {
+        const revAsgs = assignmentsByRevisionId[rev.id] ?? [];
+        for (const a of revAsgs) {
+          if (!a.user_id || !isOccupyingAssignmentStatus(a.status)) continue;
+          if (!map[a.user_id]) map[a.user_id] = [];
+          map[a.user_id].push({
+            organization_id: rev.organization_id,
+            event_id: ev.id,
+            event_name: ev.name,
+            event_starts_at: ev.starts_at,
+            ministry_id: a.ministry_id,
+            service_role_id: a.service_role_id,
+            arrival_at: a.arrival_at,
+            starts_at: a.starts_at,
+            ends_at: a.ends_at,
+            revision_status: rev.status === 'published' ? 'published' : 'draft',
+          });
+        }
+      }
+    }
+    return map;
+  }, [events, revisionsByEventId, assignmentsByRevisionId]);
 
   // Borradores publicables dentro de las reuniones del filtro de período actual
   const visibleDraftCandidates: DraftPublishCandidate[] = useMemo(() => {
@@ -1858,6 +1892,8 @@ export const SupabasePlannerView: React.FC = () => {
         activeTeams={ministryTeams}
         teamMemberships={teamMemberships}
         orgSettings={orgSettings}
+        organizationId={currentMinistry?.organization_id}
+        existingAssignmentsByUserId={existingAssignmentsByUserId}
         isMutating={isMutating}
         onClose={() => setSlotPickerTarget(null)}
         onAssign={async (input) => {
@@ -1897,9 +1933,16 @@ export const SupabasePlannerView: React.FC = () => {
           }}
           onExecuteCopy={async (input) => {
             const res = await copyPlanning(input);
+            const outcome = classifyCopyPlanningOutcome(res);
             showToast(
-              `Planificación copiada en borrador (${res.functionsCopied} función(es), ${res.serversAssigned} servidor(es) asignado(s)).`,
-              'success'
+              outcome.kind === 'no_changes'
+                ? 'Sin cambios realizados: no se agregaron nuevas funciones ni servidores.'
+                : `${outcome.title} (${res.functionsCopied} función(es), ${res.serversAssigned} servidor(es) asignado(s)${res.pendingSlots > 0 ? `, ${res.pendingSlots} pendiente(s)` : ''}).`,
+              outcome.kind === 'completed'
+                ? 'success'
+                : outcome.kind === 'partial'
+                ? 'warning'
+                : 'info'
             );
             return res;
           }}

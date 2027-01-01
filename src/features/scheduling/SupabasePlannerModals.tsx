@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Info,
   RefreshCw,
   Search,
   Send,
@@ -14,14 +15,19 @@ import {
   X,
 } from 'lucide-react';
 import {
+  SERVICE_CONTINUITY_NOTICE,
+  SERVICE_CONTINUITY_WARNING_CODE,
   buildCopyPlanningPreview,
+  classifyCopyPlanningOutcome,
   computePublishPreviewSummary,
   fetchCopyPlanningPreflightData,
+  findServiceContinuityNoticeForAssignment,
   formatAssignmentWarningLabel,
   getAssignmentWarningsViaRpc,
   getAvailableServersViaRpc,
   isOccupyingAssignmentStatus,
   suggestCopyTargetEvent,
+  type ActiveAssignmentConflictCandidate,
   type CopyPlanningEligibilityContext,
   type CopyPlanningExecutionResult,
   type CopyPlanningMergeStrategy,
@@ -503,6 +509,8 @@ interface ServerPickerModalProps {
   activeTeams: SupabaseTeamRow[];
   teamMemberships: SupabaseTeamMembershipRow[];
   orgSettings?: NormalizedOrganizationSettings;
+  organizationId?: UUID;
+  existingAssignmentsByUserId?: Record<UUID, ActiveAssignmentConflictCandidate[]>;
   isMutating: boolean;
   onClose: () => void;
   onAssign: (input: { requirementId: UUID; userId: UUID; slotNumber: number }) => Promise<void>;
@@ -514,6 +522,8 @@ export const ServerPickerModal: React.FC<ServerPickerModalProps> = ({
   activeTeams,
   teamMemberships,
   orgSettings,
+  organizationId,
+  existingAssignmentsByUserId,
   isMutating,
   onClose,
   onAssign,
@@ -595,9 +605,36 @@ export const ServerPickerModal: React.FC<ServerPickerModalProps> = ({
 
   const eventStart = utcIsoToLocalSantiago(target.event.starts_at);
   const eventEnd = utcIsoToLocalSantiago(target.event.ends_at);
-  const effectiveArrival = target.requirement.arrival_at ?? target.eventMinistry?.arrival_at ?? target.event.arrival_at;
   const effectiveStarts = target.requirement.starts_at ?? target.event.starts_at;
+  const effectiveArrival =
+    target.requirement.arrival_at ??
+    target.eventMinistry?.arrival_at ??
+    target.event.arrival_at ??
+    effectiveStarts;
   const effectiveEnds = target.requirement.ends_at ?? target.event.ends_at;
+
+  const localContinuityCheck =
+    selectedCandidate && existingAssignmentsByUserId
+      ? findServiceContinuityNoticeForAssignment({
+          organizationId: organizationId ?? target.event.organization_id,
+          ministryId: target.requirement.ministry_id,
+          targetEventId: target.event.id,
+          targetEventStartsAtIso: target.event.starts_at,
+          roleId: target.requirement.service_role_id,
+          effectiveArrivalIso: effectiveArrival,
+          effectiveStartsIso: effectiveStarts,
+          effectiveEndsIso: effectiveEnds,
+          userAssignments: existingAssignmentsByUserId[selectedCandidate.user_id] ?? [],
+        })
+      : { notice: null, conflictMessage: null };
+
+  const backendContinuityNotice = warningsResult?.warnings.includes(SERVICE_CONTINUITY_WARNING_CODE)
+    ? SERVICE_CONTINUITY_NOTICE
+    : null;
+  const continuityNotice = backendContinuityNotice ?? localContinuityCheck.notice;
+  const overloadWarnings = (warningsResult?.warnings ?? []).filter(
+    (w) => w !== SERVICE_CONTINUITY_WARNING_CODE
+  );
 
   const handleSelectCandidate = async (candidate: SupabaseAvailableServerRow) => {
     setActionError(null);
@@ -772,14 +809,24 @@ export const ServerPickerModal: React.FC<ServerPickerModalProps> = ({
                     </div>
                   </div>
 
-                  {warningsResult.warnings.length > 0 ? (
+                  {continuityNotice && (
+                    <div
+                      role="status"
+                      className="rounded-lg border border-light-primary/40 bg-light-primary-container/25 dark:bg-dark-primary-container/25 p-gutter-sm flex items-start gap-2 text-label-md text-light-on-surface dark:text-dark-on-surface"
+                    >
+                      <Info className="w-4 h-4 text-light-primary shrink-0 mt-0.5" />
+                      <span>{continuityNotice}</span>
+                    </div>
+                  )}
+
+                  {overloadWarnings.length > 0 ? (
                     <div className="rounded-lg border border-light-warning bg-light-warning-container/30 dark:bg-dark-warning-container/30 p-gutter-sm flex flex-col gap-1">
                       <p className="font-label text-label-md text-light-on-warning-container dark:text-dark-on-warning-container flex items-center gap-1.5">
                         <AlertTriangle className="w-4 h-4 text-light-warning shrink-0" />
                         <span>Advertencia informativa de sobrecarga (no bloqueante)</span>
                       </p>
                       <ul className="list-disc list-inside text-label-md text-light-on-warning-container dark:text-dark-on-warning-container">
-                        {warningsResult.warnings.map((w, idx) => (
+                        {overloadWarnings.map((w, idx) => (
                           <li key={`${w}-${idx}`}>{formatAssignmentWarningLabel(w)}</li>
                         ))}
                       </ul>
@@ -1327,18 +1374,66 @@ export const CopyPlanningModal: React.FC<CopyPlanningModalProps> = ({
         </div>
 
         {/* Vista de resultado */}
-        {result ? (
+        {result ? (() => {
+          const outcome = classifyCopyPlanningOutcome(result);
+          const continuityWarnings = result.warnings.filter((w) =>
+            w.warnings.includes(SERVICE_CONTINUITY_WARNING_CODE)
+          );
+          const otherWarnings = result.warnings
+            .map((w) => ({
+              ...w,
+              warnings: w.warnings.filter((code) => code !== SERVICE_CONTINUITY_WARNING_CODE),
+            }))
+            .filter((w) => w.warnings.length > 0 || w.sameDayMeetings > 0);
+          const bannerClasses =
+            outcome.kind === 'completed'
+              ? 'border-light-success bg-light-success-container/25 dark:bg-dark-success-container/25'
+              : outcome.kind === 'partial'
+              ? 'border-light-warning bg-light-warning-container/25 dark:bg-dark-warning-container/25'
+              : 'border-light-outline-strong dark:border-dark-outline-strong bg-light-surface-subtle/60 dark:bg-dark-surface/60';
+          const titleClasses =
+            outcome.kind === 'completed'
+              ? 'text-light-success dark:text-dark-success'
+              : outcome.kind === 'partial'
+              ? 'text-light-on-warning-container dark:text-dark-on-warning-container'
+              : 'text-light-on-surface dark:text-dark-on-surface';
+
+          return (
           <div className="flex flex-col gap-gutter-md">
-            <div className="rounded-xl border border-light-success bg-light-success-container/25 dark:bg-dark-success-container/25 p-gutter-md flex flex-col gap-2">
-              <div className="flex items-center gap-2 text-light-success dark:text-dark-success font-title text-title-md">
-                <CheckCircle2 className="w-5 h-5 shrink-0" />
-                <span>Planificación copiada correctamente.</span>
+            <div className={`rounded-xl border p-gutter-md flex flex-col gap-2 ${bannerClasses}`}>
+              <div className={`flex items-center gap-2 font-title text-title-md ${titleClasses}`}>
+                {outcome.kind === 'completed' ? (
+                  <CheckCircle2 className="w-5 h-5 shrink-0" />
+                ) : outcome.kind === 'partial' ? (
+                  <AlertTriangle className="w-5 h-5 text-light-warning shrink-0" />
+                ) : (
+                  <Info className="w-5 h-5 text-light-on-surface-muted shrink-0" />
+                )}
+                <span>{outcome.title}</span>
               </div>
               <p className="text-body-md text-light-on-surface dark:text-dark-on-surface">
-                El borrador quedó listo para revisar y editar en{' '}
-                <strong>{targetOption?.event.name ?? 'la reunión de destino'}</strong>
-                {targetStartLocal ? ` (${formatDateShortEs(targetStartLocal.dateLocal)} · ${targetStartLocal.timeLocal})` : ''}.
-                No se publicó ni se enviaron correos.
+                {outcome.kind === 'no_changes' ? (
+                  <>
+                    No se agregaron nuevas funciones ni servidores en{' '}
+                    <strong>{targetOption?.event.name ?? 'la reunión de destino'}</strong>
+                    {targetStartLocal ? ` (${formatDateShortEs(targetStartLocal.dateLocal)} · ${targetStartLocal.timeLocal})` : ''}.
+                    La planificación existente se mantuvo sin modificaciones.
+                  </>
+                ) : outcome.kind === 'partial' ? (
+                  <>
+                    El borrador se actualizó parcialmente en{' '}
+                    <strong>{targetOption?.event.name ?? 'la reunión de destino'}</strong>
+                    {targetStartLocal ? ` (${formatDateShortEs(targetStartLocal.dateLocal)} · ${targetStartLocal.timeLocal})` : ''}.
+                    Revisa los cupos pendientes abajo. No se publicó ni se enviaron correos.
+                  </>
+                ) : (
+                  <>
+                    El borrador quedó listo para revisar y editar en{' '}
+                    <strong>{targetOption?.event.name ?? 'la reunión de destino'}</strong>
+                    {targetStartLocal ? ` (${formatDateShortEs(targetStartLocal.dateLocal)} · ${targetStartLocal.timeLocal})` : ''}.
+                    No se publicó ni se enviaron correos.
+                  </>
+                )}
               </p>
               <ul className="list-disc list-inside text-body-md space-y-0.5 tabular-nums">
                 <li>
@@ -1375,6 +1470,25 @@ export const CopyPlanningModal: React.FC<CopyPlanningModalProps> = ({
               </ul>
             </div>
 
+            {continuityWarnings.length > 0 && (
+              <div
+                role="status"
+                className="rounded-lg border border-light-primary/40 bg-light-primary-container/20 dark:bg-dark-primary-container/20 p-gutter-sm flex flex-col gap-1"
+              >
+                <p className="font-label text-label-md flex items-center gap-1.5 text-light-on-surface dark:text-dark-on-surface">
+                  <Info className="w-4 h-4 text-light-primary shrink-0" />
+                  <span>{SERVICE_CONTINUITY_NOTICE}</span>
+                </p>
+                <ul className="max-h-28 overflow-y-auto text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted space-y-0.5">
+                  {continuityWarnings.map((w, idx) => (
+                    <li key={`cont-${w.userId}-${w.roleId}-${idx}`}>
+                      <strong>{w.userName}</strong> ({w.roleName} · Cupo #{w.slotNumber})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             {result.skippedDetails.length > 0 && (
               <div className="rounded-lg border border-light-warning bg-light-warning-container/20 dark:bg-dark-warning-container/20 p-gutter-sm flex flex-col gap-1.5">
                 <p className="font-label text-label-md flex items-center gap-1.5 text-light-on-warning-container dark:text-dark-on-warning-container">
@@ -1397,13 +1511,13 @@ export const CopyPlanningModal: React.FC<CopyPlanningModalProps> = ({
               </div>
             )}
 
-            {result.warnings.length > 0 && (
+            {otherWarnings.length > 0 && (
               <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/60 dark:bg-dark-surface/60 p-gutter-sm flex flex-col gap-1">
                 <p className="font-label text-label-md">
                   Advertencias informativas (no bloqueantes)
                 </p>
                 <ul className="max-h-32 overflow-y-auto text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted space-y-1">
-                  {result.warnings.map((w, idx) => (
+                  {otherWarnings.map((w, idx) => (
                     <li key={`${w.userId}-${w.roleId}-${idx}`}>
                       <strong>{w.userName}</strong> ({w.roleName} #{w.slotNumber}):{' '}
                       {w.warnings.length > 0
@@ -1436,7 +1550,8 @@ export const CopyPlanningModal: React.FC<CopyPlanningModalProps> = ({
               </button>
             </div>
           </div>
-        ) : (
+          );
+        })() : (
           <>
             {execError && (
               <div
@@ -1727,12 +1842,28 @@ export const CopyPlanningModal: React.FC<CopyPlanningModalProps> = ({
                   </div>
                 )}
 
+                {preview.continuityCount > 0 && (
+                  <div
+                    role="status"
+                    className="rounded border border-light-primary/40 bg-light-primary-container/20 dark:bg-dark-primary-container/20 px-gutter-sm py-1.5 text-label-sm flex items-start gap-1.5 text-light-on-surface dark:text-dark-on-surface"
+                  >
+                    <Info className="w-4 h-4 text-light-primary shrink-0 mt-0.5" />
+                    <span>
+                      {SERVICE_CONTINUITY_NOTICE} ({preview.continuityCount} cupo
+                      {preview.continuityCount === 1 ? '' : 's'} con continuidad permitida).
+                    </span>
+                  </div>
+                )}
+
                 <div className="max-h-44 overflow-y-auto divide-y divide-light-outline dark:divide-dark-outline rounded border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface">
                   {preview.requirements.map((item) => {
                     const customArr =
                       item.hasCustomTimes && item.copiedTimes.arrivalAtIso
                         ? utcIsoToLocalSantiago(item.copiedTimes.arrivalAtIso).timeLocal
                         : null;
+                    const conflictDetails = item.slots.filter(
+                      (s) => s.status === 'skip_ineligible' && s.message
+                    );
                     return (
                       <div key={item.sourceRequirement.id} className="px-gutter-sm py-1.5 flex flex-col gap-0.5 text-label-sm">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1747,32 +1878,42 @@ export const CopyPlanningModal: React.FC<CopyPlanningModalProps> = ({
                           </span>
                         </div>
                         {mode === 'structure_and_servers' && (
-                          <div className="flex flex-wrap gap-1 pt-0.5">
-                            {item.slots.map((slot) => {
-                              const tone =
-                                slot.status === 'copy_server'
-                                  ? 'text-light-success dark:text-dark-success'
-                                  : slot.status === 'skip_ineligible' || slot.status === 'skip_duplicate'
-                                  ? 'text-light-error'
-                                  : 'text-light-on-surface-muted';
-                              return (
-                                <span
-                                  key={`${item.sourceRequirement.id}-s-${slot.slotNumber}`}
-                                  title={slot.message ?? ''}
-                                  className={`px-1.5 py-0.5 rounded border border-light-outline dark:border-dark-outline ${tone}`}
-                                >
-                                  #{slot.slotNumber}{' '}
-                                  {slot.status === 'copy_server'
-                                    ? slot.sourceUserName
-                                    : slot.status === 'preserve_occupied'
-                                    ? `Conserva: ${slot.sourceUserName}`
+                          <>
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {item.slots.map((slot) => {
+                                const tone =
+                                  slot.status === 'copy_server'
+                                    ? 'text-light-success dark:text-dark-success'
                                     : slot.status === 'skip_ineligible' || slot.status === 'skip_duplicate'
-                                    ? `${slot.sourceUserName ?? 'Omitido'} (${slot.reason === 'unavailable' ? 'Indisponible' : slot.reason === 'schedule_conflict' ? 'Conflicto' : 'No elegible'})`
-                                    : 'Vacante'}
-                                </span>
-                              );
-                            })}
-                          </div>
+                                    ? 'text-light-error'
+                                    : 'text-light-on-surface-muted';
+                                return (
+                                  <span
+                                    key={`${item.sourceRequirement.id}-s-${slot.slotNumber}`}
+                                    title={slot.continuityNotice ?? slot.message ?? ''}
+                                    className={`px-1.5 py-0.5 rounded border border-light-outline dark:border-dark-outline ${tone}`}
+                                  >
+                                    #{slot.slotNumber}{' '}
+                                    {slot.status === 'copy_server'
+                                      ? `${slot.sourceUserName}${slot.continuityNotice ? ' · Continuidad' : ''}`
+                                      : slot.status === 'preserve_occupied'
+                                      ? `Conserva: ${slot.sourceUserName}`
+                                      : slot.status === 'skip_ineligible' || slot.status === 'skip_duplicate'
+                                      ? `${slot.sourceUserName ?? 'Omitido'} (${slot.reason === 'unavailable' ? 'Indisponible' : slot.reason === 'schedule_conflict' ? 'Conflicto' : 'No elegible'})`
+                                      : 'Vacante'}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                            {conflictDetails.map((slot) => (
+                              <p
+                                key={`${item.sourceRequirement.id}-msg-${slot.slotNumber}`}
+                                className="text-label-sm text-light-error/90 pl-1"
+                              >
+                                #{slot.slotNumber} {slot.sourceUserName}: {slot.message}
+                              </p>
+                            ))}
+                          </>
                         )}
                       </div>
                     );
