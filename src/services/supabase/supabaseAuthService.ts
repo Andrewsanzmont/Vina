@@ -481,7 +481,7 @@ export async function loadAuthenticatedUserState(
   if (membershipStatus === 'active') {
     const { data: permRows, error: permError } = await client
       .from('permission_assignments')
-      .select('id, organization_id, user_id, ministry_id, team_id, permission, created_at')
+      .select('id, organization_id, user_id, ministry_id, area_id, team_id, permission, created_at')
       .eq('organization_id', MAIN_ORGANIZATION_ID)
       .eq('user_id', user.id);
 
@@ -499,6 +499,7 @@ export async function loadAuthenticatedUserState(
       profile_id: row.user_id,
       role: row.permission,
       ministry_id: row.ministry_id,
+      area_id: row.area_id ?? null,
       team_id: row.team_id,
       created_at: row.created_at,
     }));

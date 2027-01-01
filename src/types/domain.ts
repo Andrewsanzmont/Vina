@@ -9,6 +9,7 @@ export type PermissionRoleType =
   | 'general_admin'
   | 'organization_admin'
   | 'ministry_leader'
+  | 'area_leader'
   | 'team_leader'
   | 'server';
 
@@ -132,6 +133,7 @@ export interface SupabaseOrganizationMembershipRow {
 export type SupabasePermissionType =
   | 'organization_admin'
   | 'ministry_leader'
+  | 'area_leader'
   | 'team_leader';
 
 export interface SupabasePermissionAssignmentRow {
@@ -139,6 +141,7 @@ export interface SupabasePermissionAssignmentRow {
   organization_id: UUID;
   user_id: UUID;
   ministry_id: UUID | null;
+  area_id?: UUID | null;
   team_id: UUID | null;
   permission: SupabasePermissionType;
   created_at: string;
@@ -195,6 +198,15 @@ export interface SupabaseMinistryMembershipRow {
   user_id: UUID;
   status: SupabaseMinistryStatus;
   created_at: string;
+}
+
+export interface SupabaseMinistryAreaMembershipRow {
+  ministry_id: UUID;
+  area_id: UUID;
+  user_id: UUID;
+  status: SupabaseMinistryStatus;
+  created_at: string;
+  updated_at?: string;
 }
 
 export interface SupabaseTeamMembershipRow {
@@ -300,6 +312,7 @@ export interface SupabasePlanningRevisionRow {
   organization_id: UUID;
   event_id: UUID;
   ministry_id: UUID;
+  area_id?: UUID | null;
   version: number;
   status: SupabasePlanningRevisionStatus;
   publication_batch_id: UUID | null;
@@ -613,6 +626,7 @@ export interface PermissionAssignment {
   profile_id: UUID;
   role: PermissionRoleType;
   ministry_id?: UUID | null;
+  area_id?: UUID | null;
   team_id?: UUID | null;
   can_publish?: boolean; // Delegación explícita para Jefes de equipo
   granted_by?: UUID | null;

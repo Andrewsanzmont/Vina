@@ -145,6 +145,18 @@ export function buildCreatePlanningDraftRpcParams(input: {
   };
 }
 
+export function buildCreateAreaPlanningDraftRpcParams(input: {
+  eventId: UUID;
+  ministryId: UUID;
+  areaId: UUID | null;
+}) {
+  return {
+    p_event_id: input.eventId,
+    p_ministry_id: input.ministryId,
+    p_area_id: input.areaId,
+  };
+}
+
 export function buildSaveEventRequirementRpcParams(input: {
   revisionId: UUID;
   roleId: UUID;
@@ -555,12 +567,23 @@ export async function fetchSupabasePlanningBundle(params: {
 export async function createPlanningDraftViaRpc(input: {
   eventId: UUID;
   ministryId: UUID;
+  areaId?: UUID | null;
 }): Promise<UUID> {
   const client = getSupabaseClient();
-  const { data, error } = await client.rpc(
-    'vc_create_planning_draft',
-    buildCreatePlanningDraftRpcParams(input)
-  );
+  const { data, error } =
+    input.areaId !== undefined
+      ? await client.rpc(
+          'vc_create_area_planning_draft',
+          buildCreateAreaPlanningDraftRpcParams({
+            eventId: input.eventId,
+            ministryId: input.ministryId,
+            areaId: input.areaId,
+          })
+        )
+      : await client.rpc(
+          'vc_create_planning_draft',
+          buildCreatePlanningDraftRpcParams(input)
+        );
   if (error) {
     throw new Error(translateSupabasePlanningError(error.message));
   }
@@ -1600,6 +1623,7 @@ export function buildCopyPlanningPreview(input: {
 export async function fetchCopyPlanningTargetState(params: {
   eventId: UUID;
   ministryId: UUID;
+  areaId?: UUID | null;
   organizationId?: UUID;
 }): Promise<{
   draftRevision: SupabasePlanningRevisionRow | null;
@@ -1609,14 +1633,23 @@ export async function fetchCopyPlanningTargetState(params: {
   const client = getSupabaseClient();
   const organizationId = params.organizationId ?? MAIN_ORGANIZATION_ID;
 
-  const { data: revData, error: revErr } = await client
+  let query = client
     .from('planning_revisions')
     .select(PLANNING_REVISION_SELECT_COLUMNS)
     .eq('organization_id', organizationId)
     .eq('event_id', params.eventId)
     .eq('ministry_id', params.ministryId)
-    .eq('status', 'draft')
-    .maybeSingle();
+    .eq('status', 'draft');
+
+  if (params.areaId === null) {
+    query = query.is('area_id', null);
+  } else if (typeof params.areaId === 'string') {
+    query = query.eq('area_id', params.areaId);
+  } else {
+    query = query.is('area_id', null);
+  }
+
+  const { data: revData, error: revErr } = await query.maybeSingle();
 
   if (revErr) {
     throw new Error(translateSupabasePlanningError(revErr.message));
@@ -1773,6 +1806,7 @@ export async function fetchCopyPlanningPreflightData(params: {
 
 export interface ExecuteCopyPlanningInput {
   ministryId: UUID;
+  targetAreaId?: UUID | null;
   canManage: boolean;
   sourceEvent: SupabaseEventRow;
   sourceRevisionId: UUID;
@@ -1794,10 +1828,11 @@ export interface ExecuteCopyPlanningInput {
 }
 
 export interface ExecuteCopyPlanningDeps {
-  createDraft: (input: { eventId: UUID; ministryId: UUID }) => Promise<UUID>;
+  createDraft: (input: { eventId: UUID; ministryId: UUID; areaId?: UUID | null }) => Promise<UUID>;
   fetchTargetState: (input: {
     eventId: UUID;
     ministryId: UUID;
+    areaId?: UUID | null;
   }) => Promise<{
     draftRevision: SupabasePlanningRevisionRow | null;
     requirements: SupabaseEventRequirementRow[];
@@ -1870,6 +1905,7 @@ export async function executeCopyPlanningCopy(
     draftRevisionId = await deps.createDraft({
       eventId: input.targetEvent.id,
       ministryId: input.ministryId,
+      ...(input.targetAreaId !== undefined ? { areaId: input.targetAreaId } : {}),
     });
   }
 
@@ -1878,8 +1914,16 @@ export async function executeCopyPlanningCopy(
   const targetState = await deps.fetchTargetState({
     eventId: input.targetEvent.id,
     ministryId: input.ministryId,
+    ...(input.targetAreaId !== undefined ? { areaId: input.targetAreaId } : {}),
   });
-  const effectiveDraftId = targetState.draftRevision?.id ?? draftRevisionId;
+  const verifiedDraft = targetState.draftRevision;
+  if (!verifiedDraft || verifiedDraft.status !== 'draft' ||
+      verifiedDraft.id !== draftRevisionId || verifiedDraft.event_id !== input.targetEvent.id ||
+      verifiedDraft.ministry_id !== input.ministryId ||
+      (verifiedDraft.area_id ?? null) !== (input.targetAreaId ?? null)) {
+    throw new Error('El borrador de destino cambió o no corresponde a la subárea seleccionada. Actualiza la planificación.');
+  }
+  const effectiveDraftId = verifiedDraft.id;
 
   const targetReqByKey = new Map<string, SupabaseEventRequirementRow>();
   for (const r of targetState.requirements) {

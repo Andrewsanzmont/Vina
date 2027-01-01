@@ -39,6 +39,8 @@ export function formatSupabasePermissionLabel(permission: SupabasePermissionType
       return 'Administrador general';
     case 'ministry_leader':
       return 'Líder de ministerio';
+    case 'area_leader':
+      return 'Líder de subárea';
     case 'team_leader':
       return 'Jefe de equipo';
   }
@@ -146,7 +148,7 @@ export async function fetchOrganizationUsersFromSupabase(
       .in('user_id', userIds),
     client
       .from('permission_assignments')
-      .select('id, organization_id, user_id, ministry_id, team_id, permission, created_at')
+      .select('id, organization_id, user_id, ministry_id, area_id, team_id, permission, created_at')
       .eq('organization_id', organizationId)
       .in('user_id', userIds),
   ]);

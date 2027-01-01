@@ -70,6 +70,7 @@ interface RequirementEditorModalProps {
   activeRoles: SupabaseServiceRoleRow[];
   areas: { id: UUID; name: string }[];
   draftMinistry: { id: UUID; name: string };
+  draftAreaId?: UUID | null;
   roleMinistries: {
     id: UUID;
     name: string;
@@ -102,6 +103,7 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
   activeRoles,
   areas,
   draftMinistry,
+  draftAreaId,
   roleMinistries,
   onCreateRole,
   activeTeams,
@@ -120,10 +122,11 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [roleName, setRoleName] = useState('');
-  const [areaId, setAreaId] = useState('');
+  const [chosenArea, setAreaId] = useState('');
   const [targetId, setTargetId] = useState(draftMinistry.id);
   const target = roleMinistries.find((m) => m.id === targetId);
   const inDraft = targetId === draftMinistry.id;
+  const areaId = inDraft ? draftAreaId ?? '' : chosenArea;
   const [otherRole, setOtherRole] = useState<string | null>(null);
   const [created, setCreated] = useState<SupabaseServiceRoleRow | null>(null);
   const options = created && !activeRoles.some((r) => r.id === created.id)
@@ -335,7 +338,7 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
             </label>
             <label className="flex flex-col gap-1">
               Subárea (opcional)
-              <select value={areaId} disabled={creating} onChange={(e) => setAreaId(e.target.value)}
+              <select value={areaId} disabled={creating || inDraft} onChange={(e) => setAreaId(e.target.value)}
                 className="rounded border bg-light-surface dark:bg-dark-surface px-2 py-2">
                 <option value="">Sin subárea asociada</option>
                 {target?.areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}

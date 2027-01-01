@@ -12,6 +12,8 @@ import {
   createSupabaseTeam,
   fetchSupabaseMinistriesBundle,
   resolveSupabaseJoinRequest,
+  setSupabaseAreaLeader,
+  setSupabaseAreaMember,
   setSupabaseMinistryLeader,
   setSupabaseTeamLeader,
   setSupabaseTeamMember,
@@ -31,6 +33,7 @@ export const SUPABASE_MINISTRIES_QUERY_KEY = ['supabase-ministries', MAIN_ORGANI
 const EMPTY_BUNDLE: SupabaseMinistriesBundle = {
   ministries: [],
   areas: [],
+  areaMemberships: [],
   teams: [],
   serviceRoles: [],
   ministryMemberships: [],
@@ -122,6 +125,16 @@ export function useSupabaseMinistries() {
   const setMinistryLeaderMut = useMutation({
     mutationFn: setSupabaseMinistryLeader,
     onSuccess: () => invalidateMinistries({ includePermissionsAndUsers: true }),
+  });
+
+  const setAreaLeaderMut = useMutation({
+    mutationFn: setSupabaseAreaLeader,
+    onSuccess: () => invalidateMinistries({ includePermissionsAndUsers: true }),
+  });
+
+  const setAreaMemberMut = useMutation({
+    mutationFn: setSupabaseAreaMember,
+    onSuccess: () => invalidateMinistries(),
   });
 
   const setTeamLeaderMut = useMutation({
@@ -261,6 +274,8 @@ export function useSupabaseMinistries() {
     createRoleMut.isPending ||
     updateRoleMut.isPending ||
     setMinistryLeaderMut.isPending ||
+    setAreaLeaderMut.isPending ||
+    setAreaMemberMut.isPending ||
     setTeamLeaderMut.isPending ||
     addMemberMut.isPending ||
     archiveMemberMut.isPending ||
@@ -275,6 +290,7 @@ export function useSupabaseMinistries() {
     isSupabaseMinistries,
     ministries: bundle.ministries,
     areas: bundle.areas,
+    areaMemberships: bundle.areaMemberships,
     teams: bundle.teams,
     serviceRoles: bundle.serviceRoles,
     ministryMemberships: bundle.ministryMemberships,
@@ -318,6 +334,8 @@ export function useSupabaseMinistries() {
       status?: SupabaseMinistryStatus;
     }) => updateRoleMut.mutateAsync(params),
     setMinistryLeader: setMinistryLeaderMut.mutateAsync,
+    setAreaLeader: setAreaLeaderMut.mutateAsync,
+    setAreaMember: setAreaMemberMut.mutateAsync,
     setTeamLeader: setTeamLeaderMut.mutateAsync,
     addMember: addMemberMut.mutateAsync,
     archiveMember: archiveMemberMut.mutateAsync,

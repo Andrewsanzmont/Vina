@@ -64,6 +64,81 @@ export function canManageMinistry(
   );
 }
 
+export function isAreaLeader(
+  profile: Profile | null | undefined,
+  permissions: PermissionAssignment[],
+  ministryId: UUID,
+  areaId: UUID | null | undefined
+): boolean {
+  if (!isValidatedActive(profile) || !profile || !areaId) return false;
+  return permissions.some(
+    (p) =>
+      p.profile_id === profile.id &&
+      p.role === 'area_leader' &&
+      p.ministry_id === ministryId &&
+      p.area_id === areaId
+  );
+}
+
+export function canManageArea(
+  profile: Profile | null | undefined,
+  permissions: PermissionAssignment[],
+  ministryId: UUID,
+  areaId: UUID | null | undefined
+): boolean {
+  if (!isValidatedActive(profile) || !profile) return false;
+  if (canManageMinistry(profile, permissions, ministryId)) return true;
+  return isAreaLeader(profile, permissions, ministryId, areaId);
+}
+
+export function canManageMinistryScope(
+  profile: Profile | null | undefined,
+  permissions: PermissionAssignment[],
+  ministryId: UUID,
+  areaId?: UUID | null
+): boolean {
+  if (!isValidatedActive(profile) || !profile) return false;
+  if (canManageMinistry(profile, permissions, ministryId)) return true;
+  if (!areaId) return false;
+  return isAreaLeader(profile, permissions, ministryId, areaId);
+}
+
+export function canManageAnyArea(
+  profile: Profile | null | undefined,
+  permissions: PermissionAssignment[],
+  ministryId: UUID
+): boolean {
+  if (!isValidatedActive(profile) || !profile) return false;
+  if (canManageMinistry(profile, permissions, ministryId)) return true;
+  return permissions.some(
+    (p) =>
+      p.profile_id === profile.id &&
+      p.role === 'area_leader' &&
+      p.ministry_id === ministryId &&
+      Boolean(p.area_id)
+  );
+}
+
+export function getManageableAreaIds(
+  profile: Profile | null | undefined,
+  permissions: PermissionAssignment[],
+  ministryId: UUID
+): UUID[] {
+  if (!isValidatedActive(profile) || !profile) return [];
+  const set = new Set<UUID>();
+  for (const p of permissions) {
+    if (
+      p.profile_id === profile.id &&
+      p.role === 'area_leader' &&
+      p.ministry_id === ministryId &&
+      p.area_id
+    ) {
+      set.add(p.area_id);
+    }
+  }
+  return Array.from(set);
+}
+
 export function canManageTeam(
   profile: Profile | null | undefined,
   permissions: PermissionAssignment[],
@@ -93,10 +168,11 @@ export function canAssignServer(
   profile: Profile | null | undefined,
   permissions: PermissionAssignment[],
   ministryId: UUID,
-  teamId?: UUID | null
+  teamId?: UUID | null,
+  areaId?: UUID | null
 ): boolean {
   if (!isValidatedActive(profile) || !profile) return false;
-  if (canManageMinistry(profile, permissions, ministryId)) return true;
+  if (canManageMinistryScope(profile, permissions, ministryId, areaId)) return true;
   if (teamId) {
     return canManageTeam(profile, permissions, ministryId, teamId);
   }
@@ -113,10 +189,11 @@ export function canPublishPlanning(
   profile: Profile | null | undefined,
   permissions: PermissionAssignment[],
   ministryId: UUID,
-  teamId?: UUID | null
+  teamId?: UUID | null,
+  areaId?: UUID | null
 ): boolean {
   if (!isValidatedActive(profile) || !profile) return false;
-  if (canManageMinistry(profile, permissions, ministryId)) return true;
+  if (canManageMinistryScope(profile, permissions, ministryId, areaId)) return true;
   // Jefe de equipo NO puede publicar por defecto salvo delegación explícita can_publish: true
   return permissions.some(
     (p) =>
@@ -142,9 +219,10 @@ export function canManageUsers(
 export function canApproveReplacement(
   profile: Profile | null | undefined,
   permissions: PermissionAssignment[],
-  ministryId: UUID
+  ministryId: UUID,
+  areaId?: UUID | null
 ): boolean {
-  return canManageMinistry(profile, permissions, ministryId);
+  return canManageMinistryScope(profile, permissions, ministryId, areaId);
 }
 
 export function getManageableMinistryIds(
@@ -158,7 +236,7 @@ export function getManageableMinistryIds(
   for (const p of permissions) {
     if (
       p.profile_id === profile.id &&
-      (p.role === 'ministry_leader' || p.role === 'team_leader') &&
+      (p.role === 'ministry_leader' || p.role === 'area_leader' || p.role === 'team_leader') &&
       p.ministry_id
     ) {
       set.add(p.ministry_id);
@@ -185,6 +263,9 @@ export function getUserRoleSummaryLabels(
         break;
       case 'ministry_leader':
         labels.add('Líder de ministerio');
+        break;
+      case 'area_leader':
+        labels.add('Líder de subárea');
         break;
       case 'team_leader':
         labels.add('Jefe de equipo');

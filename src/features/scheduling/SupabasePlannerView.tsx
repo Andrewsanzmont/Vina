@@ -30,7 +30,12 @@ import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
 import { useSupabasePlanning } from '../../hooks/useSupabasePlanning';
 import { useSupabaseOrganizationSettingsReadOnly } from '../../hooks/useSupabaseSettings';
-import { canManageMinistry, getManageableMinistryIds, isGeneralAdmin } from '../../services/permissions';
+import {
+  canManageMinistry,
+  getManageableAreaIds,
+  getManageableMinistryIds,
+  isGeneralAdmin,
+} from '../../services/permissions';
 import {
   classifyCopyPlanningOutcome,
   derivePlanningStatus,
@@ -64,7 +69,7 @@ import {
   type SupabaseSlotPickerTarget,
 } from './SupabasePlannerModals';
 
-type PeriodScope = 'meeting' | 'day' | 'week' | 'month' | 'custom';
+type PeriodScope = 'meeting' | 'day' | 'week' | 'month' | 'year' | 'custom';
 type StatusFilter = 'all' | PlanningStatus;
 
 interface MatrixRowKey {
@@ -106,6 +111,7 @@ export const SupabasePlannerView: React.FC = () => {
 
   const todayLocal = getTodayLocalSantiago();
   const selectedMinistryId = searchParams.get('ministryId') ?? '';
+  const selectedAreaParam = searchParams.get('areaId') ?? '';
 
   const activeMinistries = useMemo(
     () =>
@@ -173,6 +179,7 @@ export const SupabasePlannerView: React.FC = () => {
     routeEventId ? 'meeting' : 'month'
   );
   const [selectedMonth, setSelectedMonth] = useState<string>(todayLocal.slice(0, 7));
+  const [selectedYear, setSelectedYear] = useState<string>(todayLocal.slice(0, 4));
   const [customFrom, setCustomFrom] = useState<string>(todayLocal);
   const [customTo, setCustomTo] = useState<string>(() => {
     const [y, m] = todayLocal.split('-').map(Number);
@@ -230,7 +237,46 @@ export const SupabasePlannerView: React.FC = () => {
           p.ministry_id === activeMinistryId
       )
   );
-  const canManageRequirementsAndPublish = isAdmin || isMinistryLeader;
+  const hasFullMinistryAccess = isAdmin || isMinistryLeader;
+  const manageableAreaIds = useMemo(() => {
+    if (!currentUser || !activeMinistryId) return [] as UUID[];
+    return getManageableAreaIds(currentUser, currentPermissions, activeMinistryId);
+  }, [currentUser, currentPermissions, activeMinistryId]);
+  const isAreaLeaderOnly = !hasFullMinistryAccess && manageableAreaIds.length > 0;
+
+  const activeMinistryAreas = useMemo(
+    () =>
+      areas
+        .filter((a) => a.ministry_id === activeMinistryId && a.status === 'active')
+        .sort((a, b) => a.name.localeCompare(b.name, 'es')),
+    [areas, activeMinistryId]
+  );
+
+  const selectedAreaScope: 'all' | 'none' | UUID = useMemo(() => {
+    if (isAreaLeaderOnly) {
+      return manageableAreaIds.includes(selectedAreaParam)
+        ? selectedAreaParam
+        : manageableAreaIds[0];
+    }
+    if (selectedAreaParam === 'none') return 'none';
+    if (selectedAreaParam && activeMinistryAreas.some((a) => a.id === selectedAreaParam)) {
+      return selectedAreaParam;
+    }
+    return 'all';
+  }, [isAreaLeaderOnly, manageableAreaIds, selectedAreaParam, activeMinistryAreas]);
+
+  const currentAreaLabel = useMemo(() => {
+    if (selectedAreaScope === 'all') return 'Todas las subáreas';
+    if (selectedAreaScope === 'none') return 'Sin subárea (ministerio)';
+    return activeMinistryAreas.find((a) => a.id === selectedAreaScope)?.name ?? 'Subárea';
+  }, [selectedAreaScope, activeMinistryAreas]);
+
+  const canManageRequirementsAndPublish =
+    hasFullMinistryAccess ||
+    (isAreaLeaderOnly &&
+      selectedAreaScope !== 'all' &&
+      selectedAreaScope !== 'none' &&
+      manageableAreaIds.includes(selectedAreaScope));
 
   const teamLeaderTeamIds = useMemo(() => {
     if (!currentUser || !activeMinistryId) return [] as UUID[];
@@ -287,31 +333,48 @@ export const SupabasePlannerView: React.FC = () => {
     return map;
   }, [eventMinistries, activeMinistryId]);
 
-  // Preindexado de revisiones, requerimientos y asignaciones por evento/revisión
+  // Preindexado de revisiones, requerimientos y asignaciones por evento/revisión respetando subárea
   const revisionsByEventId = useMemo(() => {
     const map: Record<
       UUID,
       {
         draft: SupabasePlanningRevisionRow | null;
         published: SupabasePlanningRevisionRow | null;
+        allDrafts: SupabasePlanningRevisionRow[];
+        allPublished: SupabasePlanningRevisionRow[];
         status: PlanningStatus;
       }
     > = {};
 
     for (const ev of events) {
-      const evRevs = revisions.filter(
+      const allEvRevs = revisions.filter(
         (r) => r.event_id === ev.id && r.ministry_id === activeMinistryId
       );
-      const draft = evRevs.find((r) => r.status === 'draft') ?? null;
-      const published = evRevs.find((r) => r.status === 'published') ?? null;
+      const scopedRevs = allEvRevs.filter((r) => {
+        if (selectedAreaScope === 'all') return true;
+        if (selectedAreaScope === 'none') return r.area_id == null;
+        return r.area_id === selectedAreaScope;
+      });
+      const allDrafts = scopedRevs.filter((r) => r.status === 'draft');
+      const allPublished = scopedRevs.filter((r) => r.status === 'published');
+      const draft =
+        (selectedAreaScope === 'all' ? allDrafts.find((r) => r.area_id == null) : undefined) ??
+        allDrafts[0] ??
+        null;
+      const published =
+        (selectedAreaScope === 'all' ? allPublished.find((r) => r.area_id == null) : undefined) ??
+        allPublished[0] ??
+        null;
       map[ev.id] = {
         draft,
         published,
+        allDrafts,
+        allPublished,
         status: derivePlanningStatus(draft, published),
       };
     }
     return map;
-  }, [events, revisions, activeMinistryId]);
+  }, [events, revisions, activeMinistryId, selectedAreaScope]);
 
   const requirementsByRevisionId = useMemo(() => {
     const map: Record<UUID, SupabaseEventRequirementRow[]> = {};
@@ -380,6 +443,11 @@ export const SupabasePlannerView: React.FC = () => {
         e.startLocal.dateLocal.startsWith(selectedMonth)
       );
     }
+    if (periodScope === 'year') {
+      return eventsWithLocal.filter((e) =>
+        e.startLocal.dateLocal.startsWith(selectedYear)
+      );
+    }
     return eventsWithLocal.filter(
       (e) =>
         e.startLocal.dateLocal >= customFrom && e.startLocal.dateLocal <= customTo
@@ -392,6 +460,7 @@ export const SupabasePlannerView: React.FC = () => {
     nextUpcomingEvent,
     todayLocal,
     selectedMonth,
+    selectedYear,
     customFrom,
     customTo,
   ]);
@@ -500,14 +569,16 @@ export const SupabasePlannerView: React.FC = () => {
     return events.filter((ev) => ev.status === 'scheduled' && Date.parse(ev.starts_at) > nowMs).length > 0;
   }, [events]);
 
-  // Turnos activos en memoria por servidor (para avisar continuidad de servicio al asignar manualmente)
+  // Turnos activos en memoria por servidor (en TODAS las subáreas del ministerio para continuidad y conflictos)
   const existingAssignmentsByUserId = useMemo(() => {
     const map: Record<UUID, ActiveAssignmentConflictCandidate[]> = {};
     for (const ev of events) {
       if (ev.status !== 'scheduled') continue;
-      const entry = revisionsByEventId[ev.id];
-      const revs = [entry?.draft, entry?.published].filter(
-        (r): r is SupabasePlanningRevisionRow => Boolean(r)
+      const revs = revisions.filter(
+        (r) =>
+          r.event_id === ev.id &&
+          r.ministry_id === activeMinistryId &&
+          (r.status === 'draft' || r.status === 'published')
       );
       for (const rev of revs) {
         const revAsgs = assignmentsByRevisionId[rev.id] ?? [];
@@ -530,28 +601,29 @@ export const SupabasePlannerView: React.FC = () => {
       }
     }
     return map;
-  }, [events, revisionsByEventId, assignmentsByRevisionId]);
+  }, [events, revisions, activeMinistryId, assignmentsByRevisionId]);
 
-  // Borradores publicables dentro de las reuniones del filtro de período actual
+  // Borradores publicables dentro de las reuniones del filtro de período y subárea actual
   const visibleDraftCandidates: DraftPublishCandidate[] = useMemo(() => {
     const candidates: DraftPublishCandidate[] = [];
     for (const { event } of visibleMeetings) {
-      const draft = revisionsByEventId[event.id]?.draft;
-      if (!draft) continue;
-      candidates.push({
-        event,
-        draftRevision: draft,
-        requirements: requirementsByRevisionId[draft.id] ?? [],
-        assignments: assignmentsByRevisionId[draft.id] ?? [],
-      });
+      const drafts = revisionsByEventId[event.id]?.allDrafts ?? [];
+      for (const draft of drafts) {
+        candidates.push({
+          event,
+          draftRevision: draft,
+          requirements: requirementsByRevisionId[draft.id] ?? [],
+          assignments: assignmentsByRevisionId[draft.id] ?? [],
+        });
+      }
     }
     return candidates;
   }, [visibleMeetings, revisionsByEventId, requirementsByRevisionId, assignmentsByRevisionId]);
 
   const initialPublishSelectedIds = useMemo(() => {
-    const checkedDraftIds = selectedEventIds
-      .map((evId) => revisionsByEventId[evId]?.draft?.id)
-      .filter((id): id is UUID => Boolean(id));
+    const checkedDraftIds = selectedEventIds.flatMap(
+      (evId) => revisionsByEventId[evId]?.allDrafts.map((d) => d.id) ?? []
+    );
     return checkedDraftIds.length > 0
       ? checkedDraftIds
       : visibleDraftCandidates.map((c) => c.draftRevision.id);
@@ -574,8 +646,9 @@ export const SupabasePlannerView: React.FC = () => {
     }
     if (periodScope === 'week') return 'Vista semanal (próximos 7 días)';
     if (periodScope === 'month') return `Mes ${selectedMonth}`;
+    if (periodScope === 'year') return `Año ${selectedYear}`;
     return `${customFrom} al ${customTo}`;
-  }, [periodScope, visibleMeetings, todayLocal, selectedMonth, customFrom, customTo]);
+  }, [periodScope, visibleMeetings, todayLocal, selectedMonth, selectedYear, customFrom, customTo]);
 
   const canAssignRequirementSlot = (
     req: SupabaseEventRequirementRow,
@@ -586,10 +659,32 @@ export const SupabasePlannerView: React.FC = () => {
     return req.team_id !== null && teamLeaderTeamIds.includes(req.team_id);
   };
 
+  const editorAreaId = revisions.find((r) => r.id === requirementModal?.revisionId)?.area_id ?? null;
+  const needsAreaChoice = selectedAreaScope === 'all' && activeMinistryAreas.length > 0;
+  const chooseScope = (scope: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('areaId', scope);
+    setSearchParams(next, { replace: true });
+  };
+
   const handleCreateDraft = async (ev: SupabaseEventRow) => {
     if (!canManageRequirementsAndPublish || !activeMinistryId || isMutating) return;
+    if (needsAreaChoice) {
+      showToast('Selecciona una subárea o «Sin subárea» en el filtro antes de crear el borrador.', 'error');
+      return;
+    }
     try {
-      await createDraft({ eventId: ev.id, ministryId: activeMinistryId });
+      const targetAreaId =
+        selectedAreaScope === 'all'
+          ? undefined
+          : selectedAreaScope === 'none'
+          ? null
+          : selectedAreaScope;
+      await createDraft({
+        eventId: ev.id,
+        ministryId: activeMinistryId,
+        ...(targetAreaId !== undefined ? { areaId: targetAreaId } : {}),
+      });
       setRevisionViewModeByEvent((prev) => ({ ...prev, [ev.id]: 'draft' }));
       showToast(`Borrador habilitado para ${ev.name}.`, 'success');
     } catch (err) {
@@ -975,8 +1070,23 @@ export const SupabasePlannerView: React.FC = () => {
             <div className="no-print rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/80 dark:bg-dark-surface p-gutter-sm text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted flex items-center gap-2">
               <Layers className="w-4 h-4 text-light-primary shrink-0" />
               <span>
-                Modo <strong>Jefe de equipo</strong>: puedes asignar o retirar servidores en los cupos asignados a tu(s) equipo(s) dentro de borradores existentes. La creación/descarte de borradores, edición de requerimientos y publicación corresponden al líder del ministerio o administrador.
+                Modo <strong>Jefe de equipo</strong>: puedes asignar o retirar servidores en los cupos asignados a tu(s) equipo(s) dentro de borradores existentes. La creación/descarte de borradores, edición de requerimientos y publicación corresponden al líder del ministerio, líder de subárea o administrador.
               </span>
+            </div>
+          )}
+
+          {currentMinistry && (
+            <div className="no-print rounded-lg border border-light-primary/35 bg-light-primary-container/20 dark:bg-dark-primary-container/20 px-gutter-sm py-gutter-xs text-label-sm flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Administrando: <strong>{currentMinistry.name}</strong>
+                {selectedAreaScope !== 'all' ? ` / ${currentAreaLabel}` : ' (todas las subáreas)'}
+                {isAreaLeaderOnly ? ' · Líder de subárea (publicación independiente)' : ''}
+              </span>
+              {selectedAreaScope === 'all' && visibleDraftCandidates.length > 1 && hasFullMinistryAccess && (
+                <span className="font-label text-light-primary">
+                  {visibleDraftCandidates.length} borrador(es) listos para publicación conjunta
+                </span>
+              )}
             </div>
           )}
 
@@ -1003,6 +1113,7 @@ export const SupabasePlannerView: React.FC = () => {
                   onChange={(e) => {
                     const next = new URLSearchParams(searchParams);
                     next.set('ministryId', e.target.value);
+                    next.delete('areaId');
                     setSearchParams(next, { replace: true });
                   }}
                   className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-1 text-body-md font-medium"
@@ -1016,6 +1127,35 @@ export const SupabasePlannerView: React.FC = () => {
                     ) : null;
                   })}
                 </select>
+
+                {activeMinistryAreas.length > 0 && (
+                  <select
+                    aria-label="Filtrar por subárea"
+                    value={selectedAreaScope}
+                    onChange={(e) => {
+                      const next = new URLSearchParams(searchParams);
+                      if (e.target.value === 'all') next.delete('areaId');
+                      else next.set('areaId', e.target.value);
+                      setSearchParams(next, { replace: true });
+                    }}
+                    className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-1 text-label-md"
+                  >
+                    {!isAreaLeaderOnly && (
+                      <>
+                        <option value="all">Todas las subáreas</option>
+                        <option value="none">Sin subárea (ministerio)</option>
+                      </>
+                    )}
+                    {(isAreaLeaderOnly
+                      ? activeMinistryAreas.filter((a) => manageableAreaIds.includes(a.id))
+                      : activeMinistryAreas
+                    ).map((a) => (
+                      <option key={a.id} value={a.id}>
+                        Subárea: {a.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
 
                 <select
                   aria-label="Filtrar por equipo"
@@ -1049,6 +1189,7 @@ export const SupabasePlannerView: React.FC = () => {
               <div className="flex flex-wrap items-center gap-gutter-xs">
                 {(
                   [
+                    { key: 'year', label: 'Vista anual' },
                     { key: 'month', label: 'Vista mensual' },
                     { key: 'week', label: 'Vista semanal' },
                     { key: 'meeting', label: 'Vista por reunión' },
@@ -1069,6 +1210,23 @@ export const SupabasePlannerView: React.FC = () => {
                     {p.label}
                   </button>
                 ))}
+
+                {periodScope === 'year' && (
+                  <select
+                    aria-label="Año a planificar"
+                    value={selectedYear}
+                    onChange={(e) => setSelectedYear(e.target.value)}
+                    className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-xs py-1 text-body-md tabular-nums"
+                  >
+                    {Array.from({ length: 5 }, (_, i) => String(Number(todayLocal.slice(0, 4)) - 1 + i)).map(
+                      (yr) => (
+                        <option key={yr} value={yr}>
+                          {yr}
+                        </option>
+                      )
+                    )}
+                  </select>
+                )}
 
                 {periodScope === 'month' && (
                   <input
@@ -1120,6 +1278,32 @@ export const SupabasePlannerView: React.FC = () => {
                 )}
               </div>
             </div>
+
+            {periodScope === 'year' && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-gutter-xs border-t border-light-outline dark:border-dark-outline">
+                {['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'].map(
+                  (label, idx) => {
+                    const ym = `${selectedYear}-${String(idx + 1).padStart(2, '0')}`;
+                    const count = eventsWithLocal.filter((e) =>
+                      e.startLocal.dateLocal.startsWith(ym)
+                    ).length;
+                    return (
+                      <button
+                        key={ym}
+                        type="button"
+                        onClick={() => {
+                          setSelectedMonth(ym);
+                          setPeriodScope('month');
+                        }}
+                        className="px-2 py-1 rounded border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface text-label-sm hover:border-light-primary tabular-nums"
+                      >
+                        {label} ({count})
+                      </button>
+                    );
+                  }
+                )}
+              </div>
+            )}
 
             {/* Selección múltiple para publicar / copiar */}
             {visibleMeetings.length > 0 && (
@@ -1858,11 +2042,12 @@ export const SupabasePlannerView: React.FC = () => {
           revisionId={requirementModal.revisionId}
           existingRequirement={requirementModal.existingRequirement}
           key={requirementModal.revisionId}
-          activeRoles={activeMinistryRoles}
-          areas={areas.filter((a) => a.ministry_id === activeMinistryId && a.status === 'active')}
+          activeRoles={activeMinistryRoles.filter((r) => (r.area_id ?? null) === editorAreaId)}
+          areas={activeMinistryAreas.filter((a) => a.id === editorAreaId)}
+          draftAreaId={editorAreaId}
           draftMinistry={currentMinistry}
           roleMinistries={roleMinistries}
-          onCreateRole={canManageRequirementsAndPublish && roleMinistries.some((m) => m.id === activeMinistryId)
+          onCreateRole={hasFullMinistryAccess && roleMinistries.some((m) => m.id === activeMinistryId)
             ? async (ministryId, name, areaId) => {
                 const target = roleMinistries.find((m) => m.id === ministryId);
                 if (!target || (areaId && !target.areas.some((a) => a.id === areaId))) {
@@ -1871,7 +2056,7 @@ export const SupabasePlannerView: React.FC = () => {
                 return createServiceRole({ ministryId, name, areaId, description: null });
               }
             : undefined}
-          activeTeams={ministryTeams}
+          activeTeams={ministryTeams.filter((t) => t.area_id == null || t.area_id === editorAreaId)}
           isSubmitting={isMutating}
           onClose={() => setRequirementModal(null)}
           onSave={async (input) => {
@@ -1906,10 +2091,22 @@ export const SupabasePlannerView: React.FC = () => {
         }}
       />
 
+      {copyModalState.open && needsAreaChoice && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
+          <div role="dialog" aria-modal="true" aria-label="Elegir subárea" className="max-h-[80vh] overflow-auto rounded-lg bg-light-surface dark:bg-dark-surface p-5">
+            <h2 className="font-bold">¿Qué planificación quieres copiar?</h2>
+            <p className="my-3">La copia se guardará en la misma subárea de la otra reunión.</p>
+            {[...activeMinistryAreas, { id: 'none', name: 'Sin subárea (ministerio)' }].map(a => (
+              <button key={a.id} className="block w-full border-t p-3 text-left" onClick={() => chooseScope(a.id)}>{a.name}</button>
+            ))}
+            <button className="mt-3" onClick={() => setCopyModalState({open:false, sourceEventId:null})}>Cancelar</button>
+          </div>
+        </div>
+      )}
       {/* Modal unificado: copiar planificación entre reuniones */}
       {activeMinistryId && currentMinistry && (
         <CopyPlanningModal
-          open={copyModalState.open}
+          open={copyModalState.open && !needsAreaChoice}
           ministryId={activeMinistryId}
           ministryName={currentMinistry.name}
           canManage={canManageRequirementsAndPublish}
@@ -1932,7 +2129,12 @@ export const SupabasePlannerView: React.FC = () => {
             }
           }}
           onExecuteCopy={async (input) => {
-            const res = await copyPlanning(input);
+            const origin = revisions.find(r => r.id === input.sourceRevisionId && r.ministry_id === activeMinistryId);
+            const targetAreaId = selectedAreaScope === 'all' || selectedAreaScope === 'none' ? null : selectedAreaScope;
+            if (!origin || (origin.area_id ?? null) !== targetAreaId || needsAreaChoice) {
+              throw new Error('Revisa la subárea de origen antes de copiar.');
+            }
+            const res = await copyPlanning({ ...input, targetAreaId });
             const outcome = classifyCopyPlanningOutcome(res);
             showToast(
               outcome.kind === 'no_changes'

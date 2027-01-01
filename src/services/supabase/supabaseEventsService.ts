@@ -62,7 +62,7 @@ export const EVENT_MINISTRY_SELECT_COLUMNS =
   'id, organization_id, event_id, ministry_id, arrival_at, preparation_starts_at, rehearsal_starts_at, rehearsal_ends_at, instructions, status, created_at, updated_at';
 
 export const PLANNING_REVISION_SELECT_COLUMNS =
-  'id, organization_id, event_id, ministry_id, version, status, publication_batch_id, created_by, published_by, published_at, created_at, updated_at';
+  'id, organization_id, event_id, ministry_id, area_id, version, status, publication_batch_id, created_by, published_by, published_at, created_at, updated_at';
 
 // Importante: nunca usar select('*') ni consultar la columna privada `notes` en assignments.
 export const PUBLIC_ASSIGNMENT_SELECT_COLUMNS =

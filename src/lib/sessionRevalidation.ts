@@ -188,9 +188,11 @@ function buildLeadershipKeySet(
   for (const p of permissions) {
     if (
       p.profile_id === profileId &&
-      (p.role === 'ministry_leader' || p.role === 'team_leader')
+      (p.role === 'ministry_leader' || p.role === 'area_leader' || p.role === 'team_leader')
     ) {
-      keys.add(`${p.role}:${p.ministry_id ?? '*'}:${p.team_id ?? '*'}:${p.can_publish ? '1' : '0'}`);
+      keys.add(
+        `${p.role}:${p.ministry_id ?? '*'}:${p.area_id ?? '*'}:${p.team_id ?? '*'}:${p.can_publish ? '1' : '0'}`
+      );
     }
   }
   return keys;
@@ -203,7 +205,9 @@ function buildPermissionKeySet(
   const keys = new Set<string>();
   for (const p of permissions) {
     if (p.profile_id === profileId) {
-      keys.add(`${p.role}:${p.ministry_id ?? '*'}:${p.team_id ?? '*'}:${p.can_publish ? '1' : '0'}`);
+      keys.add(
+        `${p.role}:${p.ministry_id ?? '*'}:${p.area_id ?? '*'}:${p.team_id ?? '*'}:${p.can_publish ? '1' : '0'}`
+      );
     }
   }
   return keys;

@@ -3,6 +3,7 @@ import { getSupabaseClient } from '../../lib/supabaseClient';
 import {
   canCreateEvent,
   canCreateMinistry,
+  canManageAnyArea,
   canManageMinistry,
   getManageableMinistryIds,
   isGeneralAdmin,
@@ -149,11 +150,14 @@ export function resolveSafeNotificationDestination(input: {
   );
   if (ministryManageMatch) {
     const ministryId = ministryManageMatch[1];
-    if (!canManageMinistry(input.currentUser, input.permissions, ministryId)) {
+    const allowed =
+      canManageMinistry(input.currentUser, input.permissions, ministryId) ||
+      canManageAnyArea(input.currentUser, input.permissions, ministryId);
+    if (!allowed) {
       return {
         allowed: false,
         path: null,
-        reason: 'Ya no cuentas con permisos para administrar este ministerio.',
+        reason: 'Ya no cuentas con permisos para administrar este ministerio o subárea.',
       };
     }
     return { allowed: true, path: normalizedFull };

@@ -724,3 +724,20 @@ describe('Mejora Marcha Blanca — Copiar planificación entre reuniones', () =>
     expect(viewSrc).not.toContain('Copiar estructura');
   });
 });
+
+it('detiene la copia antes de escribir si se recibe el borrador de otra subárea', async () => {
+  const deps = makeMockDeps({
+    fetchTargetState: async () => ({
+      draftRevision: { ...makeDraftRevision(EV_SUN_2), area_id: 'audio' },
+      requirements: [], assignments: [],
+    }),
+  });
+  await expect(executeCopyPlanningCopy({
+    ministryId: MIN_ID, canManage: true, sourceEvent: EV_1,
+    sourceRevisionId: REV_SRC_PUB, sourceRequirements: BASE_REQS, sourceAssignments: [],
+    targetEvent: EV_2, targetAreaId: 'data', mode: 'structure_and_servers',
+    includeInstructions: true, timeStrategy: 'relative_offset', mergeStrategy: 'fill_missing',
+    rolesById: ROLES_BY_ID, profilesById: PROFILES_BY_ID, nowIso: NOW_ISO,
+  }, deps)).rejects.toThrow('subárea seleccionada');
+  expect(deps.saveRequirement).not.toHaveBeenCalled();
+});

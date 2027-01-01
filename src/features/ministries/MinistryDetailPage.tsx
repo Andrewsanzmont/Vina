@@ -29,11 +29,19 @@ import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseEvents } from '../../hooks/useSupabaseEvents';
 import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
 import { createUuid } from '../../lib/uuid';
-import { canManageMinistry, canManageTeam, isGeneralAdmin } from '../../services/permissions';
+import {
+  canManageAnyArea,
+  canManageMinistry,
+  canManageTeam,
+  getManageableAreaIds,
+  isGeneralAdmin,
+} from '../../services/permissions';
 import { formatSupabaseEventLocalTimes } from '../../services/supabase/supabaseEventsService';
 import {
   buildMinistryAreaTree,
   getDescendantAreaIds,
+  searchSupabaseAreaCandidates,
+  type SupabaseAreaCandidateRow,
 } from '../../services/supabase/supabaseMinistriesService';
 import type {
   SupabaseMinistryAreaRow,
@@ -89,6 +97,7 @@ const SupabaseMinistryDetailView: React.FC = () => {
   const {
     ministries,
     areas,
+    areaMemberships,
     teams,
     serviceRoles,
     ministryMemberships,
@@ -111,6 +120,8 @@ const SupabaseMinistryDetailView: React.FC = () => {
     createServiceRole,
     updateServiceRole,
     setMinistryLeader,
+    setAreaLeader,
+    setAreaMember,
     setTeamLeader,
     addMember,
     archiveMember,
@@ -147,6 +158,10 @@ const SupabaseMinistryDetailView: React.FC = () => {
   const [editAreaName, setEditAreaName] = useState('');
   const [editAreaDescription, setEditAreaDescription] = useState('');
   const [editAreaParentId, setEditAreaParentId] = useState('');
+  const [areaLeaderSelect, setAreaLeaderSelect] = useState<Record<string, string>>({});
+  const [areaMemberSearch, setAreaMemberSearch] = useState<Record<string, string>>({});
+  const [areaCandidates, setAreaCandidates] = useState<Record<string, SupabaseAreaCandidateRow[]>>({});
+  const [areaCandidateLoading, setAreaCandidateLoading] = useState<Record<string, boolean>>({});
 
   // Equipos state
   const [showArchivedTeams, setShowArchivedTeams] = useState(false);
@@ -271,6 +286,9 @@ const SupabaseMinistryDetailView: React.FC = () => {
 
   const isAdmin = isGeneralAdmin(currentUser, currentPermissions);
   const canManage = canManageMinistry(currentUser, currentPermissions, ministry.id);
+  const manageableAreaIds = getManageableAreaIds(currentUser, currentPermissions, ministry.id);
+  const manageableAreaSet = new Set(manageableAreaIds);
+  const canManageAnySubarea = canManageAnyArea(currentUser, currentPermissions, ministry.id);
 
   const activeAreas = ministryAreas.filter((a) => a.status === 'active');
   const archivedAreasCount = ministryAreas.filter((a) => a.status === 'archived').length;
@@ -311,6 +329,13 @@ const SupabaseMinistryDetailView: React.FC = () => {
   );
   const ministryLeaderIds = new Set(ministryLeaderPerms.map((p) => p.user_id));
   const nonLeaderCandidates = activeUsers.filter((u) => !ministryLeaderIds.has(u.userId));
+
+  const areaLeaderPerms = permissionAssignments.filter(
+    (p) => p.ministry_id === ministry.id && p.permission === 'area_leader' && p.area_id
+  );
+  const activeAreaMemberships = areaMemberships.filter(
+    (am) => am.ministry_id === ministry.id && am.status === 'active'
+  );
 
   const teamLeaderPerms = permissionAssignments.filter(
     (p) => p.ministry_id === ministry.id && p.permission === 'team_leader' && p.team_id
@@ -412,7 +437,10 @@ const SupabaseMinistryDetailView: React.FC = () => {
   };
 
   const handleToggleUserRole = async (userId: string, roleId: string, currentlyEnabled: boolean) => {
-    if (!canManage) return;
+    const role = ministryRoles.find((r) => r.id === roleId);
+    const canToggleThisRole =
+      canManage || Boolean(role?.area_id && manageableAreaSet.has(role.area_id));
+    if (!canToggleThisRole) return;
     try {
       await setUserServiceRole({ roleId, userId, enabled: !currentlyEnabled });
       showToast('Función habilitada actualizada.', 'success');
@@ -438,6 +466,68 @@ const SupabaseMinistryDetailView: React.FC = () => {
         err instanceof Error ? err.message : 'No se pudo actualizar el liderazgo.',
         'error'
       );
+    }
+  };
+
+  const handleToggleAreaLeader = async (areaId: string, userId: string, enabled: boolean) => {
+    if (!canManage || !userId) return;
+    try {
+      await setAreaLeader({ areaId, userId, enabled });
+      if (enabled) {
+        setAreaLeaderSelect((prev) => ({ ...prev, [areaId]: '' }));
+      }
+      showToast(
+        enabled ? 'Líder de subárea asignado.' : 'Liderazgo de subárea removido.',
+        enabled ? 'success' : 'info'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'No se pudo actualizar el liderazgo de la subárea.',
+        'error'
+      );
+    }
+  };
+
+  const handleToggleAreaMember = async (areaId: string, userId: string, enabled: boolean) => {
+    if ((!canManage && !manageableAreaSet.has(areaId)) || !userId) return;
+    try {
+      await setAreaMember({ areaId, userId, enabled });
+      if (enabled) {
+        setAreaCandidates((prev) => ({
+          ...prev,
+          [areaId]: (prev[areaId] ?? []).map((c) =>
+            c.user_id === userId ? { ...c, is_area_member: true, is_ministry_member: true } : c
+          ),
+        }));
+      }
+      showToast(
+        enabled ? 'Servidor incorporado a la subárea.' : 'Servidor removido de la subárea.',
+        enabled ? 'success' : 'info'
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'No se pudo actualizar la membresía de la subárea.',
+        'error'
+      );
+    }
+  };
+
+  const handleSearchAreaCandidates = async (areaId: string) => {
+    if (!canManage && !manageableAreaSet.has(areaId)) return;
+    setAreaCandidateLoading((prev) => ({ ...prev, [areaId]: true }));
+    try {
+      const results = await searchSupabaseAreaCandidates({
+        areaId,
+        search: areaMemberSearch[areaId] ?? '',
+      });
+      setAreaCandidates((prev) => ({ ...prev, [areaId]: results }));
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'No se pudo buscar servidores disponibles.',
+        'error'
+      );
+    } finally {
+      setAreaCandidateLoading((prev) => ({ ...prev, [areaId]: false }));
     }
   };
 
@@ -723,10 +813,16 @@ const SupabaseMinistryDetailView: React.FC = () => {
             <ArrowLeft className="w-4 h-4" />
             <span>Ministerios</span>
           </Link>
-          {canManage && (!isSupabaseAuth || isSupabasePlanning) && (
+          {(canManage || canManageAnySubarea) && (!isSupabaseAuth || isSupabasePlanning) && (
             <button
               type="button"
-              onClick={() => navigate(`/planificacion?ministryId=${ministry.id}`)}
+              onClick={() => {
+                const areaParam =
+                  !canManage && manageableAreaIds.length > 0
+                    ? `&areaId=${manageableAreaIds[0]}`
+                    : '';
+                navigate(`/planificacion?ministryId=${ministry.id}${areaParam}`);
+              }}
               className="inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md"
             >
               <CalendarCheck className="w-4 h-4" />
@@ -932,6 +1028,63 @@ const SupabaseMinistryDetailView: React.FC = () => {
                 </div>
               )}
             </section>
+
+            {activeAreas.length > 0 && (
+              <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-title text-title-lg">Líderes por subárea</h3>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('subareas')}
+                    className="font-label text-label-sm text-light-primary hover:underline"
+                  >
+                    Administrar subáreas
+                  </button>
+                </div>
+                <div className="divide-y divide-light-outline dark:divide-dark-outline">
+                  {activeAreas.map((area) => {
+                    const leaders = areaLeaderPerms.filter((p) => p.area_id === area.id);
+                    const memberCount = activeAreaMemberships.filter(
+                      (am) => am.area_id === area.id
+                    ).length;
+                    return (
+                      <div
+                        key={area.id}
+                        className="py-gutter-sm flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div>
+                          <p className="font-title text-title-md">{area.name}</p>
+                          <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                            {memberCount} servidor{memberCount === 1 ? '' : 'es'} en subárea
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          {leaders.length === 0 ? (
+                            <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                              Sin líder asignado
+                            </span>
+                          ) : (
+                            <div className="flex flex-wrap justify-end gap-1.5">
+                              {leaders.map((lp) => {
+                                const lu = getUserDisplay(lp.user_id);
+                                return (
+                                  <span
+                                    key={lp.id}
+                                    className="px-2 py-0.5 rounded bg-light-primary-container/50 dark:bg-dark-primary-container/50 text-light-on-primary-container dark:text-dark-on-primary-container text-label-sm font-label"
+                                  >
+                                    {lu.fullName}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
           </div>
         )}
 
@@ -1099,11 +1252,13 @@ const SupabaseMinistryDetailView: React.FC = () => {
                                       u.service_role_id === r.id &&
                                       u.status === 'active'
                                   );
+                                  const canToggleRole =
+                                    canManage || Boolean(r.area_id && manageableAreaSet.has(r.area_id));
                                   return (
                                     <button
                                       key={r.id}
                                       type="button"
-                                      disabled={!canManage || isMutating}
+                                      disabled={!canToggleRole || isMutating}
                                       onClick={() =>
                                         void handleToggleUserRole(member.user_id, r.id, enabled)
                                       }
@@ -1111,7 +1266,7 @@ const SupabaseMinistryDetailView: React.FC = () => {
                                         enabled
                                           ? 'border-light-primary bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container'
                                           : 'border-light-outline dark:border-dark-outline text-light-on-surface-muted dark:text-dark-on-surface-muted opacity-75'
-                                      } ${canManage ? 'cursor-pointer hover:opacity-100' : 'cursor-default'}`}
+                                      } ${canToggleRole ? 'cursor-pointer hover:opacity-100' : 'cursor-default'}`}
                                     >
                                       {enabled && <Check className="w-3 h-3" />}
                                       <span>{r.name}</span>
@@ -1265,9 +1420,27 @@ const SupabaseMinistryDetailView: React.FC = () => {
                   const indentClass =
                     TREE_INDENT_CLASSES[Math.min(node.depth, TREE_INDENT_CLASSES.length - 1)];
                   const isEditing = editingArea?.id === a.id;
+                  const thisAreaLeaders = areaLeaderPerms.filter((p) => p.area_id === a.id);
+                  const thisAreaLeaderIds = new Set(thisAreaLeaders.map((p) => p.user_id));
+                  const thisAreaMembers = activeAreaMemberships
+                    .filter((am) => am.area_id === a.id)
+                    .sort((m1, m2) =>
+                      getUserDisplay(m1.user_id).fullName.localeCompare(
+                        getUserDisplay(m2.user_id).fullName,
+                        'es'
+                      )
+                    );
+                  const thisAreaMemberIds = new Set(thisAreaMembers.map((am) => am.user_id));
+                  const canManageThisArea = canManage || manageableAreaSet.has(a.id);
+                  const leaderCandidates = activeMembers.filter(
+                    (mm) => !thisAreaLeaderIds.has(mm.user_id)
+                  );
+                  const searchResults = (areaCandidates[a.id] ?? []).filter(
+                    (c) => !thisAreaMemberIds.has(c.user_id) && !c.is_area_member
+                  );
 
                   return (
-                    <div key={a.id} className={`py-gutter-sm ${indentClass}`}>
+                    <div key={a.id} className={`py-gutter-md ${indentClass}`}>
                       {isEditing ? (
                         <form
                           onSubmit={(e) => void handleSaveAreaEdit(e)}
@@ -1322,55 +1495,231 @@ const SupabaseMinistryDetailView: React.FC = () => {
                           </div>
                         </form>
                       ) : (
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-title text-title-md">{a.name}</span>
-                              {node.parentName && (
-                                <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                                  Subárea de {node.parentName}
-                                </span>
-                              )}
-                              {a.status === 'archived' && (
-                                <span className="px-2 py-0.5 rounded-full bg-light-surface-subtle dark:bg-dark-surface text-label-sm text-light-on-surface-muted">
-                                  Archivada
-                                </span>
+                        <div className="flex flex-col gap-gutter-sm">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-title text-title-md">{a.name}</span>
+                                {node.parentName && (
+                                  <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                                    Subárea de {node.parentName}
+                                  </span>
+                                )}
+                                {a.status === 'archived' && (
+                                  <span className="px-2 py-0.5 rounded-full bg-light-surface-subtle dark:bg-dark-surface text-label-sm text-light-on-surface-muted">
+                                    Archivada
+                                  </span>
+                                )}
+                              </div>
+                              {a.description && (
+                                <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                                  {a.description}
+                                </p>
                               )}
                             </div>
-                            {a.description && (
-                              <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                                {a.description}
+                            <div className="flex flex-wrap items-center gap-gutter-xs">
+                              {canManageThisArea && a.status === 'active' && (!isSupabaseAuth || isSupabasePlanning) && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    navigate(`/planificacion?ministryId=${ministry.id}&areaId=${a.id}`)
+                                  }
+                                  className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded bg-light-primary text-light-on-primary text-label-sm"
+                                >
+                                  <CalendarCheck className="w-3.5 h-3.5" />
+                                  <span>Planificar</span>
+                                </button>
+                              )}
+                              {canManage && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditingArea(a)}
+                                    className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded border border-light-outline-strong dark:border-dark-outline-strong text-label-sm"
+                                  >
+                                    <Edit3 className="w-3.5 h-3.5" />
+                                    <span>Editar</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isMutating}
+                                    onClick={() => void handleToggleAreaStatus(a)}
+                                    className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded border border-light-outline-strong dark:border-dark-outline-strong text-label-sm"
+                                  >
+                                    {a.status === 'active' ? (
+                                      <>
+                                        <Archive className="w-3.5 h-3.5" />
+                                        <span>Archivar</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <RotateCcw className="w-3.5 h-3.5" />
+                                        <span>Reactivar</span>
+                                      </>
+                                    )}
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Líderes de la subárea */}
+                          <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/40 dark:bg-dark-surface/40 p-gutter-sm flex flex-col gap-gutter-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted inline-flex items-center gap-1">
+                                <Shield className="w-3.5 h-3.5 text-light-primary" />
+                                Líderes de subárea ({thisAreaLeaders.length})
+                              </span>
+                            </div>
+                            {thisAreaLeaders.length === 0 ? (
+                              <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                                Sin líder asignado
                               </p>
+                            ) : (
+                              <div className="flex flex-wrap gap-1.5">
+                                {thisAreaLeaders.map((lp) => {
+                                  const lu = getUserDisplay(lp.user_id);
+                                  return (
+                                    <span
+                                      key={lp.id}
+                                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-light-primary-container/50 dark:bg-dark-primary-container/50 text-light-on-primary-container dark:text-dark-on-primary-container text-label-sm font-label"
+                                    >
+                                      <span>{lu.fullName}</span>
+                                      {canManage && (
+                                        <button
+                                          type="button"
+                                          disabled={isMutating}
+                                          onClick={() =>
+                                            void handleToggleAreaLeader(a.id, lp.user_id, false)
+                                          }
+                                          title="Quitar líder de subárea"
+                                          className="hover:text-light-error"
+                                        >
+                                          <X className="w-3 h-3" />
+                                        </button>
+                                      )}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+                            )}
+                            {canManage && a.status === 'active' && (
+                              <div className="flex flex-wrap items-center gap-gutter-xs pt-1">
+                                <select
+                                  value={areaLeaderSelect[a.id] ?? ''}
+                                  onChange={(e) =>
+                                    setAreaLeaderSelect((prev) => ({
+                                      ...prev,
+                                      [a.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="flex-1 min-w-44 rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-1 text-label-sm"
+                                >
+                                  <option value="">Asignar líder de subárea...</option>
+                                  {leaderCandidates.map((mm) => (
+                                    <option key={mm.user_id} value={mm.user_id}>
+                                      {getUserDisplay(mm.user_id).fullName}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  disabled={!areaLeaderSelect[a.id] || isMutating}
+                                  onClick={() =>
+                                    void handleToggleAreaLeader(
+                                      a.id,
+                                      areaLeaderSelect[a.id],
+                                      true
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded bg-light-primary text-light-on-primary text-label-sm disabled:opacity-40"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  <span>Asignar</span>
+                                </button>
+                              </div>
                             )}
                           </div>
-                          {canManage && (
-                            <div className="flex items-center gap-gutter-xs">
-                              <button
-                                type="button"
-                                onClick={() => startEditingArea(a)}
-                                className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded border border-light-outline-strong dark:border-dark-outline-strong text-label-sm"
-                              >
-                                <Edit3 className="w-3.5 h-3.5" />
-                                <span>Editar</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={isMutating}
-                                onClick={() => void handleToggleAreaStatus(a)}
-                                className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded border border-light-outline-strong dark:border-dark-outline-strong text-label-sm"
-                              >
-                                {a.status === 'active' ? (
-                                  <>
-                                    <Archive className="w-3.5 h-3.5" />
-                                    <span>Archivar</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <RotateCcw className="w-3.5 h-3.5" />
-                                    <span>Reactivar</span>
-                                  </>
-                                )}
-                              </button>
+
+                          {/* Servidores de la subárea */}
+                          {canManageThisArea && a.status === 'active' && (
+                            <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface p-gutter-sm flex flex-col gap-gutter-xs">
+                              <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                                Servidores asignados a {a.name} ({thisAreaMembers.length})
+                              </span>
+                              {thisAreaMembers.length === 0 ? (
+                                <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+                                  No hay servidores registrados aún en esta subárea.
+                                </p>
+                              ) : (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {thisAreaMembers.map((am) => {
+                                    const mu = getUserDisplay(am.user_id);
+                                    return (
+                                      <span
+                                        key={am.user_id}
+                                        className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-light-outline dark:border-dark-outline bg-light-surface-subtle/60 dark:bg-dark-surface-elevated text-label-sm"
+                                      >
+                                        <span>{mu.fullName}</span>
+                                        <button
+                                          type="button"
+                                          disabled={isMutating}
+                                          onClick={() =>
+                                            void handleToggleAreaMember(a.id, am.user_id, false)
+                                          }
+                                          title="Retirar de la subárea"
+                                          className="text-light-on-surface-muted hover:text-light-error"
+                                        >
+                                          <X className="w-3 h-3" />
+                                        </button>
+                                      </span>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-center gap-gutter-xs pt-1">
+                                <input
+                                  type="text"
+                                  value={areaMemberSearch[a.id] ?? ''}
+                                  onChange={(e) =>
+                                    setAreaMemberSearch((prev) => ({
+                                      ...prev,
+                                      [a.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Buscar servidor activo para sumar a la subárea..."
+                                  className="flex-1 min-w-48 rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-1 text-label-sm"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={areaCandidateLoading[a.id] || isMutating}
+                                  onClick={() => void handleSearchAreaCandidates(a.id)}
+                                  className="px-gutter-sm py-1 rounded border border-light-outline-strong dark:border-dark-outline-strong text-label-sm disabled:opacity-50"
+                                >
+                                  {areaCandidateLoading[a.id] ? 'Buscando...' : 'Buscar'}
+                                </button>
+                              </div>
+                              {searchResults.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5 pt-1">
+                                  {searchResults.map((cand) => (
+                                    <button
+                                      key={cand.user_id}
+                                      type="button"
+                                      disabled={isMutating}
+                                      onClick={() =>
+                                        void handleToggleAreaMember(a.id, cand.user_id, true)
+                                      }
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-light-primary text-light-primary hover:bg-light-primary-container/25 text-label-sm disabled:opacity-40"
+                                    >
+                                      <Plus className="w-3 h-3" />
+                                      <span>{cand.full_name}</span>
+                                      {!cand.is_ministry_member && (
+                                        <span className="text-light-on-surface-muted">(se sumará al ministerio)</span>
+                                      )}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
                             </div>
                           )}
                         </div>

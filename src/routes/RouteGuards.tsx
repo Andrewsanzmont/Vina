@@ -5,6 +5,7 @@ import { useSupabaseMinistries } from '../hooks/useSupabaseMinistries';
 import {
   canCreateEvent,
   canCreateMinistry,
+  canManageAnyArea,
   canManageMinistry,
   getManageableMinistryIds,
   isGeneralAdmin,
@@ -101,7 +102,11 @@ export const LeaderOrAdminRoute: React.FC = () => {
 export const MinistryManageGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { id } = useParams<{ id: string }>();
   const { currentUser, currentPermissions } = usePlatform();
-  if (id && !canManageMinistry(currentUser, currentPermissions, id)) {
+  if (
+    id &&
+    !canManageMinistry(currentUser, currentPermissions, id) &&
+    !canManageAnyArea(currentUser, currentPermissions, id)
+  ) {
     return <Navigate to="/unauthorized" replace />;
   }
   return <>{children}</>;

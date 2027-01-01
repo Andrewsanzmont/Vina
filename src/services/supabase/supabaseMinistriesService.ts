@@ -2,6 +2,7 @@ import { MAIN_ORGANIZATION_ID } from '../../lib/env';
 import { getSupabaseClient } from '../../lib/supabaseClient';
 import type {
   SupabaseJoinRequestStatus,
+  SupabaseMinistryAreaMembershipRow,
   SupabaseMinistryAreaRow,
   SupabaseMinistryJoinRequestRow,
   SupabaseMinistryMembershipRow,
@@ -25,6 +26,7 @@ export interface SupabaseActiveOrgUser {
 export interface SupabaseMinistriesBundle {
   ministries: SupabaseMinistryRow[];
   areas: SupabaseMinistryAreaRow[];
+  areaMemberships: SupabaseMinistryAreaMembershipRow[];
   teams: SupabaseTeamRow[];
   serviceRoles: SupabaseServiceRoleRow[];
   ministryMemberships: SupabaseMinistryMembershipRow[];
@@ -168,7 +170,7 @@ export async function fetchSupabaseMinistriesBundle(
       .eq('status', 'active'),
     client
       .from('permission_assignments')
-      .select('id, organization_id, user_id, ministry_id, team_id, permission, created_at')
+      .select('id, organization_id, user_id, ministry_id, area_id, team_id, permission, created_at')
       .eq('organization_id', organizationId),
   ]);
 
@@ -203,6 +205,7 @@ export async function fetchSupabaseMinistriesBundle(
   const ministryIds = ministries.map((m) => m.id);
 
   let areas: SupabaseMinistryAreaRow[] = [];
+  let areaMemberships: SupabaseMinistryAreaMembershipRow[] = [];
   let teams: SupabaseTeamRow[] = [];
   let serviceRoles: SupabaseServiceRoleRow[] = [];
   let ministryMemberships: SupabaseMinistryMembershipRow[] = [];
@@ -213,6 +216,7 @@ export async function fetchSupabaseMinistriesBundle(
   if (ministryIds.length > 0) {
     const [
       areasRes,
+      areaMembersRes,
       teamsRes,
       rolesRes,
       minMembersRes,
@@ -225,6 +229,10 @@ export async function fetchSupabaseMinistriesBundle(
         .select('id, ministry_id, parent_area_id, name, description, status, created_at')
         .in('ministry_id', ministryIds)
         .order('name', { ascending: true }),
+      client
+        .from('ministry_area_memberships')
+        .select('area_id, ministry_id, user_id, status, created_at, updated_at')
+        .in('ministry_id', ministryIds),
       client
         .from('teams')
         .select('id, ministry_id, area_id, name, description, status, created_at')
@@ -260,6 +268,13 @@ export async function fetchSupabaseMinistriesBundle(
       throw new Error(
         `Error al consultar subáreas ministeriales: ${translateSupabaseMinistryError(
           areasRes.error.message
+        )}`
+      );
+    }
+    if (areaMembersRes.error) {
+      throw new Error(
+        `Error al consultar membresías de subáreas: ${translateSupabaseMinistryError(
+          areaMembersRes.error.message
         )}`
       );
     }
@@ -307,6 +322,7 @@ export async function fetchSupabaseMinistriesBundle(
     }
 
     areas = (areasRes.data ?? []) as SupabaseMinistryAreaRow[];
+    areaMemberships = (areaMembersRes.data ?? []) as SupabaseMinistryAreaMembershipRow[];
     teams = (teamsRes.data ?? []) as SupabaseTeamRow[];
     serviceRoles = (rolesRes.data ?? []) as SupabaseServiceRoleRow[];
     ministryMemberships = (minMembersRes.data ?? []) as SupabaseMinistryMembershipRow[];
@@ -320,6 +336,7 @@ export async function fetchSupabaseMinistriesBundle(
       ...activeOrgUserIds,
       ...permissionAssignments.map((p) => p.user_id),
       ...ministryMemberships.map((m) => m.user_id),
+      ...areaMemberships.map((m) => m.user_id),
       ...teamMemberships.map((m) => m.user_id),
       ...joinRequests.map((r) => r.user_id),
     ])
@@ -359,6 +376,7 @@ export async function fetchSupabaseMinistriesBundle(
   return {
     ministries,
     areas,
+    areaMemberships,
     teams,
     serviceRoles,
     ministryMemberships,
@@ -639,6 +657,76 @@ export async function setSupabaseMinistryLeader(params: {
       )}`
     );
   }
+}
+
+export interface SupabaseAreaCandidateRow {
+  user_id: UUID;
+  full_name: string;
+  avatar_url: string | null;
+  is_ministry_member: boolean;
+  is_area_member: boolean;
+}
+
+export async function setSupabaseAreaLeader(params: {
+  areaId: UUID;
+  userId: UUID;
+  enabled: boolean;
+}): Promise<void> {
+  const client = getSupabaseClient();
+  const { error } = await client.rpc('vc_set_area_leader', {
+    p_area_id: params.areaId,
+    p_user_id: params.userId,
+    p_enabled: params.enabled,
+  });
+
+  if (error) {
+    throw new Error(
+      `No se pudo actualizar el liderazgo de la subárea: ${translateSupabaseMinistryError(
+        error.message
+      )}`
+    );
+  }
+}
+
+export async function setSupabaseAreaMember(params: {
+  areaId: UUID;
+  userId: UUID;
+  enabled: boolean;
+}): Promise<void> {
+  const client = getSupabaseClient();
+  const { error } = await client.rpc('vc_set_area_member', {
+    p_area_id: params.areaId,
+    p_user_id: params.userId,
+    p_enabled: params.enabled,
+  });
+
+  if (error) {
+    throw new Error(
+      `No se pudo actualizar la membresía de la subárea: ${translateSupabaseMinistryError(
+        error.message
+      )}`
+    );
+  }
+}
+
+export async function searchSupabaseAreaCandidates(params: {
+  areaId: UUID;
+  search?: string;
+}): Promise<SupabaseAreaCandidateRow[]> {
+  const client = getSupabaseClient();
+  const { data, error } = await client.rpc('vc_search_area_candidates', {
+    p_area_id: params.areaId,
+    p_query: params.search?.trim() || '',
+  });
+
+  if (error) {
+    throw new Error(
+      `No se pudo buscar servidores disponibles para la subárea: ${translateSupabaseMinistryError(
+        error.message
+      )}`
+    );
+  }
+  return (data ?? []) as SupabaseAreaCandidateRow[];
 }
 
 export async function setSupabaseTeamLeader(params: {

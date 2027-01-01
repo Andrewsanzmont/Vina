@@ -32,7 +32,7 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
   initialProfileId,
 }) => {
   const { users, isLoading, isFetching, error, refetch } = useSupabaseAdminUsers();
-  const { ministries: sbMinistries, teams: sbTeams } = useSupabaseMinistries();
+  const { ministries: sbMinistries, areas: sbAreas, teams: sbTeams } = useSupabaseMinistries();
   const [selectedUserId, setSelectedUserId] = useState(initialProfileId);
 
   const selectedUser =
@@ -83,7 +83,7 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
             <p className="text-label-md text-light-on-surface-muted dark:text-zinc-300 mt-0.5">
               Los permisos mostrados provienen directamente de la tabla{' '}
               <span className="font-label">permission_assignments</span>. Para designar o revocar
-              líderes de ministerio o jefes de equipo mediante RPCs de Supabase, ingresa al detalle
+              líderes de ministerio, líderes de subárea o jefes de equipo mediante RPCs de Supabase, ingresa al detalle
               de cada ministerio en{' '}
               <Link to="/ministerios" className="text-light-primary underline">
                 Ministerios
@@ -183,6 +183,9 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
                       const minName = perm.ministry_id
                         ? sbMinistries.find((m) => m.id === perm.ministry_id)?.name
                         : undefined;
+                      const areaName = perm.area_id
+                        ? sbAreas.find((a) => a.id === perm.area_id)?.name
+                        : undefined;
                       const teamName = perm.team_id
                         ? sbTeams.find((t) => t.id === perm.team_id)?.name
                         : undefined;
@@ -195,6 +198,7 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
                             <span className="font-title text-title-md">
                               {formatSupabasePermissionLabel(perm.permission)}
                               {minName ? ` · ${minName}` : ''}
+                              {areaName ? ` / ${areaName}` : ''}
                               {teamName ? ` / ${teamName}` : ''}
                             </span>
                             <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
@@ -202,6 +206,7 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
                               {perm.ministry_id && !minName
                                 ? ` · Ministerio ID: ${perm.ministry_id}`
                                 : ''}
+                              {perm.area_id && !areaName ? ` · Subárea ID: ${perm.area_id}` : ''}
                               {perm.team_id && !teamName ? ` · Equipo ID: ${perm.team_id}` : ''}
                             </span>
                           </div>
