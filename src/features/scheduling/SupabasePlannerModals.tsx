@@ -53,7 +53,14 @@ interface RequirementEditorModalProps {
   existingRequirement: SupabaseEventRequirementRow | null;
   activeRoles: SupabaseServiceRoleRow[];
   areas: { id: UUID; name: string }[];
-  onCreateRole?: (name: string, areaId: UUID | null) => Promise<SupabaseServiceRoleRow>;
+  draftMinistry: { id: UUID; name: string };
+  roleMinistries: {
+    id: UUID;
+    name: string;
+    areas: { id: UUID; name: string }[];
+    roles: SupabaseServiceRoleRow[];
+  }[];
+  onCreateRole?: (ministryId: UUID, name: string, areaId: UUID | null) => Promise<SupabaseServiceRoleRow>;
   activeTeams: SupabaseTeamRow[];
   isSubmitting: boolean;
   onClose: () => void;
@@ -78,6 +85,8 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
   existingRequirement,
   activeRoles,
   areas,
+  draftMinistry,
+  roleMinistries,
   onCreateRole,
   activeTeams,
   isSubmitting,
@@ -96,6 +105,10 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
   const [creating, setCreating] = useState(false);
   const [roleName, setRoleName] = useState('');
   const [areaId, setAreaId] = useState('');
+  const [targetId, setTargetId] = useState(draftMinistry.id);
+  const target = roleMinistries.find((m) => m.id === targetId);
+  const inDraft = targetId === draftMinistry.id;
+  const [otherRole, setOtherRole] = useState<string | null>(null);
   const [created, setCreated] = useState<SupabaseServiceRoleRow | null>(null);
   const options = created && !activeRoles.some((r) => r.id === created.id)
     ? [...activeRoles, created] : activeRoles;
@@ -148,11 +161,15 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
     if (!onCreateRole || creating || isSubmitting) return;
     const name = roleName.trim();
     if (!name) return setFormError('Escribe el nombre de la función.');
-    const duplicate = options.find((role) =>
+    if (!target || (areaId && !target.areas.some((a) => a.id === areaId))) {
+      return setFormError('Selecciona un ministerio y una subárea válidos.');
+    }
+    const duplicate = (inDraft ? options : target.roles).find((role) =>
       role.name.trim().localeCompare(name, 'es', { sensitivity: 'accent' }) === 0 &&
       (role.area_id || '') === areaId
     );
     if (duplicate) {
+      if (!inDraft) return setOtherRole(duplicate.name);
       setRoleId(duplicate.id);
       setShowCreate(false);
       setFormError('Esa función ya existe en esta subárea. La seleccionamos para la reunión.');
@@ -161,7 +178,9 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
     setCreating(true);
     setFormError(null);
     try {
-      const role = await onCreateRole(name, areaId || null);
+      const role = await onCreateRole(target.id, name, areaId || null);
+      if (role.ministry_id !== target.id) throw new Error('Revisa el ministerio de la función creada.');
+      if (!inDraft) return setOtherRole(role.name);
       setCreated(role);
       setRoleId(role.id);
       setShowCreate(false);
@@ -261,9 +280,37 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
           </div>
         )}
 
-        {creatingForm ? (
+        {creatingForm && otherRole && target ? (
+          <div role="status" className="flex flex-col gap-3">
+            <p>«{otherRole}» está disponible en {target.name}. El borrador de {draftMinistry.name} sigue igual.</p>
+            <a className="underline" target="_blank" rel="noopener noreferrer"
+              href={`/planificacion?ministryId=${encodeURIComponent(target.id)}`}>
+              Abrir planificación de {target.name} en otra pestaña
+            </a>
+            <button type="button" onClick={() => {
+              setOtherRole(null); setShowCreate(false); setRoleName(''); setAreaId(''); setFormError(null);
+            }}>Volver al borrador de {draftMinistry.name}</button>
+          </div>
+        ) : creatingForm ? (
           <form onSubmit={handleCreate} className="flex flex-col gap-gutter-sm rounded-lg border border-light-outline dark:border-dark-outline p-gutter-sm">
-            <p className="text-body-md">La función quedará disponible en el ministerio para otras reuniones, incluso si cancelas este borrador.</p>
+            {roleMinistries.length > 1 || !target ? (
+              <label className="flex flex-col gap-1">
+                Ministerio
+                <select required disabled={creating} value={target?.id ?? ''}
+                  onChange={(e) => {
+                    setTargetId(e.target.value); setAreaId(''); setFormError(null); setOtherRole(null);
+                  }}
+                  className="rounded border bg-light-surface dark:bg-dark-surface px-2 py-2">
+                  {!target && <option value="">Selecciona un ministerio</option>}
+                  {roleMinistries.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                </select>
+              </label>
+            ) : <p>Ministerio <strong>{target.name}</strong></p>}
+            {target && <p className="text-body-md" aria-live="polite">
+              {inDraft
+                ? 'La función quedará disponible para otras reuniones, incluso si cancelas este borrador.'
+                : `La función se creará en ${target.name}. Para agregarla a una reunión, abre la planificación de ese ministerio. Este borrador pertenece a ${draftMinistry.name}.`}
+            </p>}
             <label className="flex flex-col gap-1">
               Nombre de la función
               <input autoFocus required disabled={creating} value={roleName}
@@ -275,14 +322,14 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
               <select value={areaId} disabled={creating} onChange={(e) => setAreaId(e.target.value)}
                 className="rounded border bg-light-surface dark:bg-dark-surface px-2 py-2">
                 <option value="">Sin subárea asociada</option>
-                {areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                {target?.areas.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
             </label>
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" disabled={creating} onClick={() => { setShowCreate(false); setFormError(null); }}>Volver</button>
-              <button type="submit" disabled={creating || !roleName.trim()}
+              <button type="submit" disabled={!target || creating || !roleName.trim()}
                 className="rounded px-3 py-2 bg-light-primary text-light-on-primary disabled:opacity-50">
-                {creating ? 'Creando…' : 'Crear y seleccionar'}
+                {creating ? 'Creando…' : inDraft ? 'Crear y seleccionar' : `Crear en ${target?.name ?? 'ministerio'}`}
               </button>
             </div>
           </form>
@@ -293,12 +340,12 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
             {onCreateRole && (
               <button type="button" disabled={isSubmitting}
                 className="underline font-medium text-light-primary dark:text-dark-primary"
-                onClick={() => { setFormError(null); setShowCreate(true); }}>+ Nueva función</button>
+                onClick={() => { setTargetId(draftMinistry.id); setAreaId(''); setOtherRole(null); setFormError(null); setShowCreate(true); }}>+ Nueva función</button>
             )}
           </div>
         )}
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-gutter-md">
+        <form onSubmit={(e) => void handleSubmit(e)} className={creatingForm ? 'hidden' : 'flex flex-col gap-gutter-md'}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
             <label className="flex flex-col gap-gutter-xs">
               <span className="font-label text-label-md">Función activa</span>

@@ -30,7 +30,7 @@ import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseMinistries } from '../../hooks/useSupabaseMinistries';
 import { useSupabasePlanning } from '../../hooks/useSupabasePlanning';
 import { useSupabaseOrganizationSettingsReadOnly } from '../../hooks/useSupabaseSettings';
-import { getManageableMinistryIds, isGeneralAdmin } from '../../services/permissions';
+import { canManageMinistry, getManageableMinistryIds, isGeneralAdmin } from '../../services/permissions';
 import {
   derivePlanningStatus,
   isOccupyingAssignmentStatus,
@@ -81,7 +81,7 @@ interface RequirementModalState {
 
 export const SupabasePlannerView: React.FC = () => {
   const { eventId: routeEventId } = useParams<{ eventId: string }>();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { currentUser, currentPermissions } = usePlatform();
   const { showToast } = useToast();
 
@@ -100,7 +100,7 @@ export const SupabasePlannerView: React.FC = () => {
   const { settings: orgSettings } = useSupabaseOrganizationSettingsReadOnly();
 
   const todayLocal = getTodayLocalSantiago();
-  const initialMinistryParam = searchParams.get('ministryId');
+  const selectedMinistryId = searchParams.get('ministryId') ?? '';
 
   const activeMinistries = useMemo(
     () =>
@@ -119,19 +119,13 @@ export const SupabasePlannerView: React.FC = () => {
     );
   }, [currentUser, currentPermissions, activeMinistries]);
 
-  const [selectedMinistryId, setSelectedMinistryId] = useState<string>(
-    initialMinistryParam ?? ''
-  );
-
-  useEffect(() => {
-    if (
-      initialMinistryParam &&
-      manageableMinistryIds.includes(initialMinistryParam) &&
-      selectedMinistryId !== initialMinistryParam
-    ) {
-      setSelectedMinistryId(initialMinistryParam);
-    }
-  }, [initialMinistryParam, manageableMinistryIds, selectedMinistryId]);
+  const roleMinistries = useMemo(() => activeMinistries
+    .filter((m) => canManageMinistry(currentUser, currentPermissions, m.id))
+    .map(({ id, name }) => ({
+      id, name,
+      areas: areas.filter((a) => a.ministry_id === id && a.status === 'active'),
+      roles: serviceRoles.filter((r) => r.ministry_id === id && r.status === 'active'),
+    })), [activeMinistries, currentUser, currentPermissions, areas, serviceRoles]);
 
   const activeMinistryId = manageableMinistryIds.includes(selectedMinistryId)
     ? selectedMinistryId
@@ -922,7 +916,11 @@ export const SupabasePlannerView: React.FC = () => {
                 <select
                   aria-label="Seleccionar ministerio"
                   value={activeMinistryId}
-                  onChange={(e) => setSelectedMinistryId(e.target.value)}
+                  onChange={(e) => {
+                    const next = new URLSearchParams(searchParams);
+                    next.set('ministryId', e.target.value);
+                    setSearchParams(next, { replace: true });
+                  }}
                   className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-1 text-body-md font-medium"
                 >
                   {manageableMinistryIds.map((mid) => {
@@ -1729,7 +1727,7 @@ export const SupabasePlannerView: React.FC = () => {
       )}
 
       {/* Modal crear / editar requerimiento de función y cupos */}
-      {requirementModal && (
+      {requirementModal && currentMinistry && (
         <RequirementEditorModal
           open={Boolean(requirementModal)}
           event={requirementModal.event}
@@ -1739,10 +1737,16 @@ export const SupabasePlannerView: React.FC = () => {
           key={requirementModal.revisionId}
           activeRoles={activeMinistryRoles}
           areas={areas.filter((a) => a.ministry_id === activeMinistryId && a.status === 'active')}
-          onCreateRole={canManageRequirementsAndPublish && currentMinistry
-            ? (name, areaId) => createServiceRole({
-                ministryId: currentMinistry.id, name, areaId, description: null,
-              })
+          draftMinistry={currentMinistry}
+          roleMinistries={roleMinistries}
+          onCreateRole={canManageRequirementsAndPublish && roleMinistries.some((m) => m.id === activeMinistryId)
+            ? async (ministryId, name, areaId) => {
+                const target = roleMinistries.find((m) => m.id === ministryId);
+                if (!target || (areaId && !target.areas.some((a) => a.id === areaId))) {
+                  throw new Error('Revisa el ministerio y la subárea seleccionados.');
+                }
+                return createServiceRole({ ministryId, name, areaId, description: null });
+              }
             : undefined}
           activeTeams={ministryTeams}
           isSubmitting={isMutating}
