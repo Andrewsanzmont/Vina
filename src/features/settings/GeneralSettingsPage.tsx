@@ -31,8 +31,8 @@ export const GeneralSettingsPage: React.FC = () => {
         maxWidthClass="max-w-4xl"
       >
         <ModuleNotEnabledNotice
-          title="Configuración operativa aún no conectada a Supabase"
-          description="Los parámetros institucionales de planificación, plazos y compatibilidades simultáneas todavía no están conectados a Supabase en esta etapa."
+          title="Configuración operativa aún sin habilitar"
+          description="Esta opción todavía no está disponible. Consulta con tu administrador."
         />
       </AppShell>
     );

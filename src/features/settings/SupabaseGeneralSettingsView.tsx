@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -214,7 +215,7 @@ export const SupabaseGeneralSettingsView: React.FC = () => {
       await updateSettings(payload);
       showToast({
         variant: 'success',
-        title: 'Configuración guardada en Supabase',
+        title: 'Configuración guardada',
         description:
           'Los umbrales orientativos de disponibilidad y planificación ya reflejan estos cambios.',
       });
@@ -262,7 +263,7 @@ export const SupabaseGeneralSettingsView: React.FC = () => {
       }
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'No se pudo guardar la regla en Supabase.';
+        err instanceof Error ? err.message : 'No se pudo guardar la regla.';
       setCompatFormError(msg);
       showToast({
         variant: 'error',
@@ -291,7 +292,7 @@ export const SupabaseGeneralSettingsView: React.FC = () => {
   return (
     <AppShell
       title="Configuración general"
-      subtitle="Parámetros operativos reales y compatibilidad entre funciones en Supabase"
+      subtitle="Parámetros operativos reales y compatibilidad entre funciones"
       headerActions={
         <Link
           to="/admin/auditoria"
@@ -323,12 +324,12 @@ export const SupabaseGeneralSettingsView: React.FC = () => {
 
             {isLoadingOrganization ? (
               <p className="text-body-md text-light-on-surface-muted">
-                Consultando información de la organización en Supabase...
+                Cargando información de la organización...
               </p>
             ) : organizationError ? (
               <div className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm flex items-center justify-between gap-2">
                 <span className="text-body-md text-light-on-error-container dark:text-dark-on-error-container">
-                  {organizationError.message}
+                  {interfaceMessage(organizationError.message)}
                 </span>
                 <button
                   type="button"
@@ -473,7 +474,7 @@ export const SupabaseGeneralSettingsView: React.FC = () => {
                   Recordatorio previo fijo: {normalizedSettings.reminder_hours} horas antes del servicio
                 </p>
                 <p className="text-label-sm text-light-on-surface-muted">
-                  Valor informativo administrado por el sistema. Los recordatorios automáticos de 48 h requieren un worker o tarea programada en backend para ejecutarse.
+                  Los recordatorios se programan 48 horas antes del turno.
                 </p>
               </div>
             </div>
@@ -508,7 +509,7 @@ export const SupabaseGeneralSettingsView: React.FC = () => {
             {compatFormError && (
               <div className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm text-body-md text-light-on-error-container dark:text-dark-on-error-container flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-light-error shrink-0 mt-0.5" />
-                <span>{compatFormError}</span>
+                <span>{interfaceMessage(compatFormError)}</span>
               </div>
             )}
 
@@ -701,12 +702,12 @@ export const SupabaseGeneralSettingsView: React.FC = () => {
 
             {isLoadingCompatibilities ? (
               <p className="text-body-md text-light-on-surface-muted">
-                Consultando reglas de compatibilidad en Supabase...
+                Cargando reglas de compatibilidad...
               </p>
             ) : compatibilitiesError ? (
               <div className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm flex items-center justify-between gap-2">
                 <span className="text-body-md text-light-on-error-container">
-                  {compatibilitiesError.message}
+                  {interfaceMessage(compatibilitiesError.message)}
                 </span>
                 <button
                   type="button"

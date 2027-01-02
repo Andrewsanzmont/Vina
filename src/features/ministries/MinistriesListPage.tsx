@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle, Archive, Check, Plus, RefreshCw, RotateCcw, Send, Users, X } from 'lucide-react';
@@ -118,7 +119,7 @@ export const MinistriesListPage: React.FC = () => {
         {sbLoading ? (
           <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center">
             <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-              Consultando ministerios reales en Supabase...
+              Cargando ministerios...
             </p>
           </div>
         ) : sbError ? (
@@ -126,8 +127,8 @@ export const MinistriesListPage: React.FC = () => {
             <div className="flex items-start gap-gutter-sm text-body-md text-light-on-error-container dark:text-dark-on-error-container">
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-light-error dark:text-dark-error" />
               <div>
-                <p className="font-title text-title-md">Error al consultar ministerios en Supabase</p>
-                <p className="mt-1">{sbError.message}</p>
+                <p className="font-title text-title-md">Error al consultar ministerios</p>
+                <p className="mt-1">{interfaceMessage(sbError.message)}</p>
               </div>
             </div>
             <button

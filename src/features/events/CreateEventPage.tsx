@@ -37,8 +37,8 @@ export const CreateEventPage: React.FC = () => {
         maxWidthClass="max-w-3xl"
       >
         <ModuleNotEnabledNotice
-          title="Creación de eventos aún no conectada a Supabase"
-          description="El módulo de eventos aún no está conectado a Supabase en esta etapa. No se permiten creaciones locales sobre datos ficticios en sesiones reales."
+          title="Creación de eventos aún sin habilitar"
+          description="Esta opción todavía no está disponible. Consulta con tu administrador."
         />
       </AppShell>
     );
@@ -149,7 +149,7 @@ const SupabaseCreateEventPage: React.FC = () => {
         ministryIds: selectedMinistryIds,
       });
 
-      showToast('Evento creado correctamente en Supabase.', 'success');
+      showToast('Evento creado correctamente.', 'success');
       if (createdId) {
         navigate(`/eventos/${createdId}`);
       } else {
@@ -320,7 +320,7 @@ const SupabaseCreateEventPage: React.FC = () => {
           <span className="font-label text-label-md">Ministerios participantes</span>
           {ministriesLoading ? (
             <p className="text-body-md text-light-on-surface-muted">
-              Cargando ministerios reales desde Supabase...
+              Cargando ministerios...
             </p>
           ) : activeMinistries.length === 0 ? (
             <p className="text-body-md text-light-on-surface-muted">

@@ -58,8 +58,8 @@ export const PlannerPage: React.FC = () => {
         subtitle="Asignación manual asistida y publicación de equipos de servicio"
       >
         <ModuleNotEnabledNotice
-          title="Planificador aún no conectado a Supabase"
-          description="La planificación de turnos sobre los ministerios reales de Supabase se habilitará cuando se conecte el módulo de eventos y asignaciones. No se muestran turnos ni personas ficticias."
+          title="Planificador aún sin habilitar"
+          description="Esta opción todavía no está disponible. Consulta con tu administrador."
         />
       </AppShell>
     );

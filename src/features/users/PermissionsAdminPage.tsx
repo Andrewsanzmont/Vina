@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Info, Plus, RefreshCw, Shield, Trash2 } from 'lucide-react';
@@ -45,7 +46,7 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
 
   return (
     <AppShell
-      title="Permisos en Supabase"
+      title="Permisos"
       subtitle="Consulta real en modo lectura de permission_assignments para Iglesia Viña Los Ángeles"
       headerActions={
         <div className="flex items-center gap-gutter-sm">
@@ -78,12 +79,12 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
           <Info className="w-5 h-5 text-light-primary shrink-0 mt-0.5" />
           <div className="text-body-md text-light-on-surface dark:text-dark-on-surface">
             <p className="font-title text-title-md">
-              Visualización en modo lectura (datos reales de Supabase)
+              Solo lectura
             </p>
             <p className="text-label-md text-light-on-surface-muted dark:text-zinc-300 mt-0.5">
               Los permisos mostrados provienen directamente de la tabla{' '}
               <span className="font-label">permission_assignments</span>. Para designar o revocar
-              líderes de ministerio, líderes de subárea o jefes de equipo mediante RPCs de Supabase, ingresa al detalle
+              líderes de ministerio, líderes de subárea o jefes de equipo, ingresa al detalle
               de cada ministerio en{' '}
               <Link to="/ministerios" className="text-light-primary underline">
                 Ministerios
@@ -96,7 +97,7 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
         {isLoading ? (
           <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center">
             <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-              Consultando permisos reales en Supabase...
+              Cargando permisos reales...
             </p>
           </div>
         ) : error ? (
@@ -105,7 +106,7 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-light-error dark:text-dark-error" />
               <div>
                 <p className="font-title text-title-md">Error al consultar permisos reales</p>
-                <p className="mt-1">{error.message}</p>
+                <p className="mt-1">{interfaceMessage(error.message)}</p>
               </div>
             </div>
             <button
@@ -121,7 +122,7 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
           <EmptyState
             icon={<Shield className="w-5 h-5" />}
             title="No hay usuarios registrados en la organización"
-            description="Supabase devolvió una lista vacía para Iglesia Viña Los Ángeles."
+            description="No hay usuarios disponibles."
           />
         ) : (
           <>
@@ -241,7 +242,7 @@ const SupabasePermissionsReadOnlyView: React.FC<{ initialProfileId: string }> = 
                           Usuario
                         </th>
                         <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                          Permisos en Supabase
+                          Permisos
                         </th>
                         <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
                           Estado

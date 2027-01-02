@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -263,7 +264,7 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
       onClose();
     } catch (err) {
       setFormError(
-        err instanceof Error ? err.message : 'No se pudo guardar el requerimiento en Supabase.'
+        err instanceof Error ? err.message : 'No se pudo guardar el requerimiento.'
       );
     }
   };
@@ -301,7 +302,7 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
         {formError && (
           <div className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm text-body-md text-light-on-error-container dark:text-dark-on-error-container flex items-start gap-2">
             <AlertTriangle className="w-4 h-4 text-light-error shrink-0 mt-0.5" />
-            <span>{formError}</span>
+            <span>{interfaceMessage(formError)}</span>
           </div>
         )}
 
@@ -460,7 +461,7 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
               </label>
             </div>
             <p className="text-label-sm text-light-on-surface-muted">
-              Si los dejas en blanco, el backend calcula automáticamente los horarios heredados de la reunión y del ministerio.
+              Déjalos en blanco para usar los horarios de la reunión y del ministerio.
             </p>
           </div>
 
@@ -681,7 +682,7 @@ export const ServerPickerModal: React.FC<ServerPickerModalProps> = ({
       setActionError(
         err instanceof Error
           ? err.message
-          : 'No se pudo asignar al servidor en Supabase.'
+          : 'No se pudo asignar al servidor.'
       );
     }
   };
@@ -736,7 +737,7 @@ export const ServerPickerModal: React.FC<ServerPickerModalProps> = ({
         {actionError && (
           <div className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm text-body-md text-light-on-error-container dark:text-dark-on-error-container flex items-start gap-2">
             <ShieldAlert className="w-4 h-4 text-light-error shrink-0 mt-0.5" />
-            <span>{actionError}</span>
+            <span>{interfaceMessage(actionError)}</span>
           </div>
         )}
 
@@ -787,7 +788,7 @@ export const ServerPickerModal: React.FC<ServerPickerModalProps> = ({
 
               {loadingWarnings ? (
                 <p className="text-body-md text-light-on-surface-muted">
-                  Consultando carga de servicio y advertencias en Supabase...
+                  Revisando turnos…
                 </p>
               ) : warningsResult ? (
                 <div className="flex flex-col gap-gutter-sm">
@@ -917,11 +918,11 @@ export const ServerPickerModal: React.FC<ServerPickerModalProps> = ({
             <div className="flex-1 overflow-y-auto flex flex-col gap-gutter-xs pr-1 min-h-[160px]">
               {loadingCandidates ? (
                 <p className="text-body-md text-light-on-surface-muted py-gutter-md text-center">
-                  Consultando disponibilidad y conflictos en Supabase...
+                  Cargando disponibilidad y conflictos...
                 </p>
               ) : loadError ? (
                 <div className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm flex flex-col gap-2">
-                  <p className="text-body-md text-light-on-error-container">{loadError}</p>
+                  <p className="text-body-md text-light-on-error-container">{interfaceMessage(loadError)}</p>
                   <button
                     type="button"
                     onClick={() => void loadCandidates(target.requirement.id, target.slotNumber)}
@@ -1518,7 +1519,7 @@ export const CopyPlanningModal: React.FC<CopyPlanningModalProps> = ({
                         {item.userName ? ` — ${item.userName}` : ''}
                       </span>
                       <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                        {item.message}
+                        {interfaceMessage(item.message)}
                       </span>
                     </li>
                   ))}
@@ -1574,7 +1575,7 @@ export const CopyPlanningModal: React.FC<CopyPlanningModalProps> = ({
                 className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm text-body-md text-light-on-error-container dark:text-dark-on-error-container flex items-start gap-2"
               >
                 <ShieldAlert className="w-4 h-4 text-light-error shrink-0 mt-0.5" />
-                <span>{execError}</span>
+                <span>{interfaceMessage(execError)}</span>
               </div>
             )}
 
@@ -1925,7 +1926,7 @@ export const CopyPlanningModal: React.FC<CopyPlanningModalProps> = ({
                                 key={`${item.sourceRequirement.id}-msg-${slot.slotNumber}`}
                                 className="text-label-sm text-light-error/90 pl-1"
                               >
-                                #{slot.slotNumber} {slot.sourceUserName}: {slot.message}
+                                #{slot.slotNumber} {slot.sourceUserName}: {interfaceMessage(slot.message ?? '')}
                               </p>
                             ))}
                           </>
@@ -1936,7 +1937,7 @@ export const CopyPlanningModal: React.FC<CopyPlanningModalProps> = ({
                 </div>
 
                 <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                  La validación definitiva de disponibilidad, conflictos (incluyendo llegada/preparación) y membresías se ejecutará en Supabase al confirmar. La copia quedará siempre en <strong>borrador</strong>, sin publicar ni enviar correos.
+                  La validación definitiva de disponibilidad, conflictos (incluyendo llegada/preparación) y membresías se ejecutará al confirmar. La copia quedará siempre en <strong>borrador</strong>, sin publicar ni enviar correos.
                 </p>
               </div>
             )}
@@ -2053,7 +2054,7 @@ export const PublishPreviewModal: React.FC<PublishPreviewModalProps> = ({
       setPublishError(
         err instanceof Error
           ? err.message
-          : 'No se pudo publicar la planificación en Supabase.'
+          : 'No se pudo publicar la planificación.'
       );
     }
   };
@@ -2085,7 +2086,7 @@ export const PublishPreviewModal: React.FC<PublishPreviewModalProps> = ({
         {publishError && (
           <div className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm text-body-md text-light-on-error-container flex items-start gap-2">
             <ShieldAlert className="w-4 h-4 text-light-error shrink-0 mt-0.5" />
-            <span>{publishError}</span>
+            <span>{interfaceMessage(publishError)}</span>
           </div>
         )}
 

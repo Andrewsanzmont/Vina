@@ -35,18 +35,18 @@
   --color-light-error-container: #FEE2E2;
   --color-light-on-error-container: #7F1D1D;
 
-  --color-dark-surface: #141415;
-  --color-dark-surface-subtle: #1C1C1E;
-  --color-dark-surface-elevated: #242427;
-  --color-dark-on-surface: #F4F4F5;
-  --color-dark-on-surface-muted: #A1A1AA;
-  --color-dark-outline: #2E2E32;
-  --color-dark-outline-strong: #3F3F46;
+  --color-dark-surface: #111317;
+  --color-dark-surface-subtle: #181B20;
+  --color-dark-surface-elevated: #20242B;
+  --color-dark-on-surface: #F8FAFC;
+  --color-dark-on-surface-muted: #C1C9D4;
+  --color-dark-outline: #3D444F;
+  --color-dark-outline-strong: #646E7E;
   --color-dark-primary: var(--vc-primary, #DC8541);
   --color-dark-on-primary: #202020;
   --color-dark-primary-container: #4F2500;
   --color-dark-on-primary-container: #FFDCC5;
-  --color-dark-secondary: #F4F4F5;
+  --color-dark-secondary: #F8FAFC;
   --color-dark-on-secondary: #202020;
   --color-dark-success: #22C55E;
   --color-dark-on-success: #052E16;
@@ -56,7 +56,7 @@
   --color-dark-on-warning: #2F1500;
   --color-dark-warning-container: #78350F;
   --color-dark-on-warning-container: #FEF3C7;
-  --color-dark-error: #EF4444;
+  --color-dark-error: #FF8787;
   --color-dark-on-error: #3C0909;
   --color-dark-error-container: #7F1D1D;
   --color-dark-on-error-container: #FEE2E2;
@@ -158,5 +158,48 @@
   body {
     background: #FFFFFF !important;
     color: #202020 !important;
+  }
+}
+
+
+/* Controles compartidos para las vistas de servicio y coordinación. */
+@layer components {
+  .vc-fold {
+    @apply rounded-xl border border-light-outline bg-light-surface p-4 dark:border-dark-outline dark:bg-dark-surface-elevated;
+  }
+  .vc-fold > summary {
+    @apply cursor-pointer text-title-md font-semibold;
+  }
+  .vc-chip {
+    @apply inline-flex min-h-10 items-center gap-2 rounded-lg border border-light-outline-strong bg-light-surface px-3 py-2 text-label-lg hover:border-light-primary dark:border-dark-outline-strong dark:bg-dark-surface dark:hover:border-dark-primary;
+  }
+}
+@layer base {
+  summary { cursor: pointer; }
+  :where(.dark) { color-scheme: dark; }
+  :where(.dark) :where(input, select, textarea) {
+    color: var(--color-dark-on-surface);
+    background-color: var(--color-dark-surface);
+  }
+  :where(.dark) :where(select option) {
+    color: var(--color-dark-on-surface);
+    background-color: var(--color-dark-surface-elevated);
+  }
+}
+@layer utilities {
+  /* Completa los estilos sin variante oscura sin invertir los botones claros. */
+  @media screen {
+    :where(.dark) .text-light-on-surface-muted:where(:not([class*="dark:text-"], .bg-white, .bg-light-primary, .bg-light-primary-container)) {
+      color: var(--color-dark-on-surface-muted);
+    }
+    :where(.dark) .text-light-primary:where(:not([class*="dark:text-"])) { color: #ffb779; }
+    :where(.dark) .text-light-success:where(:not([class*="dark:text-"])) { color: #73de9e; }
+    :where(.dark) .text-light-error:where(:not([class*="dark:text-"])) { color: var(--color-dark-error); }
+    :where(.dark) .text-light-warning:where(:not([class*="dark:text-"])) { color: #ffca74; }
+    :where(.dark) :is(input, textarea)::placeholder { color: #aab5c3; opacity: 1; }
+    :where(.dark) :is(button, a, input, select, textarea, summary):focus-visible {
+      outline: 2px solid #ffb779;
+      outline-offset: 3px;
+    }
   }
 }

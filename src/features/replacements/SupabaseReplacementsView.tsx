@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -371,7 +372,7 @@ export const SupabaseReplacementsView: React.FC = () => {
         {error && (
           <div className="rounded-xl border border-light-error bg-light-error-container/30 p-gutter-md flex items-start gap-2 text-light-on-error-container dark:text-dark-on-error-container">
             <AlertCircle className="w-5 h-5 text-light-error shrink-0 mt-0.5" />
-            <span>{error.message}</span>
+            <span>{interfaceMessage(error.message)}</span>
           </div>
         )}
 
@@ -438,8 +439,7 @@ export const SupabaseReplacementsView: React.FC = () => {
                   </select>
                   <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
                     Mostrando miembros activos habilitados en la función
-                    {activeShift?.team_name ? ` (${activeShift.team_name})` : ''}. Supabase
-                    validará disponibilidad y conflictos al enviar.
+                    {activeShift?.team_name ? ` (${activeShift.team_name})` : ''}. Al enviar se revisarán la disponibilidad y los conflictos.
                   </span>
                 </label>
 
@@ -476,7 +476,7 @@ export const SupabaseReplacementsView: React.FC = () => {
 
             {isLoading ? (
               <p className="text-body-md text-light-on-surface-muted">
-                Consultando solicitudes en Supabase...
+                Cargando solicitudes...
               </p>
             ) : myServerRequests.length === 0 ? (
               <EmptyState

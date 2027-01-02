@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -571,7 +572,7 @@ export const SupabasePersonalCalendarView: React.FC = () => {
         {isLoading ? (
           <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center">
             <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-              Consultando tus turnos reales en Supabase...
+              Cargando tus turnos…
             </p>
           </div>
         ) : error ? (
@@ -580,7 +581,7 @@ export const SupabasePersonalCalendarView: React.FC = () => {
               <AlertCircle className="w-5 h-5 text-light-error shrink-0 mt-0.5" />
               <div>
                 <p className="font-title text-title-md">No pudimos cargar tus turnos</p>
-                <p className="text-body-md">{error.message}</p>
+                <p className="text-body-md">{interfaceMessage(error.message)}</p>
               </div>
             </div>
             <button

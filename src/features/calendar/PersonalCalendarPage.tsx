@@ -36,8 +36,8 @@ export const PersonalCalendarPage: React.FC = () => {
         maxWidthClass="max-w-5xl"
       >
         <ModuleNotEnabledNotice
-          title="Mis turnos aún no están conectados a Supabase"
-          description="El módulo de turnos y confirmaciones todavía no está conectado a Supabase en esta etapa. No tienes turnos registrados en el sistema real."
+          title="Mis turnos aún sin habilitar"
+          description="Esta opción todavía no está disponible. Consulta con tu administrador."
         />
       </AppShell>
     );

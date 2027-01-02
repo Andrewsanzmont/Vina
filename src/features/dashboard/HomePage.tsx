@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -47,7 +48,7 @@ import {
 } from '../../services/schedulingService';
 import type { Assignment, SupabaseMyCalendarRow } from '../../types/domain';
 import {
-  CHURCH_TIMEZONE,
+
   formatDateLongEs,
   formatDateShortEs,
   getTodayLocalSantiago,
@@ -120,9 +121,7 @@ export const HomePage: React.FC = () => {
   const organizationName = isSupabaseAuth
     ? MAIN_ORGANIZATION_NAME
     : db?.organization.name ?? MAIN_ORGANIZATION_NAME;
-  const timezone = isSupabaseAuth
-    ? CHURCH_TIMEZONE
-    : db?.organization.timezone ?? CHURCH_TIMEZONE;
+
 
   const sbUpcomingActiveShifts = isSupabaseServices
     ? sbShifts.filter(
@@ -138,9 +137,7 @@ export const HomePage: React.FC = () => {
   const sbPendingShifts = sbUpcomingActiveShifts.filter(
     (s) => s.assignment_status === 'pending'
   );
-  const sbConfirmedShifts = sbUpcomingActiveShifts.filter(
-    (s) => s.assignment_status === 'confirmed'
-  );
+
   const sbMyActiveReplacementsCount = isSupabaseServices
     ? sbReplacementsBundle.requests.filter(
         (r) =>
@@ -186,7 +183,7 @@ export const HomePage: React.FC = () => {
     ? sbEvents
         .map((ev) => ({ raw: ev, local: formatSupabaseEventLocalTimes(ev) }))
         .filter(({ raw, local }) => raw.status === 'scheduled' && local.dateLocal >= todayLocal)
-        .slice(0, 4)
+        .slice(0, 2)
     : [];
 
   const upcomingEvents =
@@ -194,7 +191,7 @@ export const HomePage: React.FC = () => {
       ? db.events
           .filter((e) => e.status === 'scheduled' && e.date_local >= todayLocal)
           .sort((a, b) => a.starts_at_utc.localeCompare(b.starts_at_utc))
-          .slice(0, 4)
+          .slice(0, 2)
       : [];
 
   const unreadNotifications =
@@ -367,7 +364,7 @@ export const HomePage: React.FC = () => {
   return (
     <AppShell
       title={`Hola, ${currentUser.full_name.split(' ')[0]}`}
-      subtitle={`${organizationName} · Horario de Chile (${timezone})`}
+      subtitle={organizationName}
       headerActions={
         <div className="flex items-center gap-gutter-sm">
           {!isSupabaseAuth && pendingShifts.length > 1 && (
@@ -392,168 +389,6 @@ export const HomePage: React.FC = () => {
       maxWidthClass="max-w-5xl"
     >
       <div className="flex flex-col gap-gutter-lg">
-        {/* Accesos contextuales para Líderes o Administradores */}
-        {(isAdmin || manageableIds.length > 0) && (
-          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
-            {isAdmin && (
-              <Link
-                to="/admin"
-                className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex items-center justify-between hover:border-light-primary transition-colors"
-              >
-                <div className="flex items-center gap-gutter-sm">
-                  <div className="w-9 h-9 rounded-lg bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container flex items-center justify-center">
-                    <Shield className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <p className="font-title text-title-md">Panel de administración</p>
-                    <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                      Ministerios, usuarios y permisos
-                    </p>
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-light-on-surface-muted" />
-              </Link>
-            )}
-            {manageableIds.length > 0 && (
-              <Link
-                to="/lider"
-                className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex items-center justify-between hover:border-light-primary transition-colors"
-              >
-                <div className="flex items-center gap-gutter-sm">
-                  <div className="w-9 h-9 rounded-lg bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container flex items-center justify-center">
-                    <Layers className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <p className="font-title text-title-md">Panel de líder</p>
-                    <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                      {manageableIds.length} ministerio(s) bajo coordinación
-                    </p>
-                  </div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-light-on-surface-muted" />
-              </Link>
-            )}
-            <Link
-              to="/planificacion"
-              className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex items-center justify-between hover:border-light-primary transition-colors"
-            >
-              <div className="flex items-center gap-gutter-sm">
-                <div className="w-9 h-9 rounded-lg bg-light-surface-subtle dark:bg-dark-surface flex items-center justify-center">
-                  <CalendarCheck className="w-4 h-4 text-light-primary" />
-                </div>
-                <div>
-                  <p className="font-title text-title-md">Planificador de turnos</p>
-                  <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                    {isSupabasePlanning || !isSupabaseAuth
-                      ? 'Asignar y publicar equipos'
-                      : 'Módulo pendiente de conexión'}
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-light-on-surface-muted" />
-            </Link>
-          </section>
-        )}
-
-        {/* Resumen rápido del servidor en Supabase */}
-        {isSupabaseServices && (
-          <section
-            className={`grid gap-gutter-sm ${
-              isSupabaseNotifications ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'
-            }`}
-          >
-            <Link
-              to="/mi-calendario"
-              className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md hover:border-light-primary transition-colors"
-            >
-              <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
-                Por confirmar
-              </span>
-              <span
-                className={`font-headline text-headline-md tabular-nums ${
-                  !sbShiftsError && sbPendingShifts.length > 0 ? 'text-light-warning' : ''
-                }`}
-              >
-                {sbShiftsLoading || sbShiftsError ? '—' : sbPendingShifts.length}
-              </span>
-            </Link>
-            <Link
-              to="/mi-calendario"
-              className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md hover:border-light-primary transition-colors"
-            >
-              <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
-                Turnos confirmados
-              </span>
-              <span className="font-headline text-headline-md text-light-success tabular-nums">
-                {sbShiftsLoading || sbShiftsError ? '—' : sbConfirmedShifts.length}
-              </span>
-            </Link>
-            <Link
-              to="/reemplazos"
-              className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md hover:border-light-primary transition-colors"
-            >
-              <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
-                Reemplazos activos
-              </span>
-              <span className="font-headline text-headline-md tabular-nums">
-                {sbMyActiveReplacementsCount}
-              </span>
-            </Link>
-            {isSupabaseNotifications && (
-              <Link
-                to="/notificaciones"
-                className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md hover:border-light-primary transition-colors"
-              >
-                <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted block">
-                  Notificaciones sin leer
-                </span>
-                <span
-                  className={`font-headline text-headline-md tabular-nums ${
-                    sbBell.unreadCount > 0 ? 'text-light-primary' : ''
-                  }`}
-                >
-                  {sbBell.isLoading ? '—' : sbBell.unreadCount}
-                </span>
-              </Link>
-            )}
-          </section>
-        )}
-
-        {/* Resumen operativo para Líder / Admin en Supabase */}
-        {isSupabaseServices && (isAdmin || manageableIds.length > 0) && sbLeaderOps && (
-          <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
-            <div className="flex flex-wrap gap-gutter-md text-label-md">
-              <span>
-                Pendientes de confirmar:{' '}
-                <strong className="tabular-nums">{sbLeaderOps.pendingConfirmationsCount}</strong>
-              </span>
-              <span>
-                Rechazados:{' '}
-                <strong className="tabular-nums text-light-error">
-                  {sbLeaderOps.rejectedShiftsCount}
-                </strong>
-              </span>
-              <span>
-                Cupos vacantes:{' '}
-                <strong className="tabular-nums text-light-warning">
-                  {sbLeaderOps.vacanciesCount}
-                </strong>
-              </span>
-              <span>
-                Reemplazos por aprobar:{' '}
-                <strong className="tabular-nums text-light-primary">
-                  {sbLeaderOps.pendingReplacementRequestsCount}
-                </strong>
-              </span>
-            </div>
-            <Link
-              to="/reemplazos"
-              className="font-label text-label-sm text-light-primary hover:underline"
-            >
-              Revisar reemplazos
-            </Link>
-          </section>
-        )}
 
         {/* Próximo turno destacado */}
         <section>
@@ -564,24 +399,24 @@ export const HomePage: React.FC = () => {
               className="font-label text-label-md text-light-on-primary-container dark:text-dark-on-primary-container hover:underline"
             >
               {isSupabaseServices
-                ? `Ver todos mis turnos (${sbUpcomingActiveShifts.length})`
+                ? `Mis turnos (${sbUpcomingActiveShifts.length})`
                 : isSupabaseAuth
                 ? 'Ir a mis turnos'
-                : `Ver todos mis turnos (${myPublishedUpcoming.length})`}
+                : `Mis turnos (${myPublishedUpcoming.length})`}
             </Link>
           </div>
 
           {isSupabaseServices ? (
             sbShiftsLoading ? (
               <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg text-body-md text-light-on-surface-muted">
-                Consultando tu próximo turno en Supabase...
+                Cargando tu próximo turno...
               </div>
             ) : sbShiftsError ? (
               <div
                 role="alert"
                 className="rounded-xl border border-light-error bg-light-error-container/30 dark:bg-dark-error-container/20 p-gutter-lg text-body-md text-light-on-error-container dark:text-dark-on-error-container"
               >
-                {sbShiftsError.message}
+                {interfaceMessage(sbShiftsError.message)}
               </div>
             ) : sbNextShift ? (
               (() => {
@@ -647,9 +482,7 @@ export const HomePage: React.FC = () => {
                     {sbNextShift.assignment_version > 1 &&
                       sbNextShift.assignment_status === 'pending' && (
                         <div className="rounded-lg border border-light-warning bg-light-warning-container/40 dark:bg-dark-warning-container/30 px-gutter-md py-gutter-sm text-body-md text-light-on-warning-container dark:text-dark-on-warning-container">
-                          Este turno tuvo una actualización reciente (versión{' '}
-                          {sbNextShift.assignment_version}). Por favor vuelve a confirmar tu
-                          asistencia.
+                          Este turno cambió. Confirma nuevamente tu asistencia.
                         </div>
                       )}
 
@@ -686,12 +519,7 @@ export const HomePage: React.FC = () => {
                             <span>Solicitar reemplazo</span>
                           </Link>
                         )}
-                        <Link
-                          to="/mi-calendario"
-                          className="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-sm rounded border border-light-outline dark:border-dark-outline font-label text-label-md hover:border-light-primary"
-                        >
-                          <span>Ver mis turnos</span>
-                        </Link>
+
                       </div>
 
                       <div className="relative">
@@ -750,7 +578,7 @@ export const HomePage: React.FC = () => {
           ) : isSupabaseAuth ? (
             <ModuleNotEnabledNotice
               compact
-              title="Turnos personales aún no habilitados en Supabase"
+              title="Turnos personales aún no habilitados"
               description="Cuando conectemos eventos y turnos en la próxima etapa, tus próximos servicios confirmables aparecerán aquí."
             />
           ) : nextShift && nextShiftEvent ? (
@@ -905,11 +733,34 @@ export const HomePage: React.FC = () => {
           )}
         </section>
 
-        {/* Grid inferior: Próximos servicios + Alertas + Mis ministerios */}
+
+        {isSupabaseServices && (
+          (sbPendingShifts.length > 0 || sbMyActiveReplacementsCount > 0) && (
+            <nav aria-label="Mis pendientes" className="flex flex-wrap gap-3 text-label-md font-medium">
+              {sbPendingShifts.length > 0 && <Link className="vc-chip" to="/mis-turnos">Por confirmar · {sbPendingShifts.length}</Link>}
+              {sbMyActiveReplacementsCount > 0 && <Link className="vc-chip" to="/reemplazos">Reemplazos activos · {sbMyActiveReplacementsCount}</Link>}
+            </nav>
+          )
+        )}
+        {(isAdmin || manageableIds.length > 0) && (
+          <details className="vc-fold">
+            <summary>Gestión de equipos
+              {Boolean(sbLeaderOps?.pendingReplacementRequestsCount) && (
+                <span className="ml-2 text-label-sm"> · {sbLeaderOps?.pendingReplacementRequestsCount} por aprobar</span>
+              )}
+            </summary>
+            <nav className="flex gap-3 flex-wrap pt-3">
+              {(isSupabasePlanning || !isSupabaseAuth) && <Link className="vc-chip" to="/planificacion"><CalendarCheck size={17}/>Planificar turnos</Link>}
+              {manageableIds.length > 0 && <Link className="vc-chip" to="/lider"><Layers size={17}/>Panel de líder</Link>}
+              <Link className="vc-chip" to="/reemplazos">Reemplazos</Link>
+              {isAdmin && <Link className="vc-chip" to="/admin"><Shield size={17}/>Administración</Link>}
+            </nav>
+          </details>
+        )}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg items-start">
           <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
             <div className="flex items-center justify-between">
-              <h2 className="font-title text-title-lg">Próximas reuniones de la iglesia</h2>
+              <h2 className="font-title text-title-lg">Próximas reuniones</h2>
               <Link
                 to="/calendario"
                 className="font-label text-label-md text-light-primary hover:underline"
@@ -920,11 +771,11 @@ export const HomePage: React.FC = () => {
             {isSupabaseEvents ? (
               sbEventsLoading ? (
                 <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                  Consultando próximas reuniones en Supabase...
+                  Cargando próximas reuniones...
                 </p>
               ) : sbEventsError ? (
                 <p className="text-body-md text-light-error">
-                  {sbEventsError.message}
+                  {interfaceMessage(sbEventsError.message)}
                 </p>
               ) : sbUpcomingEvents.length === 0 ? (
                 <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
@@ -953,7 +804,7 @@ export const HomePage: React.FC = () => {
               )
             ) : isSupabaseAuth ? (
               <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                El módulo de reuniones y calendario aún no está habilitado en Supabase. No se muestran
+                El módulo de reuniones y calendario aún no está habilitado. No se muestran
                 reuniones de demostración en sesiones reales.
               </p>
             ) : upcomingEvents.length === 0 ? (
@@ -983,6 +834,7 @@ export const HomePage: React.FC = () => {
           </section>
 
           <div className="flex flex-col gap-gutter-lg">
+{(isSupabaseNotifications ? sbBell.unreadCount > 0 || Boolean(sbBell.error) : unreadNotifications.length > 0) && (
             <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -1003,10 +855,10 @@ export const HomePage: React.FC = () => {
               {isSupabaseNotifications ? (
                 sbBell.isLoading ? (
                   <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                    Consultando tus notificaciones en Supabase...
+                    Cargando tus notificaciones...
                   </p>
                 ) : sbBell.error ? (
-                  <p className="text-body-md text-light-error">{sbBell.error.message}</p>
+                  <p className="text-body-md text-light-error">{interfaceMessage(sbBell.error.message)}</p>
                 ) : sbBell.recentNotifications.filter((n) => !n.is_read).length === 0 ? (
                   <div className="flex items-center gap-gutter-sm text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
                     <Bell className="w-4 h-4 shrink-0" />
@@ -1068,7 +920,7 @@ export const HomePage: React.FC = () => {
                   <Bell className="w-4 h-4 shrink-0" />
                   <span>
                     {isSupabaseAuth
-                      ? 'Centro de notificaciones aún no habilitado en Supabase.'
+                      ? 'Centro de notificaciones aún no habilitado.'
                       : 'Estás al día. No tienes notificaciones sin leer.'}
                   </span>
                 </div>
@@ -1089,10 +941,11 @@ export const HomePage: React.FC = () => {
                 </div>
               )}
             </section>
+)}
 
-            <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
-              <div className="flex items-center justify-between">
-                <h2 className="font-title text-title-lg">Mis ministerios</h2>
+            <details open={myMinistries.length === 0 || Boolean(sbMinistriesError)} className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
+              <summary className="cursor-pointer font-semibold">Mis ministerios</summary><div className="pt-2">
+
                 <Link
                   to="/ministerios"
                   className="font-label text-label-md text-light-primary hover:underline"
@@ -1102,11 +955,11 @@ export const HomePage: React.FC = () => {
               </div>
               {isSupabaseMinistries && sbMinistriesLoading ? (
                 <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                  Consultando tus ministerios en Supabase...
+                  Cargando tus ministerios...
                 </p>
               ) : isSupabaseMinistries && sbMinistriesError ? (
                 <p role="alert" className="text-body-md text-light-error dark:text-dark-error">
-                  {sbMinistriesError.message}
+                  {interfaceMessage(sbMinistriesError.message)}
                 </p>
               ) : myMinistries.length === 0 ? (
                 <div className="flex items-center gap-gutter-sm text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
@@ -1131,7 +984,7 @@ export const HomePage: React.FC = () => {
                   ))}
                 </div>
               )}
-            </section>
+            </details>
           </div>
         </div>
       </div>
@@ -1150,7 +1003,7 @@ export const HomePage: React.FC = () => {
         onConfirm={handleRejectConfirm}
       />
 
-      {/* Modal confirmar rechazo en Supabase */}
+      {/* Modal confirmar rechazo */}
       <ConfirmDialog
         open={Boolean(sbRejectTarget)}
         title="Rechazar turno asignado"

@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -78,7 +79,7 @@ const SupabaseAccountValidationsView: React.FC = () => {
       const msg =
         err instanceof Error
           ? err.message
-          : 'No se pudo procesar la validación en Supabase.';
+          : 'No se pudo procesar la validación.';
       setActionError(msg);
       showToast(msg, 'error');
     } finally {
@@ -91,7 +92,7 @@ const SupabaseAccountValidationsView: React.FC = () => {
       title="Validación de cuentas"
       subtitle={
         isLoading
-          ? 'Consultando solicitudes reales en Supabase...'
+          ? 'Cargando solicitudes reales...'
           : `${pendingUsers.length} persona(s) esperan confirmación de pertenencia a la iglesia`
       }
       headerActions={
@@ -124,7 +125,7 @@ const SupabaseAccountValidationsView: React.FC = () => {
           >
             <div className="flex items-start gap-gutter-sm text-body-md text-light-on-error-container dark:text-dark-on-error-container">
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-light-error dark:text-dark-error" />
-              <span>{actionError}</span>
+              <span>{interfaceMessage(actionError)}</span>
             </div>
             <button
               type="button"
@@ -139,7 +140,7 @@ const SupabaseAccountValidationsView: React.FC = () => {
         {isLoading ? (
           <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center">
             <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-              Consultando cuentas pendientes reales en Supabase...
+              Cargando cuentas pendientes reales...
             </p>
           </div>
         ) : error ? (
@@ -148,7 +149,7 @@ const SupabaseAccountValidationsView: React.FC = () => {
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-light-error dark:text-dark-error" />
               <div>
                 <p className="font-title text-title-md">Error al consultar cuentas pendientes</p>
-                <p className="mt-1">{error.message}</p>
+                <p className="mt-1">{interfaceMessage(error.message)}</p>
               </div>
             </div>
             <button
@@ -164,7 +165,7 @@ const SupabaseAccountValidationsView: React.FC = () => {
           <EmptyState
             icon={<UserCheck className="w-5 h-5" />}
             title="No hay cuentas pendientes de validación"
-            description="Todas las personas registradas en Supabase para Iglesia Viña Los Ángeles ya fueron revisadas."
+            description="Todas las personas registradas para Iglesia Viña Los Ángeles ya fueron revisadas."
           />
         ) : (
           <div className="flex flex-col gap-gutter-md">

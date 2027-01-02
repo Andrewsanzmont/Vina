@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -280,7 +281,7 @@ export const LeaderDashboardPage: React.FC = () => {
       {isSupabaseMinistries && sbLoading ? (
         <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center">
           <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-            Consultando tus ministerios en Supabase...
+            Cargando tus ministerios...
           </p>
         </div>
       ) : isSupabaseMinistries && sbMinistriesError ? (
@@ -288,7 +289,7 @@ export const LeaderDashboardPage: React.FC = () => {
           role="alert"
           className="rounded-xl border border-light-error bg-light-error-container/30 dark:bg-dark-error-container/20 p-gutter-lg text-body-md text-light-on-error-container dark:text-dark-on-error-container"
         >
-          {sbMinistriesError.message}
+          {interfaceMessage(sbMinistriesError.message)}
         </div>
       ) : manageableMinistries.length === 0 ? (
         <EmptyState
@@ -399,7 +400,7 @@ export const LeaderDashboardPage: React.FC = () => {
                   : activeAvailabilityConflicts.length}
               </span>
               <span className="font-label text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                {isSupabaseAuth ? 'Pendientes en Supabase' : 'Por indisponibilidad posterior'}
+                {isSupabaseAuth ? 'Pendientes' : 'Por indisponibilidad posterior'}
               </span>
             </article>
           </section>
@@ -419,11 +420,11 @@ export const LeaderDashboardPage: React.FC = () => {
               {isSupabaseEvents ? (
                 sbEventsLoading ? (
                   <p className="text-body-md text-light-on-surface-muted">
-                    Consultando reuniones en Supabase...
+                    Cargando reuniones...
                   </p>
                 ) : sbEventsError ? (
                   <p role="alert" className="text-body-md text-light-error dark:text-dark-error">
-                    {sbEventsError.message}
+                    {interfaceMessage(sbEventsError.message)}
                   </p>
                 ) : sbUpcomingEvents.length === 0 ? (
                   <p className="text-body-md text-light-on-surface-muted">
@@ -470,7 +471,7 @@ export const LeaderDashboardPage: React.FC = () => {
                 <ModuleNotEnabledNotice
                   compact
                   title="Planificación de reuniones aún no conectada"
-                  description="Las reuniones y turnos de servicio aún no están habilitados en Supabase."
+                  description="Las reuniones y turnos de servicio aún no están habilitados."
                 />
               ) : upcomingEvents.length === 0 ? (
                 <p className="text-body-md text-light-on-surface-muted">

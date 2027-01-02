@@ -24,8 +24,8 @@ export const NotificationsPage: React.FC = () => {
         maxWidthClass="max-w-4xl"
       >
         <ModuleNotEnabledNotice
-          title="Centro de notificaciones aún no conectado a Supabase"
-          description="Las notificaciones en aplicación y recordatorios automáticos todavía no están conectados a Supabase en esta etapa. No tienes notificaciones reales registradas."
+          title="Centro de notificaciones aún sin habilitar"
+          description="Esta opción todavía no está disponible. Consulta con tu administrador."
         />
       </AppShell>
     );

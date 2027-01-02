@@ -37,8 +37,8 @@ export const AvailabilityPage: React.FC = () => {
         maxWidthClass="max-w-5xl"
       >
         <ModuleNotEnabledNotice
-          title="Disponibilidad aún no conectada a Supabase"
-          description="El registro de bloqueos e indisponibilidades personales todavía no está conectado a Supabase en esta etapa. No se muestran registros ni alertas ficticias."
+          title="Disponibilidad aún sin habilitar"
+          description="Esta opción todavía no está disponible. Consulta con tu administrador."
         />
       </AppShell>
     );

@@ -672,11 +672,35 @@ describe('ETAPA 14.2A — Desacoplamiento seguro del modo demostración y módul
     );
 
     const errorHtml = renderWithRouter(React.createElement(HomePage), '/inicio');
-    expect(errorHtml).toContain('No se pudo conectar con Supabase para consultar tus turnos.');
-    expect(errorHtml).toContain('Error real al cargar reuniones en Supabase.');
+    expect(errorHtml).toContain('No se pudo conectar. Revisa tu conexión e inténtalo de nuevo.');
+    expect(errorHtml).toContain('Error real al cargar reuniones.');
+    expect(errorHtml).not.toContain('en Supabase');
     expect(errorHtml).toContain('Error real de permisos al consultar ministerios.');
     expect(errorHtml).not.toContain('No tienes turnos publicados próximos');
     expect(errorHtml).not.toContain('Aún no perteneces a un ministerio.');
+  });
+
+  it('prioriza el turno personal y oculta estadísticas vacías en la vista de líder', () => {
+    const env = resolveEnvConfig(PROD_CURRENT_ENV);
+    const user = makeTestProfile({ account_status: 'active' });
+    mockPlatformState.value = makePlatformContextMock(env, {
+      currentUser: user, membershipStatus: 'active',
+      currentPermissions: [{ id: 'lead', organization_id: MAIN_ORGANIZATION_ID,
+        profile_id: user.id, role: 'general_admin', created_at: '2026-12-01T12:00:00Z' }],
+    });
+    mockSupabaseHooks.personalCalendar.shifts = [{
+      event_name:'Reunión de Domingo', event_status:'scheduled', assignment_id:'turno',
+      assignment_status:'confirmed', assignment_version:1, event_date:'2037-01-04',
+      ministry_name:'Producción', role_name:'Operador Propresenter', arrival_at:'2037-01-04T11:30:00Z',
+      starts_at:'2037-01-04T12:30:00Z', ends_at:'2037-01-04T14:15:00Z'
+    }];
+    const html = renderWithRouter(React.createElement(HomePage), '/inicio');
+    expect(html).toContain('Operador Propresenter');
+    expect(html).toContain('Gestión de equipos');
+    expect(html.indexOf('Operador Propresenter')).toBeLessThan(html.indexOf('Gestión de equipos'));
+    expect(html).not.toContain('Alertas recientes');
+    expect(html).not.toContain('Turnos confirmados');
+    expect(html).not.toContain('Guardado en Supabase');
   });
 
   it('9. LeaderDashboardPage y AdminDashboardPage en modo real modular (db=undefined) muestran vacíos y errores reales sin datos simulados', () => {
@@ -708,7 +732,7 @@ describe('ETAPA 14.2A — Desacoplamiento seguro del modo demostración y módul
     mockSupabaseHooks.events.events = [];
     const adminEmpty = renderWithRouter(React.createElement(AdminDashboardPage), '/admin');
     expect(adminEmpty).toContain('No hay eventos futuros programados');
-    expect(adminEmpty).toContain('No hay registros pendientes por validar en Supabase.');
+    expect(adminEmpty).toContain('No hay registros pendientes por validar.');
     expect(adminEmpty).not.toContain('Modo demostración');
     expect(adminEmpty).not.toContain('Andrés Sánchez');
 

@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -659,14 +660,14 @@ export const SupabaseAvailabilityView: React.FC = () => {
             {isLoading ? (
               <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center">
                 <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                  Consultando tus ausencias en Supabase...
+                  Cargando tus ausencias...
                 </p>
               </div>
             ) : error ? (
               <div className="rounded-xl border border-light-error bg-light-error-container/30 p-gutter-md flex flex-col gap-2">
                 <div className="flex items-start gap-2 text-light-on-error-container dark:text-dark-on-error-container">
                   <AlertCircle className="w-5 h-5 text-light-error shrink-0 mt-0.5" />
-                  <span>{error.message}</span>
+                  <span>{interfaceMessage(error.message)}</span>
                 </div>
                 <button
                   type="button"

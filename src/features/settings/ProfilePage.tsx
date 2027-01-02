@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -159,7 +160,7 @@ export const ProfilePage: React.FC = () => {
           fullName: fullName.trim(),
           avatarUrl: avatarUrl.trim(),
         });
-        showToast('Perfil actualizado en Supabase.', 'success');
+        showToast('Perfil actualizado.', 'success');
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : 'No se pudo actualizar el perfil.',
@@ -198,7 +199,7 @@ export const ProfilePage: React.FC = () => {
       await updateSupabasePreferences({
         notificationPreferences: { [key]: value },
       });
-      showToast('Preferencia de notificación guardada en Supabase.', 'success');
+
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'No se pudieron guardar las preferencias.',
@@ -250,7 +251,7 @@ export const ProfilePage: React.FC = () => {
           });
         },
         onSuccess: () => {
-          showToast('Preferencia de apariencia guardada en Supabase.', 'success');
+
         },
         onError: (err) => {
           showToast(
@@ -540,11 +541,7 @@ export const ProfilePage: React.FC = () => {
         <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-title text-title-md">Mis ministerios y funciones habilitadas</h2>
-            {isSupabaseMinistries ? (
-              <span className="px-gutter-sm py-0.5 rounded bg-light-success-container dark:bg-dark-success-container text-label-sm font-label text-light-on-success-container dark:text-dark-on-success-container">
-                Supabase
-              </span>
-            ) : (
+            {isSupabaseMinistries ? null : (
               isDemoMode && (
                 <span className="px-gutter-sm py-0.5 rounded bg-light-surface-subtle dark:bg-dark-surface text-label-sm font-label text-light-on-surface-muted">
                   Módulo en demostración
@@ -558,11 +555,11 @@ export const ProfilePage: React.FC = () => {
           {isSupabaseMinistries ? (
             sbMinistriesLoading ? (
               <p className="text-body-md text-light-on-surface-muted">
-                Consultando tus ministerios y funciones en Supabase...
+                Cargando tus ministerios y funciones...
               </p>
             ) : sbMinistriesError ? (
               <p className="text-body-md text-light-error dark:text-dark-error">
-                {sbMinistriesError.message}
+                {interfaceMessage(sbMinistriesError.message)}
               </p>
             ) : mySupabaseMinistries.length === 0 ? (
               <p className="text-body-md text-light-on-surface-muted">
@@ -662,11 +659,7 @@ export const ProfilePage: React.FC = () => {
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-title text-title-md">Preferencias de notificación</h2>
-            {isSupabaseAuth && (
-              <span className="px-gutter-sm py-0.5 rounded bg-light-success-container dark:bg-dark-success-container text-label-sm font-label text-light-on-success-container dark:text-dark-on-success-container">
-                Supabase
-              </span>
-            )}
+
           </div>
 
           {isSupabaseAuth ? (
@@ -771,16 +764,12 @@ export const ProfilePage: React.FC = () => {
                   : 'Seguridad y cambio de contraseña'}
               </h2>
             </div>
-            {isSupabaseAuth && (
-              <span className="px-gutter-sm py-0.5 rounded bg-light-success-container dark:bg-dark-success-container text-label-sm font-label text-light-on-success-container dark:text-dark-on-success-container">
-                Supabase Auth
-              </span>
-            )}
+
           </div>
 
           {!isSupabaseAuth ? (
             <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-              La administración y actualización de contraseñas reales se habilita únicamente cuando la aplicación opera conectada a Supabase Auth.
+              El cambio de contraseña no está disponible en este modo.
             </p>
           ) : (
             <>
@@ -801,7 +790,7 @@ export const ProfilePage: React.FC = () => {
                       Protección de cambio seguro de contraseña activa
                     </p>
                     <p>
-                      Define una nueva contraseña de al menos {PASSWORD_MIN_LENGTH} caracteres. Si Supabase solicita reautenticación por antigüedad de sesión, te enviaremos un código temporal de 8 dígitos a tu correo para confirmar el cambio.
+                      Define una nueva contraseña de al menos {PASSWORD_MIN_LENGTH} caracteres. Si necesitas verificar tu identidad, recibirás un código temporal por correo.
                     </p>
                   </>
                 )}
@@ -813,7 +802,7 @@ export const ProfilePage: React.FC = () => {
                   className="rounded border border-light-error bg-light-error-container/30 text-light-on-error-container p-gutter-sm flex items-start gap-gutter-xs text-label-md"
                 >
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-light-error" />
-                  <span>{securityError}</span>
+                  <span>{interfaceMessage(securityError)}</span>
                 </div>
               )}
 
@@ -1012,7 +1001,7 @@ export const ProfilePage: React.FC = () => {
           <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-sm">
             <h2 className="font-title text-title-md">Opciones de entorno de demostración</h2>
             <p className="text-body-md text-light-on-surface-muted">
-              Permite restaurar los datos locales de prueba (ministerios, eventos y turnos) o iniciar una organización local en blanco. No modifica la base de datos Supabase.
+              Permite restaurar los datos locales de prueba (ministerios, eventos y turnos) o iniciar una organización local en blanco. No modifica los datos de la iglesia.
             </p>
             <div className="flex flex-wrap gap-gutter-sm pt-1">
               <button

@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -65,8 +66,8 @@ export const EventDetailPage: React.FC = () => {
         maxWidthClass="max-w-5xl"
       >
         <ModuleNotEnabledNotice
-          title="Detalle de evento aún no conectado a Supabase"
-          description="El módulo de reuniones y planificación todavía no está conectado a Supabase en esta etapa."
+          title="Detalle de evento aún sin habilitar"
+          description="Esta opción todavía no está disponible. Consulta con tu administrador."
         />
       </AppShell>
     );
@@ -207,7 +208,7 @@ const SupabaseEventDetailPage: React.FC = () => {
     return (
       <AppShell title="Detalle de reunión" maxWidthClass="max-w-5xl">
         <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center text-body-md text-light-on-surface-muted">
-          Cargando ficha de la reunión desde Supabase...
+          Cargando ficha de la reunión...
         </div>
       </AppShell>
     );
@@ -219,7 +220,7 @@ const SupabaseEventDetailPage: React.FC = () => {
         <div className="rounded-xl border border-light-error bg-light-error-container/30 p-gutter-lg flex flex-col gap-gutter-sm">
           <div className="flex items-start gap-2 text-body-md text-light-on-error-container dark:text-dark-on-error-container">
             <AlertCircle className="w-5 h-5 text-light-error shrink-0 mt-0.5" />
-            <span>{error.message}</span>
+            <span>{interfaceMessage(error.message)}</span>
           </div>
           <div className="flex gap-gutter-sm">
             <button
@@ -530,11 +531,11 @@ const SupabaseEventDetailPage: React.FC = () => {
       setEditOpen(false);
       setEditConfirmStep(false);
       if (fieldsUpdated && hasMinistryChanges) {
-        showToast('Reunión y ministerios actualizados correctamente en Supabase.', 'success');
+        showToast('Reunión y ministerios actualizados correctamente.', 'success');
       } else if (hasMinistryChanges) {
-        showToast('Ministerios de la reunión actualizados correctamente en Supabase.', 'success');
+        showToast('Ministerios de la reunión actualizados correctamente.', 'success');
       } else {
-        showToast('Reunión actualizada correctamente en Supabase.', 'success');
+        showToast('Reunión actualizada correctamente.', 'success');
       }
       await refetch();
     } catch (err) {
@@ -580,7 +581,7 @@ const SupabaseEventDetailPage: React.FC = () => {
       }
       setCancelSeriesOpen(false);
       showToast(
-        'Cancelación aplicada correctamente en Supabase. Turnos y recordatorios relacionados fueron cancelados.',
+        'Cancelación aplicada correctamente. Turnos y recordatorios relacionados fueron cancelados.',
         'info'
       );
       navigate('/eventos');
@@ -649,7 +650,7 @@ const SupabaseEventDetailPage: React.FC = () => {
               <button
                 type="button"
                 disabled
-                title="La planificación interactiva de turnos en Supabase se habilitará en la próxima etapa"
+                title="La planificación interactiva de turnos se habilitará en la próxima etapa"
                 className="inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded bg-light-surface-subtle dark:bg-dark-surface text-light-on-surface-muted border border-light-outline dark:border-dark-outline font-label text-label-md opacity-70 cursor-not-allowed"
               >
                 <CalendarCheck className="w-4 h-4" />
@@ -872,12 +873,12 @@ const SupabaseEventDetailPage: React.FC = () => {
         >
           <div className="w-full max-w-xl rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md my-auto">
             <h2 className="font-headline text-headline-md">
-              {editConfirmStep ? 'Confirmar cambios en Supabase' : 'Editar reunión'}
+              {editConfirmStep ? 'Confirmar cambios' : 'Editar reunión'}
             </h2>
 
             {modalError && (
               <div className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm text-body-md text-light-on-error-container dark:text-dark-on-error-container">
-                {modalError}
+                {interfaceMessage(modalError)}
               </div>
             )}
 
@@ -1245,7 +1246,7 @@ const SupabaseEventDetailPage: React.FC = () => {
       <ConfirmDialog
         open={cancelOpen}
         title="Cancelar evento"
-        description="Esta acción marcará la reunión como cancelada en Supabase y cancelará automáticamente los turnos y recordatorios relacionados. Las reuniones no se eliminan físicamente."
+        description="Esta acción marcará la reunión como cancelada y cancelará automáticamente los turnos y recordatorios relacionados. Las reuniones no se eliminan físicamente."
         confirmLabel={isMutating ? 'Cancelando...' : 'Sí, cancelar evento'}
         destructive
         onCancel={() => setCancelOpen(false)}
@@ -1273,7 +1274,7 @@ const SupabaseEventDetailPage: React.FC = () => {
                 className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm flex items-start gap-2 text-body-md text-light-on-error-container dark:text-dark-on-error-container"
               >
                 <AlertCircle className="w-4 h-4 text-light-error shrink-0 mt-0.5" />
-                <span>{cancelModalError}</span>
+                <span>{interfaceMessage(cancelModalError)}</span>
               </div>
             )}
 

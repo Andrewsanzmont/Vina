@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -67,8 +68,8 @@ export const GeneralCalendarPage: React.FC = () => {
         subtitle="Reuniones programadas y equipos publicados en Iglesia Viña Los Ángeles"
       >
         <ModuleNotEnabledNotice
-          title="Calendario y reuniones aún no conectados a Supabase"
-          description="El módulo de reuniones y calendario institucional todavía no está conectado a Supabase en esta etapa. Para proteger la información real de la iglesia, no se muestran reuniones ni equipos ficticios."
+          title="Calendario y reuniones aún sin habilitar"
+          description="Esta opción todavía no está disponible. Consulta con tu administrador."
         />
       </AppShell>
     );
@@ -285,7 +286,7 @@ const SupabaseGeneralCalendarPage: React.FC = () => {
           <div className="rounded-xl border border-light-error bg-light-error-container/30 p-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
             <div className="flex items-start gap-gutter-sm text-body-md text-light-on-error-container dark:text-dark-on-error-container">
               <AlertCircle className="w-5 h-5 text-light-error shrink-0 mt-0.5" />
-              <span>{error.message}</span>
+              <span>{interfaceMessage(error.message)}</span>
             </div>
             <button
               type="button"
@@ -412,7 +413,7 @@ const SupabaseGeneralCalendarPage: React.FC = () => {
 
         {isLoading ? (
           <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-            Consultando calendario real en Supabase...
+            Cargando calendario…
           </div>
         ) : events.length === 0 && !error ? (
           <EmptyState

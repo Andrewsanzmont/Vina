@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { UserPlus, X } from 'lucide-react';
@@ -68,7 +69,7 @@ function ParticipationDialog({ user, close }: Props & { close: () => void }) {
             No se pudo consultar la participación. Vuelve a abrir esta ventana.
           </p>
         ) : !ready ? (
-          <p className="p-5">Consultando ministerios…</p>
+          <p className="p-5">Cargando ministerios…</p>
         ) : (
           <Editor data={data} user={user} close={close} busy={busy} setBusy={setBusy} />
         )}
@@ -238,7 +239,7 @@ function Editor({
       </div>
       {error && (
         <p role="alert" className="px-5 py-2 text-red-700 dark:text-red-300">
-          {error}
+          {interfaceMessage(error)}
         </p>
       )}
       <footer className="flex flex-wrap gap-2 justify-end p-4 border-t border-light-outline dark:border-dark-outline">

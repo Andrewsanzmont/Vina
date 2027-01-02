@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
@@ -104,7 +105,7 @@ const SupabaseUsersAdminView: React.FC<{ initialId?: string }> = ({ initialId })
       const message =
         err instanceof Error
           ? err.message
-          : 'No se pudo actualizar el estado del usuario en Supabase.';
+          : 'No se pudo actualizar el estado del usuario.';
       setRpcError(message);
       showToast(message, 'error');
     } finally {
@@ -130,7 +131,7 @@ const SupabaseUsersAdminView: React.FC<{ initialId?: string }> = ({ initialId })
   return (
     <AppShell
       title="Administración de usuarios"
-      subtitle="Usuarios reales registrados en Iglesia Viña Los Ángeles (Supabase)"
+      subtitle="Usuarios reales registrados en Iglesia Viña Los Ángeles"
       headerActions={
         <div className="flex flex-wrap items-center gap-gutter-sm">
           <button
@@ -167,7 +168,7 @@ const SupabaseUsersAdminView: React.FC<{ initialId?: string }> = ({ initialId })
           >
             <div className="flex items-start gap-gutter-sm text-body-md text-light-on-error-container dark:text-dark-on-error-container">
               <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-light-error dark:text-dark-error" />
-              <span>{rpcError}</span>
+              <span>{interfaceMessage(rpcError)}</span>
             </div>
             <button
               type="button"
@@ -229,7 +230,7 @@ const SupabaseUsersAdminView: React.FC<{ initialId?: string }> = ({ initialId })
             {isLoading ? (
               <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center">
                 <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                  Consultando usuarios reales en Supabase...
+                  Cargando usuarios reales...
                 </p>
               </div>
             ) : error ? (
@@ -240,7 +241,7 @@ const SupabaseUsersAdminView: React.FC<{ initialId?: string }> = ({ initialId })
                     <p className="font-title text-title-md">
                       Error al consultar los usuarios reales
                     </p>
-                    <p className="mt-1">{error.message}</p>
+                    <p className="mt-1">{interfaceMessage(error.message)}</p>
                   </div>
                 </div>
                 <button
@@ -256,7 +257,7 @@ const SupabaseUsersAdminView: React.FC<{ initialId?: string }> = ({ initialId })
               <EmptyState
                 icon={<Users className="w-5 h-5" />}
                 title="No hay usuarios registrados en la organización"
-                description="Supabase devolvió una lista vacía para Iglesia Viña Los Ángeles. Los nuevos registros aparecerán aquí automáticamente."
+                description="No hay usuarios disponibles. Los nuevos registros aparecerán aquí automáticamente."
               />
             ) : filteredUsers.length === 0 ? (
               <EmptyState
@@ -497,7 +498,7 @@ const SupabaseUsersAdminView: React.FC<{ initialId?: string }> = ({ initialId })
                   )}
                 </div>
 
-                {/* Permisos reales en Supabase (solo lectura) */}
+                {/* Permisos reales (solo lectura) */}
                 <div className="border-t border-light-outline dark:border-dark-outline pt-gutter-sm flex flex-col gap-gutter-sm">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="font-title text-title-md">Permisos actuales</h3>
@@ -512,7 +513,7 @@ const SupabaseUsersAdminView: React.FC<{ initialId?: string }> = ({ initialId })
 
                   {inspectedUser.permissions.length === 0 ? (
                     <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted rounded-lg border border-light-outline dark:border-dark-outline p-gutter-sm">
-                      Servidor común (sin permisos administrativos asignados en Supabase).
+                      Servidor común (sin permisos administrativos asignados).
                     </p>
                   ) : (
                     <ul className="flex flex-col gap-gutter-xs">
@@ -534,7 +535,7 @@ const SupabaseUsersAdminView: React.FC<{ initialId?: string }> = ({ initialId })
                   )}
 
                   <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                    Los módulos de ministerios y equipos aún operan en demostración; la asignación granular de ministerios se habilitará cuando se conecten a Supabase.
+                    Los módulos de ministerios y equipos aún operan en demostración; la asignación granular de ministerios se habilitará cuando se habiliten.
                   </p>
                 </div>
               </>

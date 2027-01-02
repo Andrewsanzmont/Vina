@@ -89,12 +89,12 @@ export const CreateMinistryWizardPage: React.FC = () => {
             result.warnings.slice(0, 2).join(' · ')
           );
         } else {
-          showToast(`Ministerio "${result.ministry.name}" creado en Supabase.`, 'success');
+          showToast(`Ministerio "${result.ministry.name}" creado.`, 'success');
         }
         navigate(`/ministerios/${result.ministry.id}`);
       } catch (err) {
         showToast(
-          err instanceof Error ? err.message : 'No se pudo crear el ministerio en Supabase.',
+          err instanceof Error ? err.message : 'No se pudo crear el ministerio.',
           'error'
         );
       } finally {
@@ -105,7 +105,7 @@ export const CreateMinistryWizardPage: React.FC = () => {
     return (
       <AppShell
         title="Crear nuevo ministerio"
-        subtitle={`Paso ${step} de 5 · Estructura 100% dinámica en Supabase`}
+        subtitle={`Paso ${step} de 5 · Estructura 100% dinámica`}
         headerActions={
           <Link
             to="/ministerios"
@@ -503,7 +503,7 @@ export const CreateMinistryWizardPage: React.FC = () => {
                   className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-50"
                 >
                   <Check className="w-4 h-4" />
-                  <span>{isSubmitting ? 'Creando en Supabase...' : 'Crear ministerio'}</span>
+                  <span>{isSubmitting ? 'Creando...' : 'Crear ministerio'}</span>
                 </button>
               )}
             </div>

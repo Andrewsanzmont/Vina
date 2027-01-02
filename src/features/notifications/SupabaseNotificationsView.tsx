@@ -1,5 +1,6 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   BarChart3,
@@ -7,9 +8,6 @@ import {
   CheckCheck,
   ChevronLeft,
   ChevronRight,
-  Clock,
-  Info,
-  Mail,
   RefreshCw,
 } from 'lucide-react';
 import { AppShell } from '../../components/layout/AppShell';
@@ -137,7 +135,7 @@ export const SupabaseNotificationsView: React.FC = () => {
   return (
     <AppShell
       title="Centro de notificaciones"
-      subtitle={`${unreadCount} sin leer · Avisos internos reales registrados en Supabase`}
+      subtitle={unreadCount ? `${unreadCount} sin leer` : undefined}
       headerActions={
         unreadCount > 0 ? (
           <button
@@ -212,14 +210,14 @@ export const SupabaseNotificationsView: React.FC = () => {
           isLoading ? (
             <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center">
               <p className="text-body-md text-light-on-surface-muted">
-                Consultando tus notificaciones en Supabase...
+                Cargando tus notificaciones...
               </p>
             </div>
           ) : error ? (
             <div className="rounded-xl border border-light-error bg-light-error-container/30 p-gutter-md flex flex-col gap-2">
               <div className="flex items-start gap-2 text-light-on-error-container dark:text-dark-on-error-container">
                 <AlertCircle className="w-5 h-5 text-light-error shrink-0 mt-0.5" />
-                <span>{error.message}</span>
+                <span>{interfaceMessage(error.message)}</span>
               </div>
               <button
                 type="button"
@@ -365,61 +363,10 @@ export const SupabaseNotificationsView: React.FC = () => {
           )
         ) : (
           <div className="flex flex-col gap-gutter-md">
-            {/* Estado honesto del sistema de comunicaciones */}
-            <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-sm">
-              <div className="flex items-center gap-2">
-                <Info className="w-5 h-5 text-light-primary shrink-0" />
-                <h2 className="font-title text-title-lg">
-                  Estado actual del sistema de comunicaciones
-                </h2>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-sm pt-1">
-                <div className="rounded-lg border border-light-outline dark:border-dark-outline p-gutter-sm flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-title text-title-md">
-                      <Bell className="w-4 h-4 text-light-success shrink-0" />
-                      <span>Notificaciones internas</span>
-                    </div>
-                    <span className="px-1.5 py-0.5 rounded bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-label text-label-sm shrink-0">
-                      Disponibles
-                    </span>
-                  </div>
-                  <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                    Los avisos operativos (publicación, cambios, cancelaciones y reemplazos) se guardan en <code>notifications</code> y se consultan cada 60 s en primer plano.
-                  </p>
-                </div>
-
-                <div className="rounded-lg border border-light-outline dark:border-dark-outline p-gutter-sm flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-title text-title-md">
-                      <Clock className="w-4 h-4 text-light-primary shrink-0" />
-                      <span>Recordatorios 48 h</span>
-                    </div>
-                    <span className="px-1.5 py-0.5 rounded bg-light-surface-subtle dark:bg-dark-surface text-light-on-surface-muted dark:text-dark-on-surface-muted font-label text-label-sm shrink-0">
-                      Cron externo
-                    </span>
-                  </div>
-                  <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                    Configurados externamente en Supabase Cron (<code>vina-connect-internal-reminders</code>). El frontend no consulta <code>cron.job</code> ni verifica su ejecución en vivo.
-                  </p>
-                </div>
-
-                <div className="rounded-lg border border-light-outline dark:border-dark-outline p-gutter-sm flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-title text-title-md">
-                      <Mail className="w-4 h-4 text-light-warning dark:text-dark-warning shrink-0" />
-                      <span>Correos electrónicos</span>
-                    </div>
-                    <span className="px-1.5 py-0.5 rounded bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container font-label text-label-sm shrink-0">
-                      Según configuración
-                    </span>
-                  </div>
-                  <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                    Puedes elegir qué correos recibir en Mi perfil. Cuando el envío está habilitado, Resend entrega los avisos de coordinación.
-                  </p>
-                </div>
-              </div>
+            <section className="vc-fold">
+              <h2 className="font-semibold">Tus avisos</h2>
+              <p className="mt-2 text-body-md">En Mi perfil puedes elegir si quieres recibir correos de turnos y recordatorios de 48 horas.</p>
+              <Link to="/perfil" className="vc-chip mt-3">Preferencias de correo</Link>
             </section>
 
             {/* Estadísticas administrativas reales vía vc_get_notification_stats */}
@@ -433,7 +380,7 @@ export const SupabaseNotificationsView: React.FC = () => {
                         Cola y procesamiento de notificaciones
                       </h2>
                       <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                        Contadores agregados de trabajos en cola vía <code>vc_get_notification_stats</code> (distintos a mensajes leídos en bandeja)
+                        Resumen de envíos y avisos pendientes.
                       </p>
                     </div>
                   </div>
@@ -449,10 +396,10 @@ export const SupabaseNotificationsView: React.FC = () => {
 
                 {statsLoading ? (
                   <p className="text-body-md text-light-on-surface-muted">
-                    Consultando estadísticas en Supabase...
+                    Cargando estadísticas...
                   </p>
                 ) : statsError ? (
-                  <p className="text-body-md text-light-error">{statsError.message}</p>
+                  <p className="text-body-md text-light-error">{interfaceMessage(statsError.message)}</p>
                 ) : stats ? (
                   <>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm">

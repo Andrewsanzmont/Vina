@@ -1,9 +1,9 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   Calendar,
-  CheckCircle2,
   CheckSquare,
   Clock,
   Copy,
@@ -166,7 +166,7 @@ export const SupabasePlannerView: React.FC = () => {
     error: planningError,
     isMutating,
     saveState,
-    lastSavedAt,
+
     lastSaveError,
     refetch: refetchPlanning,
     verifySavedAndRefresh,
@@ -798,10 +798,10 @@ export const SupabasePlannerView: React.FC = () => {
   const handleVerifySaved = async () => {
     try {
       await verifySavedAndRefresh();
-      showToast('Borrador verificado y sincronizado con Supabase.', 'success');
+      showToast('Borrador verificado.', 'success');
     } catch (err) {
       showToast(
-        err instanceof Error ? err.message : 'Error al verificar guardado en Supabase.',
+        err instanceof Error ? err.message : 'Error al verificar guardado.',
         'error'
       );
     }
@@ -910,9 +910,10 @@ export const SupabasePlannerView: React.FC = () => {
           } disabled:cursor-default`}
         >
           <div className="min-w-0 flex items-center gap-1.5">
-            <span className="text-label-sm text-light-on-surface-muted tabular-nums shrink-0">
+{req.required_count > 1 && (            <span className="text-label-sm text-light-on-surface-muted tabular-nums shrink-0">
               #{slotNum}
             </span>
+)}
             {existing?.user_id ? (
               <span className="font-title text-title-sm truncate text-light-on-surface dark:text-dark-on-surface">
                 {assignedProfile?.full_name || 'Servidor asignado'}
@@ -952,9 +953,9 @@ export const SupabasePlannerView: React.FC = () => {
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between gap-1 text-label-sm text-light-on-surface-muted">
           <span className="tabular-nums truncate">
-            {req.required_count} cupo{req.required_count > 1 ? 's' : ''}
+            {req.required_count > 1 && `${req.required_count} cupos`}
             {hasCustomTimes
-              ? ` · ${effectiveStart}–${effectiveEnd}${effectiveArrival ? ` (lleg. ${effectiveArrival})` : ''}`
+              ? `${req.required_count > 1 ? ' · ' : ''}${effectiveStart}–${effectiveEnd}${effectiveArrival ? ` (lleg. ${effectiveArrival})` : ''}`
               : ''}
           </span>
           {isEditingDraft && future(event) && canManageRequirementsAndPublish && (
@@ -979,9 +980,10 @@ export const SupabasePlannerView: React.FC = () => {
           )}
         </div>
         {req.instructions && (
-          <p className="text-[11px] text-light-on-surface-muted dark:text-dark-on-surface-muted line-clamp-2">
-            {req.instructions}
-          </p>
+          <details className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
+            <summary className="cursor-pointer">Instrucciones</summary>
+            <p className="whitespace-pre-wrap break-words py-2">{req.instructions}</p>
+          </details>
         )}
         <div className="flex flex-col gap-1">{slots}</div>
       </div>
@@ -989,7 +991,7 @@ export const SupabasePlannerView: React.FC = () => {
   };
 
   const tool =
-    'inline-flex items-center gap-1 rounded border border-light-outline-strong dark:border-dark-outline-strong px-2 py-1 text-label-sm hover:border-light-primary disabled:opacity-50';
+    'inline-flex items-center gap-1 rounded border border-light-outline-strong dark:border-dark-outline-strong px-2 py-1 text-label-md min-h-9 hover:border-light-primary disabled:opacity-50';
   const action =
     'inline-flex items-center gap-1 text-label-sm font-medium text-light-primary dark:text-dark-primary hover:underline disabled:opacity-50';
   const openEditor = (event: SupabaseEventRow, areaId: Scope, roleId?: UUID) => {
@@ -1012,13 +1014,14 @@ export const SupabasePlannerView: React.FC = () => {
     return (
       <div className="flex flex-col gap-1 text-left">
         <div className="flex items-center gap-2">
-          <input
+{selecting && (          <input
             type="checkbox"
             className="no-print"
             checked={selectedEventIds.includes(event.id)}
             aria-label={'Seleccionar ' + event.name + ' ' + label}
             onChange={() => toggleSelectEvent(event.id)}
           />
+)}
           <button
             type="button"
             title="Ver este día"
@@ -1081,7 +1084,7 @@ export const SupabasePlannerView: React.FC = () => {
               onClick={() => void handleCreateDraft(event, area)}
             >
               <FolderPlus size={14} />
-              {published ? 'Crear borrador de cambios' : 'Crear borrador'}
+              {published ? 'Editar en borrador' : 'Crear borrador'}
             </button>
           )}
           {editable && draft && current?.status === 'draft' && (
@@ -1205,96 +1208,20 @@ export const SupabasePlannerView: React.FC = () => {
     !events.some((e) => e.id === routeEventId)
   );
 
+  const [selecting, setSelecting] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterCount = Number(filterTeamId !== 'all') + Number(statusFilter !== 'all');
+  const meetingIndex = eventsWithLocal.findIndex(m=>m.event.id===periodEvents[0]?.event.id);
   return (
     <AppShell
-      title={`Planificador · ${currentMinistry?.name ?? 'Ministerios'}`}
-      subtitle={
-        saveState === 'saving'
-          ? 'Guardando cambios en Supabase...'
-          : saveState === 'error'
-            ? `Error al guardar: ${lastSaveError ?? 'revisa los detalles e intenta nuevamente'}`
-            : saveState === 'saved' && lastSavedAt
-              ? `Cambios guardados en Supabase (${utcIsoToLocalSantiago(lastSavedAt).timeLocal}) · Los servidores solo ven cambios publicados`
-              : 'Planificación real en Supabase · Asignación manual cupo por cupo'
-      }
+      title="Planificador"
+      subtitle={saveState === 'saving' ? 'Guardando…' : [currentMinistry?.name, selectedAreaScope !== 'all' && currentAreaLabel].filter(Boolean).join(' · ')}
       headerActions={
         <div className="no-print flex flex-wrap items-center gap-gutter-xs">
-          <button
-            type="button"
-            disabled={!activeMinistryId || planningFetching}
-            onClick={() => void handleVerifySaved()}
-            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-sm disabled:opacity-40"
-          >
-            <Save className="w-4 h-4" />
-            <span className="hidden lg:inline">Guardar / verificar borrador</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={!activeMinistryId}
-            onClick={() => setTeamsPanelOpen((prev) => !prev)}
-            className={`inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border font-label text-label-sm disabled:opacity-40 ${
-              teamsPanelOpen
-                ? 'border-light-primary bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container'
-                : 'border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span className="hidden sm:inline">Equipos</span>
-          </button>
-
-          {canManageRequirementsAndPublish && (
-            <button
-              type="button"
-              disabled={
-                !activeMinistryId ||
-                !(needsAreaChoice
-                  ? revisions.some(
-                      (r) =>
-                        r.ministry_id === activeMinistryId && requirementsByRevisionId[r.id]?.length
-                    )
-                  : copyMeetingOptions.some((m) => m.hasAnyRequirements)) ||
-                !hasFutureCopyTarget ||
-                events.length < 2
-              }
-              onClick={() =>
-                setCopyModalState({
-                  open: true,
-                  sourceEventId: selectedEventIds[0] ?? null,
-                })
-              }
-              className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-sm disabled:opacity-40"
-            >
-              <Copy className="w-4 h-4" />
-              <span className="hidden sm:inline">Copiar planificación</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            disabled={!currentMinistry || visibleMeetings.length === 0}
-            onClick={() => void handleExportExcel()}
-            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-sm disabled:opacity-40"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            <span className="hidden sm:inline">Excel</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={visibleMeetings.length === 0}
-            onClick={() => {
-              void import('../../utils/exportUtils').then(({ triggerPrintablePdfReport }) => {
-                triggerPrintablePdfReport();
-              });
-            }}
-            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-sm disabled:opacity-40"
-          >
-            <Printer className="w-4 h-4" />
-            <span className="hidden sm:inline">Imprimir / PDF</span>
-          </button>
-
-          {canManageRequirementsAndPublish ? (
+          <button type="button" className={tool+' min-h-9 px-3'} aria-expanded={moreOpen}
+            aria-controls="planner-options" onClick={()=>setMoreOpen(!moreOpen)}>Más opciones</button>
+          {canManageRequirementsAndPublish && initialPublishSelectedIds.length > 0 && (
             <button
               type="button"
               disabled={initialPublishSelectedIds.length === 0 || isMutating}
@@ -1302,12 +1229,8 @@ export const SupabasePlannerView: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-40"
             >
               <Send className="w-4 h-4" />
-              <span>Publicar planificación</span>
+              <span>Publicar</span>
             </button>
-          ) : (
-            <span className="px-gutter-sm py-gutter-xs rounded bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container font-label text-label-sm">
-              Jefatura de equipo (sin publicar)
-            </span>
           )}
         </div>
       }
@@ -1316,7 +1239,7 @@ export const SupabasePlannerView: React.FC = () => {
         <div className="rounded-xl border border-light-error bg-light-error-container/25 p-gutter-lg flex flex-col gap-gutter-sm">
           <div className="flex items-start gap-2 text-body-md text-light-on-error-container dark:text-dark-on-error-container">
             <AlertCircle className="w-5 h-5 text-light-error shrink-0 mt-0.5" />
-            <span>{(ministriesError ?? planningError)?.message}</span>
+            <span>{interfaceMessage((ministriesError ?? planningError)?.message ?? 'No se pudo cargar la planificación.')}</span>
           </div>
           <button
             type="button"
@@ -1355,7 +1278,7 @@ export const SupabasePlannerView: React.FC = () => {
           {/* Barra de estado de guardado + alcance de permisos */}
           {saveState === 'error' && lastSaveError && (
             <div className="no-print rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm text-body-md text-light-on-error-container flex items-center justify-between gap-2">
-              <span>{lastSaveError}</span>
+              <span>{interfaceMessage(lastSaveError)}</span>
               <button
                 type="button"
                 onClick={() => void handleVerifySaved()}
@@ -1366,6 +1289,86 @@ export const SupabasePlannerView: React.FC = () => {
             </div>
           )}
 
+          {moreOpen && <section className="vc-fold no-print" id="planner-options">
+            <div className="flex flex-wrap gap-2 mb-3">
+          <button
+            type="button"
+            disabled={!activeMinistryId || planningFetching}
+            onClick={() => void handleVerifySaved()}
+            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-sm disabled:opacity-40"
+          >
+            <Save className="w-4 h-4" />
+            <span className="inline">Verificar borrador</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={!activeMinistryId}
+            onClick={() => setTeamsPanelOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border font-label text-label-sm disabled:opacity-40 ${
+              teamsPanelOpen
+                ? 'border-light-primary bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container'
+                : 'border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            <span className="inline">Equipos</span>
+          </button>
+
+          {canManageRequirementsAndPublish && (
+            <button
+              type="button"
+              disabled={
+                !activeMinistryId ||
+                !(needsAreaChoice
+                  ? revisions.some(
+                      (r) =>
+                        r.ministry_id === activeMinistryId && requirementsByRevisionId[r.id]?.length
+                    )
+                  : copyMeetingOptions.some((m) => m.hasAnyRequirements)) ||
+                !hasFutureCopyTarget ||
+                events.length < 2
+              }
+              onClick={() =>
+                setCopyModalState({
+                  open: true,
+                  sourceEventId: selectedEventIds[0] ?? null,
+                })
+              }
+              className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-sm disabled:opacity-40"
+            >
+              <Copy className="w-4 h-4" />
+              <span className="inline">Copiar planificación</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={!currentMinistry || visibleMeetings.length === 0}
+            onClick={() => void handleExportExcel()}
+            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-sm disabled:opacity-40"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span className="inline">Excel</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={visibleMeetings.length === 0}
+            onClick={() => {
+              void import('../../utils/exportUtils').then(({ triggerPrintablePdfReport }) => {
+                triggerPrintablePdfReport();
+              });
+            }}
+            className="inline-flex items-center gap-1 px-gutter-sm py-gutter-xs rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface font-label text-label-sm disabled:opacity-40"
+          >
+            <Printer className="w-4 h-4" />
+            <span className="inline">Imprimir / PDF</span>
+          </button>
+
+            </div>
+            <details><summary className="cursor-pointer text-label-md mb-2">Ayuda y límites de carga</summary>
+            <p className="text-body-md mb-2">Agregar habilita una función para esa reunión. Una vacante es un cupo sin servidor. Pulsa la fecha para ver el día o el nombre para abrir la reunión.</p>
           {!canManageRequirementsAndPublish && (
             <div className="no-print rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/80 dark:bg-dark-surface p-gutter-sm text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted flex items-center gap-2">
               <Layers className="w-4 h-4 text-light-primary shrink-0" />
@@ -1377,24 +1380,6 @@ export const SupabasePlannerView: React.FC = () => {
               </span>
             </div>
           )}
-
-          {currentMinistry && (
-            <div className="no-print rounded-lg border border-light-primary/35 bg-light-primary-container/20 dark:bg-dark-primary-container/20 px-gutter-sm py-gutter-xs text-label-sm flex flex-wrap items-center justify-between gap-2">
-              <span>
-                Administrando: <strong>{currentMinistry.name}</strong>
-                {selectedAreaScope !== 'all' ? ` / ${currentAreaLabel}` : ' (todas las subáreas)'}
-                {isAreaLeaderOnly ? ' · Líder de subárea (publicación independiente)' : ''}
-              </span>
-              {selectedAreaScope === 'all' &&
-                visibleDraftCandidates.length > 1 &&
-                hasFullMinistryAccess && (
-                  <span className="font-label text-light-primary">
-                    {visibleDraftCandidates.length} borrador(es) listos para publicación conjunta
-                  </span>
-                )}
-            </div>
-          )}
-
           <div className="no-print rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface/60 px-gutter-sm py-gutter-xs text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted flex flex-wrap items-center justify-between gap-2 tabular-nums">
             <span>
               Umbrales referenciales de sobrecarga: <strong>{orgSettings.monthly_turn_warning}</strong>{' '}
@@ -1408,12 +1393,12 @@ export const SupabasePlannerView: React.FC = () => {
               </Link>
             )}
           </div>
-
+            </details></section>}
           {/* Barra de filtros y selector de vistas */}
           <section className="no-print rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-sm">
-            <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-              <div className="flex flex-wrap items-center gap-gutter-xs">
-                <select
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-gutter-xs">
+                {manageableMinistryIds.length > 1 && <select
                   aria-label="Seleccionar ministerio"
                   value={activeMinistryId}
                   onChange={(e) => {
@@ -1432,9 +1417,9 @@ export const SupabasePlannerView: React.FC = () => {
                       </option>
                     ) : null;
                   })}
-                </select>
+                </select>}
 
-                {activeMinistryAreas.length > 0 && (
+                {activeMinistryAreas.length > 0 && (!isAreaLeaderOnly || manageableAreaIds.length > 1) && (
                   <select
                     aria-label="Filtrar por subárea"
                     value={selectedAreaScope}
@@ -1444,7 +1429,7 @@ export const SupabasePlannerView: React.FC = () => {
                       else next.set('areaId', e.target.value);
                       setSearchParams(next, { replace: true });
                     }}
-                    className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-1 text-label-md"
+                    className="min-h-10 max-w-full rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-1 text-label-md"
                   >
                     {!isAreaLeaderOnly && (
                       <>
@@ -1463,11 +1448,19 @@ export const SupabasePlannerView: React.FC = () => {
                   </select>
                 )}
 
+                <select aria-label="Vista del planificador" value={periodScope} onChange={e=>switchPeriod(e.target.value as PeriodScope)} className={tool+' bg-light-surface dark:bg-dark-surface min-h-10'}>
+                  <option value="year">Año</option><option value="month">Mes</option>
+                  <option value="week">Semana</option><option value="day">Día</option>
+                  <option value="meeting">Por reunión</option><option value="custom">Personalizado</option>
+                </select>
+                <button type="button" className={tool+' min-h-10'} aria-expanded={filtersOpen} onClick={()=>setFiltersOpen(!filtersOpen)}>Filtros{filterCount>0 && ' · '+filterCount}</button>
+                {visibleMeetings.length>0 && <button type="button" className={action+' min-h-10 px-1'} aria-pressed={selecting} onClick={()=>{setSelecting(!selecting);setSelectedEventIds([])}}>{selecting?'Salir de selección':'Seleccionar'}</button>}
+                {filtersOpen && <>
                 <select
                   aria-label="Filtrar por equipo"
                   value={filterTeamId}
                   onChange={(e) => setFilterTeamId(e.target.value)}
-                  className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-1 text-label-md"
+                  className="min-h-10 max-w-full rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-1 text-label-md"
                 >
                   <option value="all">Todos los equipos</option>
                   <option value="none">Sin equipo asignado</option>
@@ -1486,7 +1479,7 @@ export const SupabasePlannerView: React.FC = () => {
                   aria-label="Filtrar por estado de planificación"
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-                  className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-1 text-label-md"
+                  className="min-h-10 max-w-full rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-1 text-label-md"
                 >
                   <option value="all">Todos los estados</option>
                   <option value="unplanned">Sin iniciar</option>
@@ -1494,32 +1487,10 @@ export const SupabasePlannerView: React.FC = () => {
                   <option value="draft_with_pending_changes">Cambios pendientes</option>
                   <option value="published">Publicada</option>
                 </select>
+                <button type="button" className={action} onClick={()=>{setFilterTeamId('all');setStatusFilter('all')}}>Limpiar</button>
+                </>}
               </div>
-
-              <div className="flex flex-wrap items-center gap-gutter-xs">
-                {(
-                  [
-                    { key: 'year', label: 'Vista anual' },
-                    { key: 'month', label: 'Vista mensual' },
-                    { key: 'week', label: 'Vista semanal' },
-                    { key: 'meeting', label: 'Vista por reunión' },
-                    { key: 'day', label: 'Día' },
-                    { key: 'custom', label: 'Personalizado' },
-                  ] as const
-                ).map((p) => (
-                  <button
-                    key={p.key}
-                    type="button"
-                    onClick={() => switchPeriod(p.key)}
-                    className={`px-gutter-sm py-1 rounded border font-label text-label-sm ${
-                      periodScope === p.key
-                        ? 'border-light-primary bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container'
-                        : 'border-light-outline dark:border-dark-outline text-light-on-surface-muted'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
+              <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 max-sm:w-full">
 
                 {(periodScope === 'day' || periodScope === 'week') && (
                   <div className="inline-flex items-center gap-2">
@@ -1590,6 +1561,8 @@ export const SupabasePlannerView: React.FC = () => {
                 )}
 
                 {periodScope === 'meeting' && eventsWithLocal.length > 0 && (
+                  <div className="flex w-full min-w-0 items-center gap-1">
+                    <button type="button" aria-label="Reunión anterior" className={tool+' min-h-10 px-3'} disabled={meetingIndex<=0} onClick={()=>rememberEvent(eventsWithLocal[meetingIndex-1].event)}>‹</button>
                   <select
                     aria-label="Seleccionar reunión"
                     value={
@@ -1602,7 +1575,7 @@ export const SupabasePlannerView: React.FC = () => {
                       const target = events.find((ev) => ev.id === e.target.value);
                       if (target) rememberEvent(target);
                     }}
-                    className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-xs py-1 text-label-md max-w-xs"
+                    className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-xs py-1 text-label-md min-w-0 flex-1 min-h-10"
                   >
                     {eventsWithLocal.map(({ event, startLocal }) => (
                       <option key={event.id} value={event.id}>
@@ -1610,10 +1583,12 @@ export const SupabasePlannerView: React.FC = () => {
                       </option>
                     ))}
                   </select>
+                    <button type="button" aria-label="Reunión siguiente" className={tool+' min-h-10 px-3'} disabled={meetingIndex<0||meetingIndex>=eventsWithLocal.length-1} onClick={()=>rememberEvent(eventsWithLocal[meetingIndex+1].event)}>›</button>
+                  </div>
                 )}
 
                 {periodScope === 'custom' && (
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     <input
                       type="date"
                       value={customFrom}
@@ -1669,13 +1644,7 @@ export const SupabasePlannerView: React.FC = () => {
               </div>
             )}
 
-            <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-              {canManageRequirementsAndPublish && '«Agregar» habilita la función solo en esa reunión. '}
-              «Vacante» indica un cupo sin servidor. Pulsa la fecha para ver el día o el nombre para
-              abrir una reunión.
-            </p>
-            {/* Selección múltiple para publicar / copiar */}
-            {visibleMeetings.length > 0 && (
+            {selecting && visibleMeetings.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-gutter-xs border-t border-light-outline dark:border-dark-outline text-label-sm">
                 <div className="flex flex-wrap items-center gap-gutter-sm">
                   <span className="text-light-on-surface-muted tabular-nums">
@@ -1714,14 +1683,7 @@ export const SupabasePlannerView: React.FC = () => {
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 text-light-on-surface-muted">
-                  {saveState === 'saved' && (
-                    <span className="inline-flex items-center gap-1 text-light-success">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Guardado en Supabase</span>
-                    </span>
-                  )}
-                </div>
+
               </div>
             )}
           </section>
@@ -1738,7 +1700,7 @@ export const SupabasePlannerView: React.FC = () => {
 
           {isLoading ? (
             <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center text-body-md text-light-on-surface-muted">
-              Cargando reuniones, requerimientos y borradores desde Supabase...
+              Cargando turnos...
             </div>
           ) : routeEventNotInMinistry ? (
             <EmptyState
@@ -1902,13 +1864,8 @@ export const SupabasePlannerView: React.FC = () => {
 
           {/* Historial reciente de lotes publicados */}
           {publicationBatches.length > 0 && (
-            <section className="no-print rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
-              <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-light-primary" />
-                <h2 className="font-title text-title-md">
-                  Publicaciones recientes de {currentMinistry?.name}
-                </h2>
-              </div>
+            <details className="vc-fold no-print">
+              <summary><Clock className="inline mr-2" size={16}/>Historial de publicaciones</summary>
               <div className="divide-y divide-light-outline dark:divide-dark-outline text-label-md">
                 {publicationBatches.slice(0, 5).map((batch) => {
                   const pubLocal = utcIsoToLocalSantiago(batch.published_at);
@@ -1922,14 +1879,12 @@ export const SupabasePlannerView: React.FC = () => {
                         {formatDateShortEs(pubLocal.dateLocal)} {pubLocal.timeLocal} · Publicado por{' '}
                         <strong>{publisher?.full_name ?? 'Líder'}</strong>
                       </span>
-                      <span className="text-label-sm text-light-on-surface-muted tabular-nums">
-                        Lote {batch.id.slice(0, 8)}
-                      </span>
+
                     </div>
                   );
                 })}
               </div>
-            </section>
+            </details>
           )}
         </div>
       )}
@@ -2127,10 +2082,7 @@ export const SupabasePlannerView: React.FC = () => {
             const batchId = await publishPlanning(input);
             setSelectedEventIds([]);
             showToast(
-              `Planificación publicada correctamente en Supabase (lote ${String(batchId).slice(
-                0,
-                8
-              )}).`,
+              'Planificación publicada.',
               'success'
             );
             return batchId;

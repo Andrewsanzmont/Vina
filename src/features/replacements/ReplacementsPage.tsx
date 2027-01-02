@@ -31,8 +31,8 @@ export const ReplacementsPage: React.FC = () => {
         maxWidthClass="max-w-5xl"
       >
         <ModuleNotEnabledNotice
-          title="Reemplazos aún no conectados a Supabase"
-          description="El módulo de solicitudes y aprobación de reemplazos todavía no está conectado a Supabase en esta etapa."
+          title="Reemplazos aún sin habilitar"
+          description="Esta opción todavía no está disponible. Consulta con tu administrador."
         />
       </AppShell>
     );

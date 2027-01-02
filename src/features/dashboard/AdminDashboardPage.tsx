@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -181,7 +182,7 @@ export const AdminDashboardPage: React.FC = () => {
       setValidatingUserId(profileId);
       try {
         await validateUserStatus({ userId: profileId, status: 'active' });
-        showToast('Cuenta validada en Supabase. La persona ya puede ingresar.', 'success');
+        showToast('Cuenta validada. La persona ya puede ingresar.', 'success');
       } catch (err) {
         showToast(
           err instanceof Error ? err.message : 'No se pudo validar la cuenta.',
@@ -265,8 +266,8 @@ export const AdminDashboardPage: React.FC = () => {
             role="alert"
             className="rounded-xl border border-light-error bg-light-error-container/30 dark:bg-dark-error-container/20 p-gutter-md flex flex-col gap-1 text-body-md text-light-on-error-container dark:text-dark-on-error-container"
           >
-            {sbMinistriesError && <p>{sbMinistriesError.message}</p>}
-            {sbLeaderOpsError && <p>{sbLeaderOpsError.message}</p>}
+            {sbMinistriesError && <p>{interfaceMessage(sbMinistriesError.message)}</p>}
+            {sbLeaderOpsError && <p>{interfaceMessage(sbLeaderOpsError.message)}</p>}
           </div>
         )}
 
@@ -437,8 +438,8 @@ export const AdminDashboardPage: React.FC = () => {
               <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
                 {isSupabaseEvents
                   ? isSupabasePlanning
-                    ? 'Reuniones programadas en Supabase · Abre el planificador o un evento para gestionar turnos'
-                    : 'Reuniones programadas en Supabase (la matriz de cupos se conectará junto al planificador)'
+                    ? 'Reuniones programadas · Abre el planificador o un evento para gestionar turnos'
+                    : 'Reuniones programadas (la matriz de cupos se conectará junto al planificador)'
                   : 'Próximas reuniones × ministerios activos'}
               </p>
             </div>
@@ -456,10 +457,10 @@ export const AdminDashboardPage: React.FC = () => {
           {isSupabaseEvents ? (
             sbEventsLoading ? (
               <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                Consultando reuniones reales en Supabase...
+                Cargando reuniones...
               </p>
             ) : sbEventsError ? (
-              <p className="text-body-md text-light-error">{sbEventsError.message}</p>
+              <p className="text-body-md text-light-error">{interfaceMessage(sbEventsError.message)}</p>
             ) : sbUpcomingEvents.length === 0 ? (
               <EmptyState
                 title="No hay eventos futuros programados"
@@ -512,7 +513,7 @@ export const AdminDashboardPage: React.FC = () => {
           ) : isSupabaseAuth ? (
             <ModuleNotEnabledNotice
               compact
-              title="Reuniones y cobertura aún no conectadas a Supabase"
+              title="Reuniones y cobertura aún sin habilitar"
               description="Los eventos, cupos y matriz de cobertura se conectarán en la próxima etapa. En sesiones reales no se muestran reuniones ni equipos de demostración."
             />
           ) : activeMinistries.length === 0 ? (
@@ -600,7 +601,7 @@ export const AdminDashboardPage: React.FC = () => {
                 <h2 className="font-title text-title-lg">Cuentas pendientes de validación</h2>
                 {isSupabaseUsers && (
                   <span className="px-2 py-0.5 rounded bg-light-success-container text-light-on-success-container dark:bg-dark-success-container dark:text-dark-on-success-container font-label text-label-sm">
-                    Supabase
+                    Activo
                   </span>
                 )}
               </div>
@@ -615,13 +616,13 @@ export const AdminDashboardPage: React.FC = () => {
             {isSupabaseUsers ? (
               supabaseUsersLoading ? (
                 <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                  Consultando cuentas reales en Supabase...
+                  Cargando cuentas...
                 </p>
               ) : supabaseUsersError ? (
                 <div className="rounded-lg border border-light-error bg-light-error-container/30 p-gutter-sm flex flex-col gap-2 text-label-md">
                   <div className="flex items-start gap-2 text-light-on-error-container dark:text-dark-on-error-container">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-light-error" />
-                    <span>{supabaseUsersError.message}</span>
+                    <span>{interfaceMessage(supabaseUsersError.message)}</span>
                   </div>
                   <button
                     type="button"
@@ -635,7 +636,7 @@ export const AdminDashboardPage: React.FC = () => {
               ) : supabasePendingUsers.length === 0 ? (
                 <div className="flex items-center gap-gutter-sm text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
                   <Users className="w-4 h-4" />
-                  <span>No hay registros pendientes por validar en Supabase.</span>
+                  <span>No hay registros pendientes por validar.</span>
                 </div>
               ) : (
                 <div className="flex flex-col gap-gutter-sm">
@@ -716,7 +717,7 @@ export const AdminDashboardPage: React.FC = () => {
                   {isSupabaseSettings
                     ? `Día límite ${sbOrgSettings.availability_deadline_day} · ${sbOrgSettings.monthly_turn_warning} turnos/mes · ${sbOrgSettings.consecutive_weeks_warning} sem.`
                     : isSupabaseAuth
-                    ? 'Módulo aún no conectado a Supabase'
+                    ? 'Módulo aún sin habilitar'
                     : 'Día límite, sobrecarga y funciones compatibles'}
                 </p>
               </Link>
@@ -728,9 +729,9 @@ export const AdminDashboardPage: React.FC = () => {
                   <p className="font-title text-title-md">Registro de auditoría</p>
                   <p className="text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
                     {isSupabaseSettings
-                      ? 'Historial operativo administrativo en solo lectura (Supabase)'
+                      ? 'Historial operativo administrativo en solo lectura'
                       : isSupabaseAuth
-                      ? 'Módulo aún no conectado a Supabase'
+                      ? 'Módulo aún sin habilitar'
                       : `${db?.auditLogs.length ?? 0} eventos registrados recientemente`}
                   </p>
                 </div>
@@ -740,7 +741,7 @@ export const AdminDashboardPage: React.FC = () => {
           </section>
         </div>
 
-        {/* Estado general de notificaciones (solo Admin en Supabase) */}
+        {/* Estado general de notificaciones (solo Admin) */}
         {isSupabaseNotifications && (
           <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -751,7 +752,7 @@ export const AdminDashboardPage: React.FC = () => {
                     Estado general de notificaciones
                   </h2>
                   <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                    Estadísticas agregadas de trabajos y envíos en Supabase (`vc_get_notification_stats`)
+                    Resumen de avisos y envíos
                   </p>
                 </div>
               </div>
@@ -765,10 +766,10 @@ export const AdminDashboardPage: React.FC = () => {
 
             {sbNotifStatsLoading ? (
               <p className="text-body-md text-light-on-surface-muted">
-                Consultando estadísticas en Supabase...
+                Cargando estadísticas...
               </p>
             ) : sbNotifStatsError ? (
-              <p className="text-body-md text-light-error">{sbNotifStatsError.message}</p>
+              <p className="text-body-md text-light-error">{interfaceMessage(sbNotifStatsError.message)}</p>
             ) : sbNotifStats ? (
               <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-gutter-sm text-center">
                 <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface p-gutter-sm">
@@ -830,11 +831,11 @@ export const AdminDashboardPage: React.FC = () => {
               <div className="rounded-lg border border-light-outline dark:border-dark-outline px-gutter-sm py-gutter-xs flex items-center justify-between gap-2">
                 <span>Recordatorios 48 h</span>
                 <span className="px-1.5 py-0.5 rounded bg-light-surface-subtle dark:bg-dark-surface text-light-on-surface-muted dark:text-dark-on-surface-muted font-label">
-                  Cron externo
+                  Programados
                 </span>
               </div>
               <div className="rounded-lg border border-light-outline dark:border-dark-outline px-gutter-sm py-gutter-xs flex items-center justify-between gap-2">
-                <span>Motor de correo (Resend)</span>
+                <span>Correo electrónico</span>
                 <span className="px-1.5 py-0.5 rounded bg-light-warning-container text-light-on-warning-container dark:bg-dark-warning-container dark:text-dark-on-warning-container font-label">
                   Según configuración
                 </span>
@@ -843,10 +844,10 @@ export const AdminDashboardPage: React.FC = () => {
 
             <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/40 dark:bg-dark-surface/40 p-gutter-sm text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted flex flex-col gap-1">
               <p>
-                • Los envíos automáticos dependen de la configuración de Supabase y de las preferencias de cada persona.
+                • Los envíos automáticos dependen de la configuración y de las preferencias de cada persona.
               </p>
               <p>
-                • Estas cifras muestran trabajos en cola vía <code>vc_get_notification_stats</code> (distintos a avisos leídos en bandeja). El frontend no consulta <code>notification_jobs</code> ni puede comprobar el estado en vivo de los envíos externos.
+                • El estado de envío no indica si la persona leyó el aviso.
               </p>
             </div>
           </section>

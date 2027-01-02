@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../lib/interfaceMessage';
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info, AlertTriangle, X } from 'lucide-react';
 import { createUuid } from '../lib/uuid';
@@ -77,10 +78,10 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             >
               {icons[t.variant]}
               <div className="flex-1 min-w-0">
-                <p className="font-title text-title-md">{t.title}</p>
+                <p className="font-title text-title-md">{interfaceMessage(t.title)}</p>
                 {t.description && (
                   <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted mt-0.5">
-                    {t.description}
+                    {interfaceMessage(t.description)}
                   </p>
                 )}
               </div>

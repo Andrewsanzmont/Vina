@@ -58,8 +58,8 @@ export const RecurringEventsPage: React.FC = () => {
         maxWidthClass="max-w-5xl"
       >
         <ModuleNotEnabledNotice
-          title="Series recurrentes aún no conectadas a Supabase"
-          description="La creación masiva de eventos recurrentes aún no está conectada a Supabase en esta etapa."
+          title="Series recurrentes aún sin habilitar"
+          description="Esta opción todavía no está disponible. Consulta con tu administrador."
         />
       </AppShell>
     );
@@ -187,7 +187,7 @@ const SupabaseRecurringEventsPage: React.FC = () => {
       });
 
       showToast(
-        `Se crearon ${createdCount} reuniones recurrentes correctamente en Supabase.`,
+        `Se crearon ${createdCount} reuniones recurrentes correctamente.`,
         'success'
       );
       setPendingSeriesId(createUuid());
@@ -204,7 +204,7 @@ const SupabaseRecurringEventsPage: React.FC = () => {
             setNetworkRecoveredCount(check.eventsCount);
             await invalidateEvents();
             showToast(
-              `La serie sí se registró en Supabase (${check.eventsCount} reuniones creadas).`,
+              `La serie sí se registró (${check.eventsCount} reuniones creadas).`,
               'success'
             );
             return;
@@ -246,7 +246,7 @@ const SupabaseRecurringEventsPage: React.FC = () => {
                 Serie confirmada en el servidor ({networkRecoveredCount} reuniones)
               </p>
               <p className="text-body-md text-light-on-surface-muted">
-                Aunque hubo un corte de red al recibir la respuesta, verificamos en Supabase que la serie se creó correctamente. No se enviará un duplicado.
+                Aunque hubo un corte de red al recibir la respuesta, verificamos que la serie se creó correctamente. No se enviará un duplicado.
               </p>
               <Link
                 to="/eventos"
@@ -561,7 +561,7 @@ const SupabaseRecurringEventsPage: React.FC = () => {
             <span className="font-label text-label-md">Ministerios participantes</span>
             {ministriesLoading ? (
               <p className="text-body-md text-light-on-surface-muted">
-                Cargando ministerios reales desde Supabase...
+                Cargando ministerios...
               </p>
             ) : activeMinistries.length === 0 ? (
               <p className="text-body-md text-light-on-surface-muted">
@@ -632,7 +632,7 @@ const SupabaseRecurringEventsPage: React.FC = () => {
               <CalendarCheck className="w-4 h-4" />
               <span>
                 {submitting || isMutating
-                  ? 'Creando serie en Supabase...'
+                  ? 'Creando serie...'
                   : `Generar ${preview.totalMeetingsCount} reuniones`}
               </span>
             </button>

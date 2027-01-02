@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -223,7 +224,7 @@ const SupabaseMinistryDetailView: React.FC = () => {
       <AppShell title="Cargando ministerio..." maxWidthClass="max-w-6xl">
         <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center">
           <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted">
-            Consultando estructura ministerial en Supabase...
+            Cargando estructura ministerial...
           </p>
         </div>
       </AppShell>
@@ -238,9 +239,9 @@ const SupabaseMinistryDetailView: React.FC = () => {
             <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-light-error dark:text-dark-error" />
             <div>
               <p className="font-title text-title-md">
-                No fue posible cargar la información desde Supabase
+                No fue posible cargar la información
               </p>
-              <p className="mt-1">{error.message}</p>
+              <p className="mt-1">{interfaceMessage(error.message)}</p>
             </div>
           </div>
           <div className="flex flex-wrap gap-gutter-sm">
@@ -270,7 +271,7 @@ const SupabaseMinistryDetailView: React.FC = () => {
       <AppShell title="Ministerio no encontrado">
         <EmptyState
           title="Ministerio no encontrado"
-          description="El ministerio solicitado no existe en Supabase o no tienes acceso para consultarlo."
+          description="El ministerio solicitado no existe o no tienes acceso para consultarlo."
           action={
             <Link
               to="/ministerios"
@@ -772,7 +773,7 @@ const SupabaseMinistryDetailView: React.FC = () => {
         icon: configIcon,
         color: configColor,
       });
-      showToast('Ministerio actualizado en Supabase.', 'success');
+      showToast('Ministerio actualizado.', 'success');
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'No se pudo actualizar el ministerio.',
@@ -794,7 +795,7 @@ const SupabaseMinistryDetailView: React.FC = () => {
   return (
     <AppShell
       title={ministry.name}
-      subtitle={`${activeMembers.length} servidores activos · ${activeRoles.length} funciones · Supabase`}
+      subtitle={`${activeMembers.length} servidores activos · ${activeRoles.length} funciones`}
       headerActions={
         <div className="flex flex-wrap items-center gap-gutter-sm">
           <button
@@ -957,7 +958,7 @@ const SupabaseMinistryDetailView: React.FC = () => {
                   <h3 className="font-title text-title-lg">Líderes del ministerio</h3>
                 </div>
                 <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
-                  Gestionado mediante RPC institucional
+                  Gestión del ministerio
                 </span>
               </div>
 
@@ -2286,7 +2287,7 @@ const SupabaseMinistryDetailView: React.FC = () => {
 
               {sbEventsLoading ? (
                 <p className="text-body-md text-light-on-surface-muted">
-                  Consultando reuniones del ministerio en Supabase...
+                  Cargando reuniones del ministerio...
                 </p>
               ) : (() => {
                 const participatingIds = new Set(
@@ -2367,7 +2368,7 @@ const SupabaseMinistryDetailView: React.FC = () => {
             </section>
           ) : (
             <ModuleNotEnabledNotice
-              title="Planificación aún no conectada a Supabase"
+              title="Planificación aún sin habilitar"
               description="La programación de reuniones y asignación de turnos de este ministerio se habilitará en una próxima etapa. En sesiones reales no se muestran reuniones ni equipos ficticios."
             />
           )
@@ -2472,7 +2473,7 @@ const SupabaseMinistryDetailView: React.FC = () => {
                   {' '}
                   Puedes revisar todas las asignaciones organizacionales en{' '}
                   <Link to="/admin/permisos" className="text-light-primary underline">
-                    Permisos en Supabase
+                    Permisos
                   </Link>
                   .
                 </span>

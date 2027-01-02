@@ -31,8 +31,8 @@ export const AuditLogPage: React.FC = () => {
         maxWidthClass="max-w-5xl"
       >
         <ModuleNotEnabledNotice
-          title="Registro de auditoría aún no conectado a Supabase"
-          description="El historial institucional de auditoría todavía no está conectado a Supabase en esta etapa. No se muestran registros ficticios en sesiones reales."
+          title="Registro de auditoría aún sin habilitar"
+          description="Esta opción todavía no está disponible. Consulta con tu administrador."
         />
       </AppShell>
     );

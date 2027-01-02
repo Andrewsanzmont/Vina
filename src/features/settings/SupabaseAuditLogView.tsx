@@ -1,3 +1,4 @@
+import { interfaceMessage } from '../../lib/interfaceMessage';
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -80,7 +81,7 @@ export const SupabaseAuditLogView: React.FC = () => {
   return (
     <AppShell
       title="Registro de auditoría"
-      subtitle="Historial administrativo real registrado automáticamente en Supabase (solo lectura)"
+      subtitle="Historial administrativo real registrado automáticamente (solo lectura)"
       headerActions={
         <Link
           to="/admin/configuracion"
@@ -102,7 +103,7 @@ export const SupabaseAuditLogView: React.FC = () => {
           <div className="rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-sm flex items-start gap-2 text-label-md text-light-on-surface-muted">
             <Info className="w-4 h-4 text-light-primary shrink-0 mt-0.5" />
             <span>
-              Este historial es inmutable (solo lectura) y refleja únicamente las operaciones administrativas registradas automáticamente por las funciones SQL de Supabase.
+              Aquí puedes consultar el historial de acciones administrativas.
             </span>
           </div>
 
@@ -211,14 +212,14 @@ export const SupabaseAuditLogView: React.FC = () => {
           {isLoading ? (
             <div className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-xl text-center">
               <p className="text-body-md text-light-on-surface-muted">
-                Consultando historial de auditoría en Supabase...
+                Cargando historial de auditoría...
               </p>
             </div>
           ) : error ? (
             <div className="rounded-xl border border-light-error bg-light-error-container/30 p-gutter-md flex flex-col gap-2">
               <div className="flex items-start gap-2 text-light-on-error-container dark:text-dark-on-error-container">
                 <AlertCircle className="w-5 h-5 text-light-error shrink-0 mt-0.5" />
-                <span>{error.message}</span>
+                <span>{interfaceMessage(error.message)}</span>
               </div>
               <button
                 type="button"
