@@ -74,6 +74,7 @@ interface RequirementEditorModalProps {
   areas: { id: UUID; name: string }[];
   draftMinistry: { id: UUID; name: string };
   draftAreaId?: UUID | null;
+  onRoleAreaChange?: (areaId: UUID | null) => void;
   roleMinistries: {
     id: UUID;
     name: string;
@@ -109,6 +110,7 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
   areas,
   draftMinistry,
   draftAreaId,
+  onRoleAreaChange,
   roleMinistries,
   onCreateRole,
   activeTeams,
@@ -136,7 +138,9 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
   const [created, setCreated] = useState<SupabaseServiceRoleRow | null>(null);
   const options = created && !activeRoles.some((r) => r.id === created.id)
     ? [...activeRoles, created] : activeRoles;
-  const roleId = selectedRole || options[0]?.id || '';
+  const roleId = selectedRole || options.find((r) =>
+    (r.area_id ?? null) === (draftAreaId ?? null)
+  )?.id || '';
   const creatingForm = Boolean(onCreateRole && showCreate);
   const [teamId, setTeamId] = useState<string>('');
   const [requiredCount, setRequiredCount] = useState<number>(1);
@@ -224,7 +228,8 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
     if (isSubmitting || creating || creatingForm) return;
     setFormError(null);
 
-    if (!options.some((role) => role.id === roleId)) {
+    if (!options.some((role) => role.id === roleId && role.ministry_id === draftMinistry.id &&
+      (role.area_id ?? null) === (draftAreaId ?? null))) {
       setFormError('Selecciona una función activa del ministerio.');
       return;
     }
@@ -378,11 +383,35 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
               <select
                 required
                 value={roleId}
-                onChange={(e) => setRoleId(e.target.value)}
+                disabled={isSubmitting}
+                onChange={(e) => {
+                  const role = options.find((r) => r.id === e.target.value);
+                  if (!role) return;
+                  const nextArea = role.area_id ?? null;
+                  if (nextArea !== (draftAreaId ?? null)) {
+                    if (!onRoleAreaChange) return;
+                    setTeamId('');
+                    onRoleAreaChange(nextArea);
+                  }
+                  setFormError(null);
+                  setRoleId(role.id);
+                }}
                 className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md"
               >
                 {options.length === 0 ? (
                   <option value="">Sin funciones activas</option>
+                ) : onRoleAreaChange ? (
+                  <>
+                    {!roleId && <option value="" disabled>Elige una función</option>}
+                    {[...areas, { id: null, name: 'Sin subárea' }].map((area) => {
+                      const roles = options.filter((r) => (r.area_id ?? null) === area.id);
+                      return roles.length > 0 && (
+                        <optgroup key={area.id ?? 'none'} label={area.name}>
+                          {roles.map((r) => <option key={r.id} value={r.id}>{r.name} · {area.name}</option>)}
+                        </optgroup>
+                      );
+                    })}
+                  </>
                 ) : (
                   options.map((r) => (
                     <option key={r.id} value={r.id}>

@@ -765,6 +765,8 @@ export const SupabasePlannerView: React.FC = () => {
     canManageRequirementsAndPublish &&
     (selectedAreaScope === 'all' || focusedArea === area) &&
     (area === null || activeMinistryAreas.some((a) => a.id === area));
+  const showAllRoleAreas = selectedAreaScope === 'all' && hasFullMinistryAccess &&
+    requirementModal?.existingRequirement === null;
   const showVersion = (event: SupabaseEventRow, area: Scope, version: Version) => {
     rememberEvent(event);
     setRevisionViewModeByEvent((prev) => ({ ...prev, [revisionKey(event.id, area)]: version }));
@@ -1899,8 +1901,15 @@ export const SupabasePlannerView: React.FC = () => {
           existingRequirement={requirementModal.existingRequirement}
           initialRoleId={requirementModal.roleId}
           initialTeamId={requirementModal.teamId}
-          activeRoles={activeMinistryRoles.filter((r) => (r.area_id ?? null) === editorAreaId)}
-          areas={activeMinistryAreas.filter((a) => a.id === editorAreaId)}
+          activeRoles={activeMinistryRoles.filter((r) =>
+            showAllRoleAreas ? canEditArea(r.area_id ?? null) : (r.area_id ?? null) === editorAreaId
+          )}
+          areas={showAllRoleAreas ? activeMinistryAreas : activeMinistryAreas.filter((a) => a.id === editorAreaId)}
+          onRoleAreaChange={showAllRoleAreas ? (areaId) => {
+            if (!canEditArea(areaId) || areaId === editorAreaId || isMutating) return;
+            const draft = revisionIndex.get(revisionKey(requirementModal.event.id, areaId))?.draft;
+            setRequirementModal({ ...requirementModal, areaId, revisionId: draft?.id ?? '' });
+          } : undefined}
           draftAreaId={editorAreaId}
           draftMinistry={currentMinistry}
           roleMinistries={roleMinistries}
@@ -1921,6 +1930,9 @@ export const SupabasePlannerView: React.FC = () => {
           onSave={async (input) => {
             const { event, areaId } = requirementModal;
             if (!canEditArea(areaId)) throw new Error('Revisa la subárea antes de guardar.');
+            if (input.teamId && !ministryTeams.some((team) =>
+              team.id === input.teamId && (team.area_id == null || team.area_id === areaId)
+            )) throw new Error('Selecciona un equipo válido para esta subárea.');
             const revisionId =
               input.revisionId ||
               (await createDraft({ eventId: event.id, ministryId: activeMinistryId, areaId }));
