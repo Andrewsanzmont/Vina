@@ -1,7 +1,6 @@
 import { MAIN_ORGANIZATION_ID } from '../../lib/env';
 import { getSupabaseClient } from '../../lib/supabaseClient';
 import type {
-  SupabaseJoinRequestStatus,
   SupabaseMinistryAreaMembershipRow,
   SupabaseMinistryAreaRow,
   SupabaseMinistryJoinRequestRow,
@@ -836,16 +835,10 @@ export async function submitSupabaseJoinRequest(params: {
   userId: UUID;
 }): Promise<SupabaseMinistryJoinRequestRow> {
   const client = getSupabaseClient();
-  const { data, error } = await client
-    .from('ministry_join_requests')
-    .insert({
-      organization_id: params.organizationId ?? MAIN_ORGANIZATION_ID,
-      ministry_id: params.ministryId,
-      user_id: params.userId,
-      status: 'pending' as SupabaseJoinRequestStatus,
-    })
-    .select('id, organization_id, ministry_id, user_id, status, created_at, resolved_at, resolved_by')
-    .single();
+  // Supabase obtiene la identidad de auth.uid() y la organización del ministerio.
+  const { data, error } = await client.rpc('vc_submit_my_ministry_request', {
+    p_ministry_id: params.ministryId,
+  }).single();
 
   if (error || !data) {
     throw new Error(
@@ -862,12 +855,9 @@ export async function cancelSupabaseJoinRequest(params: {
   userId: UUID;
 }): Promise<void> {
   const client = getSupabaseClient();
-  const { error } = await client
-    .from('ministry_join_requests')
-    .update({ status: 'cancelled' as SupabaseJoinRequestStatus })
-    .eq('id', params.requestId)
-    .eq('user_id', params.userId)
-    .eq('status', 'pending');
+  const { error } = await client.rpc('vc_cancel_my_ministry_request', {
+    p_request_id: params.requestId,
+  });
 
   if (error) {
     throw new Error(

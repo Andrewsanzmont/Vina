@@ -24,7 +24,8 @@ import { usePlatform } from '../../contexts/PlatformContext';
 import { useToast } from '../../contexts/ToastContext';
 import { useSupabaseAdminUsers } from '../../hooks/useSupabaseAdminUsers';
 import { createUuid } from '../../lib/uuid';
-import { getUserRoleSummaryLabels } from '../../services/permissions';
+import { ParticipationManager } from './ParticipationManager';
+import { isGeneralAdmin, getUserRoleSummaryLabels } from '../../services/permissions';
 import {
   filterSupabaseAdminUsers,
   formatSupabasePermissionLabel,
@@ -56,7 +57,7 @@ interface PendingConfirmAction {
 }
 
 const SupabaseUsersAdminView: React.FC<{ initialId?: string }> = ({ initialId }) => {
-  const { currentUser } = usePlatform();
+  const { currentUser, currentPermissions, isSupabaseMinistries } = usePlatform();
   const { showToast } = useToast();
   const {
     users,
@@ -417,6 +418,11 @@ const SupabaseUsersAdminView: React.FC<{ initialId?: string }> = ({ initialId })
                     <dd className="font-label">{STATUS_LABELS_ES[inspectedUser.status]}</dd>
                   </div>
                 </dl>
+
+                {inspectedUser.status === 'active' && isSupabaseMinistries &&
+                  isGeneralAdmin(currentUser, currentPermissions) && (
+                    <ParticipationManager key={inspectedUser.userId} user={inspectedUser} />
+                  )}
 
                 {/* Acciones de validación vía RPC vc_validate_user */}
                 <div className="flex flex-col gap-gutter-xs">
