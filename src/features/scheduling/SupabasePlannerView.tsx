@@ -53,11 +53,7 @@ import type {
   SupabaseTeamRow,
   UUID,
 } from '../../types/domain';
-import {
-  formatDateShortEs,
-  getTodayLocalSantiago,
-  utcIsoToLocalSantiago,
-} from '../../utils/datetime';
+import { formatDateShortEs, getTodayLocalSantiago, utcIsoToLocalSantiago } from '../../utils/datetime';
 import {
   CopyPlanningModal,
   PublishPreviewModal,
@@ -69,17 +65,25 @@ import {
   type SupabaseSlotPickerTarget,
 } from './SupabasePlannerModals';
 
-type PeriodScope = 'meeting' | 'day' | 'week' | 'month' | 'year' | 'custom';
+import {
+  periodMeetings,
+  type PeriodScope,
+  catalogGroups,
+  indexRevisions,
+  offsetDate,
+  pickMeeting,
+  revisionKey,
+  shownRevision,
+  type Scope,
+  type Version,
+} from './plannerDisplay';
+
 type StatusFilter = 'all' | PlanningStatus;
 
-interface MatrixRowKey {
-  key: string;
-  role: SupabaseServiceRoleRow;
-  teamId: UUID | null;
-  team?: SupabaseTeamRow;
-}
-
 interface RequirementModalState {
+  areaId: Scope;
+  roleId?: UUID;
+  teamId?: UUID;
   event: SupabaseEventRow;
   eventMinistry?: SupabaseEventMinistryRow;
   revisionId: UUID;
@@ -130,17 +134,22 @@ export const SupabasePlannerView: React.FC = () => {
     );
   }, [currentUser, currentPermissions, activeMinistries]);
 
-  const roleMinistries = useMemo(() => activeMinistries
-    .filter((m) => canManageMinistry(currentUser, currentPermissions, m.id))
-    .map(({ id, name }) => ({
-      id, name,
-      areas: areas.filter((a) => a.ministry_id === id && a.status === 'active'),
-      roles: serviceRoles.filter((r) => r.ministry_id === id && r.status === 'active'),
-    })), [activeMinistries, currentUser, currentPermissions, areas, serviceRoles]);
+  const roleMinistries = useMemo(
+    () =>
+      activeMinistries
+        .filter((m) => canManageMinistry(currentUser, currentPermissions, m.id))
+        .map(({ id, name }) => ({
+          id,
+          name,
+          areas: areas.filter((a) => a.ministry_id === id && a.status === 'active'),
+          roles: serviceRoles.filter((r) => r.ministry_id === id && r.status === 'active'),
+        })),
+    [activeMinistries, currentUser, currentPermissions, areas, serviceRoles]
+  );
 
   const activeMinistryId = manageableMinistryIds.includes(selectedMinistryId)
     ? selectedMinistryId
-    : manageableMinistryIds[0] ?? '';
+    : (manageableMinistryIds[0] ?? '');
 
   const currentMinistry = activeMinistries.find((m) => m.id === activeMinistryId) ?? null;
 
@@ -175,9 +184,9 @@ export const SupabasePlannerView: React.FC = () => {
     [ministryProfilesById, planningProfilesById]
   );
 
-  const [periodScope, setPeriodScope] = useState<PeriodScope>(
-    routeEventId ? 'meeting' : 'month'
-  );
+  const [periodScope, setPeriodScope] = useState<PeriodScope>(routeEventId ? 'meeting' : 'month');
+  const [focusDay, setFocusDay] = useState('');
+  const [weekStart, setWeekStart] = useState(todayLocal);
   const [selectedMonth, setSelectedMonth] = useState<string>(todayLocal.slice(0, 7));
   const [selectedYear, setSelectedYear] = useState<string>(todayLocal.slice(0, 4));
   const [customFrom, setCustomFrom] = useState<string>(todayLocal);
@@ -190,7 +199,7 @@ export const SupabasePlannerView: React.FC = () => {
   const [filterTeamId, setFilterTeamId] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
-  // Toggle por evento entre borrador y versión publicada cuando existen ambas
+  // Toggle por reunión y subárea entre borrador y versión publicada cuando existen ambas
   const [revisionViewModeByEvent, setRevisionViewModeByEvent] = useState<
     Record<UUID, 'draft' | 'published'>
   >({});
@@ -205,6 +214,7 @@ export const SupabasePlannerView: React.FC = () => {
   const [copyModalState, setCopyModalState] = useState<{
     open: boolean;
     sourceEventId: UUID | null;
+    areaId?: Scope;
     sourceRevisionMode?: 'draft' | 'published';
   }>({ open: false, sourceEventId: null });
   const [publishModalOpen, setPublishModalOpen] = useState(false);
@@ -216,6 +226,7 @@ export const SupabasePlannerView: React.FC = () => {
   useEffect(() => {
     if (routeEventId) {
       setSelectedMeetingId(routeEventId);
+      setFocusDay('');
       setPeriodScope('meeting');
     }
   }, [routeEventId]);
@@ -223,19 +234,22 @@ export const SupabasePlannerView: React.FC = () => {
   useEffect(() => {
     setSelectedEventIds([]);
     setFilterTeamId('all');
+    setRevisionViewModeByEvent({});
+    setSelectedMeetingId(routeEventId ?? '');
+    setFocusDay('');
   }, [activeMinistryId]);
 
   // Permisos del usuario actual sobre activeMinistryId
   const isAdmin = isGeneralAdmin(currentUser, currentPermissions);
   const isMinistryLeader = Boolean(
     currentUser &&
-      activeMinistryId &&
-      currentPermissions.some(
-        (p) =>
-          p.profile_id === currentUser.id &&
-          p.role === 'ministry_leader' &&
-          p.ministry_id === activeMinistryId
-      )
+    activeMinistryId &&
+    currentPermissions.some(
+      (p) =>
+        p.profile_id === currentUser.id &&
+        p.role === 'ministry_leader' &&
+        p.ministry_id === activeMinistryId
+    )
   );
   const hasFullMinistryAccess = isAdmin || isMinistryLeader;
   const manageableAreaIds = useMemo(() => {
@@ -254,9 +268,7 @@ export const SupabasePlannerView: React.FC = () => {
 
   const selectedAreaScope: 'all' | 'none' | UUID = useMemo(() => {
     if (isAreaLeaderOnly) {
-      return manageableAreaIds.includes(selectedAreaParam)
-        ? selectedAreaParam
-        : manageableAreaIds[0];
+      return manageableAreaIds.includes(selectedAreaParam) ? selectedAreaParam : manageableAreaIds[0];
     }
     if (selectedAreaParam === 'none') return 'none';
     if (selectedAreaParam && activeMinistryAreas.some((a) => a.id === selectedAreaParam)) {
@@ -333,49 +345,30 @@ export const SupabasePlannerView: React.FC = () => {
     return map;
   }, [eventMinistries, activeMinistryId]);
 
-  // Preindexado de revisiones, requerimientos y asignaciones por evento/revisión respetando subárea
+  const revisionIndex = useMemo(
+    () => indexRevisions(revisions, activeMinistryId, selectedAreaScope),
+    [revisions, activeMinistryId, selectedAreaScope]
+  );
   const revisionsByEventId = useMemo(() => {
     const map: Record<
       UUID,
-      {
-        draft: SupabasePlanningRevisionRow | null;
-        published: SupabasePlanningRevisionRow | null;
-        allDrafts: SupabasePlanningRevisionRow[];
-        allPublished: SupabasePlanningRevisionRow[];
-        status: PlanningStatus;
-      }
+      { allDrafts: SupabasePlanningRevisionRow[]; allPublished: SupabasePlanningRevisionRow[] }
     > = {};
-
-    for (const ev of events) {
-      const allEvRevs = revisions.filter(
-        (r) => r.event_id === ev.id && r.ministry_id === activeMinistryId
-      );
-      const scopedRevs = allEvRevs.filter((r) => {
-        if (selectedAreaScope === 'all') return true;
-        if (selectedAreaScope === 'none') return r.area_id == null;
-        return r.area_id === selectedAreaScope;
-      });
-      const allDrafts = scopedRevs.filter((r) => r.status === 'draft');
-      const allPublished = scopedRevs.filter((r) => r.status === 'published');
-      const draft =
-        (selectedAreaScope === 'all' ? allDrafts.find((r) => r.area_id == null) : undefined) ??
-        allDrafts[0] ??
-        null;
-      const published =
-        (selectedAreaScope === 'all' ? allPublished.find((r) => r.area_id == null) : undefined) ??
-        allPublished[0] ??
-        null;
-      map[ev.id] = {
-        draft,
-        published,
-        allDrafts,
-        allPublished,
-        status: derivePlanningStatus(draft, published),
-      };
+    for (const ev of events) map[ev.id] = { allDrafts: [], allPublished: [] };
+    for (const pair of revisionIndex.values()) {
+      if (pair.draft) map[pair.draft.event_id]?.allDrafts.push(pair.draft);
+      if (pair.published) map[pair.published.event_id]?.allPublished.push(pair.published);
     }
     return map;
-  }, [events, revisions, activeMinistryId, selectedAreaScope]);
-
+  }, [events, revisionIndex]);
+  const areaName = (id: Scope) =>
+    id ? (areas.find((a) => a.id === id)?.name ?? 'Subárea') : 'Sin subárea';
+  const focusedArea =
+    selectedAreaScope === 'all' || selectedAreaScope === 'none' ? null : selectedAreaScope;
+  useEffect(() => {
+    setFilterTeamId('all');
+    setSelectedEventIds([]);
+  }, [selectedAreaScope]);
   const requirementsByRevisionId = useMemo(() => {
     const map: Record<UUID, SupabaseEventRequirementRow[]> = {};
     for (const req of requirements) {
@@ -406,129 +399,211 @@ export const SupabasePlannerView: React.FC = () => {
     [events]
   );
 
+  const timesById = useMemo(
+    () => new Map(eventsWithLocal.map((m) => [m.event.id, m.startLocal])),
+    [eventsWithLocal]
+  );
+
   const nextUpcomingEvent = useMemo(
     () =>
-      eventsWithLocal.find((e) => e.startLocal.dateLocal >= todayLocal) ??
-      eventsWithLocal[0] ??
-      null,
+      eventsWithLocal.find((e) => e.startLocal.dateLocal >= todayLocal) ?? eventsWithLocal[0] ?? null,
     [eventsWithLocal, todayLocal]
   );
 
-  // Filtrado por período y estado de planificación
-  const periodEvents = useMemo(() => {
-    if (periodScope === 'meeting') {
-      const targetId = routeEventId || selectedMeetingId || nextUpcomingEvent?.event.id;
-      return targetId ? eventsWithLocal.filter((e) => e.event.id === targetId) : [];
-    }
-    if (periodScope === 'day') {
-      const refDate =
-        (routeEventId
-          ? eventsWithLocal.find((e) => e.event.id === routeEventId)?.startLocal.dateLocal
-          : undefined) ??
-        nextUpcomingEvent?.startLocal.dateLocal ??
-        todayLocal;
-      return eventsWithLocal.filter((e) => e.startLocal.dateLocal === refDate);
-    }
-    if (periodScope === 'week') {
-      const refDate = nextUpcomingEvent?.startLocal.dateLocal ?? todayLocal;
-      const startMs = Date.parse(`${refDate}T00:00:00Z`);
-      const endMs = startMs + 7 * 86_400_000;
-      return eventsWithLocal.filter((e) => {
-        const ms = Date.parse(`${e.startLocal.dateLocal}T00:00:00Z`);
-        return ms >= startMs && ms < endMs;
-      });
-    }
-    if (periodScope === 'month') {
-      return eventsWithLocal.filter((e) =>
-        e.startLocal.dateLocal.startsWith(selectedMonth)
-      );
-    }
-    if (periodScope === 'year') {
-      return eventsWithLocal.filter((e) =>
-        e.startLocal.dateLocal.startsWith(selectedYear)
-      );
-    }
-    return eventsWithLocal.filter(
-      (e) =>
-        e.startLocal.dateLocal >= customFrom && e.startLocal.dateLocal <= customTo
-    );
-  }, [
-    eventsWithLocal,
-    periodScope,
-    routeEventId,
-    selectedMeetingId,
-    nextUpcomingEvent,
-    todayLocal,
-    selectedMonth,
-    selectedYear,
-    customFrom,
-    customTo,
-  ]);
-
-  const visibleMeetings = useMemo(() => {
-    return periodEvents.filter(({ event }) => {
-      if (statusFilter === 'all') return true;
-      const st = revisionsByEventId[event.id]?.status ?? 'unplanned';
-      return st === statusFilter;
-    });
-  }, [periodEvents, statusFilter, revisionsByEventId]);
-
-  const getDisplayedRevisionForEvent = (evId: UUID): SupabasePlanningRevisionRow | null => {
-    const entry = revisionsByEventId[evId];
-    if (!entry) return null;
-    if (entry.draft && entry.published) {
-      const pref = revisionViewModeByEvent[evId] ?? 'draft';
-      return pref === 'published' ? entry.published : entry.draft;
-    }
-    return entry.draft ?? entry.published ?? null;
+  const selectedMeeting = eventsWithLocal.find((m) => m.event.id === selectedMeetingId);
+  const day =
+    focusDay ||
+    selectedMeeting?.startLocal.dateLocal ||
+    nextUpcomingEvent?.startLocal.dateLocal ||
+    todayLocal;
+  const rememberDay = (date: string, id = '') => {
+    if (!date) return;
+    setFocusDay(date);
+    if (!id) setWeekStart(date);
+    setSelectedMonth(date.slice(0, 7));
+    setSelectedYear(date.slice(0, 4));
+    setSelectedMeetingId(id);
   };
+  const rememberEvent = (event: SupabaseEventRow) =>
+    rememberDay(utcIsoToLocalSantiago(event.starts_at).dateLocal, event.id);
 
-  // Filas únicas (función × equipo opcional) a partir de requerimientos reales visibles
-  const matrixRows: MatrixRowKey[] = useMemo(() => {
-    const map = new Map<string, MatrixRowKey>();
+  const periodEvents = useMemo(
+    () =>
+      periodMeetings(eventsWithLocal, {
+        scope: periodScope,
+        meetingId: selectedMeetingId,
+        day,
+        weekStart,
+        month: selectedMonth,
+        year: selectedYear,
+        from: customFrom,
+        to: customTo,
+      }),
+    [
+      eventsWithLocal,
+      periodScope,
+      selectedMeetingId,
+      day,
+      weekStart,
+      selectedMonth,
+      selectedYear,
+      customFrom,
+      customTo,
+    ]
+  );
+
+  const matchesStatus = (eventId: UUID, areaId: Scope) => {
+    const pair = revisionIndex.get(revisionKey(eventId, areaId));
+    return (
+      statusFilter === 'all' || statusFilter === derivePlanningStatus(pair?.draft, pair?.published)
+    );
+  };
+  const visibleMeetings = useMemo(
+    () =>
+      periodEvents.filter(({ event }) => {
+        if (statusFilter === 'all') return true;
+        const entry = revisionsByEventId[event.id];
+        const active = [...entry.allDrafts, ...entry.allPublished];
+        if (statusFilter === 'unplanned')
+          return selectedAreaScope === 'all'
+            ? [null, ...activeMinistryAreas.map((a) => a.id)].some(
+                (area) => !revisionIndex.has(revisionKey(event.id, area))
+              )
+            : active.length === 0;
+        return active.some((r) => matchesStatus(event.id, r.area_id ?? null));
+      }),
+    [
+      periodEvents,
+      statusFilter,
+      revisionsByEventId,
+      revisionIndex,
+      selectedAreaScope,
+      activeMinistryAreas,
+    ]
+  );
+
+  const switchPeriod = (period: PeriodScope) => {
+    if (period === periodScope) return;
+    const picked = pickMeeting(visibleMeetings, selectedMeetingId, day);
+    let ref = day;
+    const keepEmptyDay =
+      focusDay &&
+      !visibleMeetings.some((m) => m.startLocal.dateLocal === focusDay) &&
+      ((periodScope === 'month' && focusDay.startsWith(selectedMonth)) ||
+        (periodScope === 'year' && focusDay.startsWith(selectedYear)) ||
+        (periodScope === 'custom' && focusDay >= customFrom && focusDay <= customTo) ||
+        (periodScope === 'week' && focusDay >= weekStart && focusDay < offsetDate(weekStart, 7)));
+    if (picked && (!keepEmptyDay || period === 'meeting')) {
+      ref = picked.startLocal.dateLocal;
+      rememberEvent(picked.event);
+    } else {
+      if (periodScope === 'month' && selectedMonth && !day.startsWith(selectedMonth))
+        ref = selectedMonth + '-01';
+      if (periodScope === 'year' && !day.startsWith(selectedYear)) ref = selectedYear + '-01-01';
+      if (periodScope === 'custom' && customFrom && (day < customFrom || day > customTo))
+        ref = customFrom;
+      if (ref !== day) rememberDay(ref);
+    }
+    if (period === 'week') setWeekStart(ref);
+    if (period === 'custom' && (!customFrom || ref < customFrom || ref > customTo)) {
+      setCustomFrom(ref);
+      setCustomTo(offsetDate(ref, 6));
+    }
+    setPeriodScope(period);
+  };
+  useEffect(() => {
+    const ids = new Set(visibleMeetings.map((m) => m.event.id));
+    setSelectedEventIds((prev) =>
+      prev.some((id) => !ids.has(id)) ? prev.filter((id) => ids.has(id)) : prev
+    );
+  }, [visibleMeetings]);
+  const displayed = useMemo(() => {
+    const map = new Map<string, SupabasePlanningRevisionRow>();
     for (const { event } of visibleMeetings) {
-      const rev = getDisplayedRevisionForEvent(event.id);
-      if (!rev) continue;
-      const reqs = requirementsByRevisionId[rev.id] ?? [];
-      for (const req of reqs) {
-        if (filterTeamId === 'none' && req.team_id !== null) continue;
-        if (
-          filterTeamId !== 'all' &&
-          filterTeamId !== 'none' &&
-          req.team_id !== filterTeamId
-        ) {
-          continue;
-        }
-        const role = rolesById[req.service_role_id];
-        if (!role) continue;
-        const key = `${req.service_role_id}::${req.team_id ?? 'none'}`;
-        if (!map.has(key)) {
-          map.set(key, {
-            key,
-            role,
-            teamId: req.team_id ?? null,
-            team: req.team_id ? teamsById[req.team_id] : undefined,
-          });
-        }
+      const entry = revisionsByEventId[event.id];
+      for (const rev of [...entry.allDrafts, ...entry.allPublished]) {
+        const area = rev.area_id ?? null;
+        const key = revisionKey(event.id, area);
+        if (map.has(key)) continue;
+        const curr = shownRevision(revisionIndex.get(key), revisionViewModeByEvent[key]);
+        if (curr && matchesStatus(event.id, area)) map.set(key, curr);
       }
     }
-    return Array.from(map.values()).sort((a, b) => {
-      const byRole = a.role.name.localeCompare(b.role.name, 'es');
-      if (byRole !== 0) return byRole;
-      return (a.team?.name ?? '').localeCompare(b.team?.name ?? '', 'es');
-    });
-  }, [visibleMeetings, revisionsByEventId, revisionViewModeByEvent, requirementsByRevisionId, filterTeamId, rolesById, teamsById]);
+    return map;
+  }, [visibleMeetings, revisionIndex, revisionsByEventId, revisionViewModeByEvent, statusFilter]);
+  const roleGroups = useMemo(
+    () =>
+      catalogGroups(
+        areas.filter(
+          (a) =>
+            a.ministry_id === activeMinistryId &&
+            (a.status === 'active' || Array.from(displayed.values()).some((r) => r.area_id === a.id))
+        ),
+        Object.values(rolesById),
+        selectedAreaScope,
+        Array.from(displayed.values()),
+        requirementsByRevisionId,
+        filterTeamId
+      ),
+    [
+      areas,
+      activeMinistryId,
+      rolesById,
+      selectedAreaScope,
+      displayed,
+      requirementsByRevisionId,
+      filterTeamId,
+    ]
+  );
+  const visibleReqs = useMemo(
+    () =>
+      Array.from(displayed.values())
+        .flatMap((r) => requirementsByRevisionId[r.id] ?? [])
+        .filter((r) => filterTeamId === 'all' || (r.team_id ?? 'none') === filterTeamId),
+    [displayed, requirementsByRevisionId, filterTeamId]
+  );
+  const reqIndex = useMemo(() => {
+    const map = new Map<string, SupabaseEventRequirementRow[]>();
+    for (const req of visibleReqs) {
+      const key = req.planning_revision_id + '/' + req.service_role_id;
+      const list = map.get(key) ?? [];
+      list.push(req);
+      map.set(key, list);
+    }
+    return map;
+  }, [visibleReqs]);
+  const [compact, setCompact] = useState(
+    () => typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 767px)').matches
+  );
+  useEffect(() => {
+    const query = window.matchMedia?.('(max-width: 767px)');
+    if (!query) return;
+    const sync = () => setCompact(query.matches);
+    sync();
+    query.addEventListener?.('change', sync);
+    return () => query.removeEventListener?.('change', sync);
+  }, []);
 
+  // La selección de copia no altera los filtros ni la fecha de trabajo.
+  const copyArea = selectedAreaScope === 'all' ? (copyModalState.areaId ?? null) : focusedArea;
+  const needsAreaChoice =
+    selectedAreaScope === 'all' &&
+    activeMinistryAreas.length > 0 &&
+    copyModalState.areaId === undefined;
   // Opciones para Copiar Planificación (todas las reuniones participantes del ministerio)
   const copyMeetingOptions: CopyPlanningMeetingOption[] = useMemo(() => {
     return events.map((ev) => {
-      const entry = revisionsByEventId[ev.id];
+      const entry = revisionIndex.get(revisionKey(ev.id, copyArea));
       const draftRevision = entry?.draft ?? null;
       const publishedRevision = entry?.published ?? null;
-      const draftRequirements = draftRevision ? requirementsByRevisionId[draftRevision.id] ?? [] : [];
-      const draftAssignments = draftRevision ? assignmentsByRevisionId[draftRevision.id] ?? [] : [];
-      const publishedRequirements = publishedRevision ? requirementsByRevisionId[publishedRevision.id] ?? [] : [];
-      const publishedAssignments = publishedRevision ? assignmentsByRevisionId[publishedRevision.id] ?? [] : [];
+      const draftRequirements = draftRevision ? (requirementsByRevisionId[draftRevision.id] ?? []) : [];
+      const draftAssignments = draftRevision ? (assignmentsByRevisionId[draftRevision.id] ?? []) : [];
+      const publishedRequirements = publishedRevision
+        ? (requirementsByRevisionId[publishedRevision.id] ?? [])
+        : [];
+      const publishedAssignments = publishedRevision
+        ? (assignmentsByRevisionId[publishedRevision.id] ?? [])
+        : [];
       return {
         event: ev,
         eventMinistry: eventMinistryByEventId[ev.id],
@@ -541,7 +616,14 @@ export const SupabasePlannerView: React.FC = () => {
         hasAnyRequirements: draftRequirements.length > 0 || publishedRequirements.length > 0,
       };
     });
-  }, [events, revisionsByEventId, requirementsByRevisionId, assignmentsByRevisionId, eventMinistryByEventId]);
+  }, [
+    events,
+    revisionIndex,
+    copyArea,
+    requirementsByRevisionId,
+    assignmentsByRevisionId,
+    eventMinistryByEventId,
+  ]);
 
   // Conjuntos de elegibilidad ya cargados en memoria para la vista previa de copia
   const copyEligibilitySets = useMemo(() => {
@@ -557,16 +639,16 @@ export const SupabasePlannerView: React.FC = () => {
         .map((ur) => `${ur.user_id}::${ur.service_role_id}`)
     );
     const teamMemberKeys = new Set<string>(
-      teamMemberships
-        .filter((tm) => tm.status === 'active')
-        .map((tm) => `${tm.user_id}::${tm.team_id}`)
+      teamMemberships.filter((tm) => tm.status === 'active').map((tm) => `${tm.user_id}::${tm.team_id}`)
     );
     return { activeUserIds, ministryMemberIds, enabledRoleKeys, teamMemberKeys };
   }, [activeUsers, ministryMemberships, userServiceRoles, teamMemberships, activeMinistryId]);
 
   const hasFutureCopyTarget = useMemo(() => {
     const nowMs = Date.now();
-    return events.filter((ev) => ev.status === 'scheduled' && Date.parse(ev.starts_at) > nowMs).length > 0;
+    return (
+      events.filter((ev) => ev.status === 'scheduled' && Date.parse(ev.starts_at) > nowMs).length > 0
+    );
   }, [events]);
 
   // Turnos activos en memoria por servidor (en TODAS las subáreas del ministerio para continuidad y conflictos)
@@ -603,13 +685,27 @@ export const SupabasePlannerView: React.FC = () => {
     return map;
   }, [events, revisions, activeMinistryId, assignmentsByRevisionId]);
 
+  const future = (event: SupabaseEventRow) =>
+    event.status === 'scheduled' && Date.parse(event.starts_at) > Date.now();
+
   // Borradores publicables dentro de las reuniones del filtro de período y subárea actual
   const visibleDraftCandidates: DraftPublishCandidate[] = useMemo(() => {
     const candidates: DraftPublishCandidate[] = [];
     for (const { event } of visibleMeetings) {
+      if (!future(event)) continue;
       const drafts = revisionsByEventId[event.id]?.allDrafts ?? [];
       for (const draft of drafts) {
+        if (
+          !matchesStatus(event.id, draft.area_id ?? null) ||
+          (filterTeamId !== 'all' &&
+            !(requirementsByRevisionId[draft.id] ?? []).some(
+              (req) => (req.team_id ?? 'none') === filterTeamId
+            )) ||
+          displayed.get(revisionKey(event.id, draft.area_id ?? null))?.id !== draft.id
+        )
+          continue;
         candidates.push({
+          areaLabel: areaName(draft.area_id ?? null),
           event,
           draftRevision: draft,
           requirements: requirementsByRevisionId[draft.id] ?? [],
@@ -618,38 +714,43 @@ export const SupabasePlannerView: React.FC = () => {
       }
     }
     return candidates;
-  }, [visibleMeetings, revisionsByEventId, requirementsByRevisionId, assignmentsByRevisionId]);
+  }, [
+    visibleMeetings,
+    revisionsByEventId,
+    filterTeamId,
+    requirementsByRevisionId,
+    assignmentsByRevisionId,
+    areas,
+    statusFilter,
+    revisionIndex,
+    displayed,
+  ]);
 
   const initialPublishSelectedIds = useMemo(() => {
-    const checkedDraftIds = selectedEventIds.flatMap(
-      (evId) => revisionsByEventId[evId]?.allDrafts.map((d) => d.id) ?? []
-    );
-    return checkedDraftIds.length > 0
-      ? checkedDraftIds
-      : visibleDraftCandidates.map((c) => c.draftRevision.id);
-  }, [selectedEventIds, revisionsByEventId, visibleDraftCandidates]);
-
-  if (!currentUser) return null;
+    return visibleDraftCandidates
+      .filter((c) => !selectedEventIds.length || selectedEventIds.includes(c.event.id))
+      .map((c) => c.draftRevision.id);
+  }, [selectedEventIds, visibleDraftCandidates]);
 
   const isLoading = ministriesLoading || (Boolean(activeMinistryId) && planningLoading);
 
   const periodLabel = useMemo(() => {
     if (periodScope === 'meeting') {
       const m = visibleMeetings[0];
-      return m
-        ? `${formatDateShortEs(m.startLocal.dateLocal)} · ${m.event.name}`
-        : 'Vista por reunión';
+      return m ? `${formatDateShortEs(m.startLocal.dateLocal)} · ${m.event.name}` : 'Vista por reunión';
     }
     if (periodScope === 'day') {
-      const d = visibleMeetings[0]?.startLocal.dateLocal ?? todayLocal;
+      const d = day;
       return `Día ${formatDateShortEs(d)}`;
     }
-    if (periodScope === 'week') return 'Vista semanal (próximos 7 días)';
+    if (periodScope === 'week')
+      return formatDateShortEs(weekStart) + ' al ' + formatDateShortEs(offsetDate(weekStart, 6));
     if (periodScope === 'month') return `Mes ${selectedMonth}`;
     if (periodScope === 'year') return `Año ${selectedYear}`;
     return `${customFrom} al ${customTo}`;
-  }, [periodScope, visibleMeetings, todayLocal, selectedMonth, selectedYear, customFrom, customTo]);
+  }, [periodScope, visibleMeetings, day, weekStart, selectedMonth, selectedYear, customFrom, customTo]);
 
+  if (!currentUser) return null;
   const canAssignRequirementSlot = (
     req: SupabaseEventRequirementRow,
     isEditingDraft: boolean
@@ -659,39 +760,24 @@ export const SupabasePlannerView: React.FC = () => {
     return req.team_id !== null && teamLeaderTeamIds.includes(req.team_id);
   };
 
-  const editorAreaId = revisions.find((r) => r.id === requirementModal?.revisionId)?.area_id ?? null;
-  const needsAreaChoice = selectedAreaScope === 'all' && activeMinistryAreas.length > 0;
-  const chooseScope = (scope: string) => {
-    const next = new URLSearchParams(searchParams);
-    next.set('areaId', scope);
-    setSearchParams(next, { replace: true });
+  const editorAreaId = requirementModal?.areaId ?? null;
+  const canEditArea = (area: Scope) =>
+    canManageRequirementsAndPublish &&
+    (selectedAreaScope === 'all' || focusedArea === area) &&
+    (area === null || activeMinistryAreas.some((a) => a.id === area));
+  const showVersion = (event: SupabaseEventRow, area: Scope, version: Version) => {
+    rememberEvent(event);
+    setRevisionViewModeByEvent((prev) => ({ ...prev, [revisionKey(event.id, area)]: version }));
   };
-
-  const handleCreateDraft = async (ev: SupabaseEventRow) => {
-    if (!canManageRequirementsAndPublish || !activeMinistryId || isMutating) return;
-    if (needsAreaChoice) {
-      showToast('Selecciona una subárea o «Sin subárea» en el filtro antes de crear el borrador.', 'error');
-      return;
-    }
+  const handleCreateDraft = async (event: SupabaseEventRow, area: Scope) => {
+    if (!canEditArea(area) || isMutating) return;
     try {
-      const targetAreaId =
-        selectedAreaScope === 'all'
-          ? undefined
-          : selectedAreaScope === 'none'
-          ? null
-          : selectedAreaScope;
-      await createDraft({
-        eventId: ev.id,
-        ministryId: activeMinistryId,
-        ...(targetAreaId !== undefined ? { areaId: targetAreaId } : {}),
-      });
-      setRevisionViewModeByEvent((prev) => ({ ...prev, [ev.id]: 'draft' }));
-      showToast(`Borrador habilitado para ${ev.name}.`, 'success');
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'No se pudo crear el borrador.',
-        'error'
-      );
+      await createDraft({ eventId: event.id, ministryId: activeMinistryId, areaId: area });
+      showVersion(event, area, 'draft');
+      setStatusFilter('all');
+      showToast('Borrador habilitado para ' + areaName(area) + '.', 'success');
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : 'No se pudo crear el borrador.', 'error');
     }
   };
 
@@ -705,10 +791,7 @@ export const SupabasePlannerView: React.FC = () => {
       );
       setDiscardTarget(null);
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'No se pudo descartar el borrador.',
-        'error'
-      );
+      showToast(err instanceof Error ? err.message : 'No se pudo descartar el borrador.', 'error');
     }
   };
 
@@ -726,14 +809,14 @@ export const SupabasePlannerView: React.FC = () => {
 
   const handleExportExcel = async () => {
     if (!currentMinistry || visibleMeetings.length === 0) return;
-    const displayedReqs: SupabaseEventRequirementRow[] = [];
-    const displayedAssignments: SupabasePublicAssignmentRow[] = [];
-    for (const { event } of visibleMeetings) {
-      const rev = getDisplayedRevisionForEvent(event.id);
-      if (!rev) continue;
-      displayedReqs.push(...(requirementsByRevisionId[rev.id] ?? []));
-      displayedAssignments.push(...(assignmentsByRevisionId[rev.id] ?? []));
-    }
+    const ids = new Set(visibleReqs.map((r) => r.id));
+    const displayedAssignments = Array.from(displayed.values())
+      .flatMap((r) => assignmentsByRevisionId[r.id] ?? [])
+      .filter((a) =>
+        a.event_requirement_id
+          ? ids.has(a.event_requirement_id)
+          : reqIndex.get(a.planning_revision_id + '/' + a.service_role_id)?.length
+      );
     const { exportSupabasePlannerToExcel } = await import('../../utils/exportUtils');
     exportSupabasePlannerToExcel({
       ministryName: currentMinistry.name,
@@ -743,17 +826,18 @@ export const SupabasePlannerView: React.FC = () => {
         startTimeLocal: m.startLocal.timeLocal,
         name: m.event.name,
       })),
-      roles: matrixRows.map((r) => ({
-        id: r.role.id,
-        name: r.team ? `${r.role.name} (${r.team.name})` : r.role.name,
-      })),
-      requirements: displayedReqs,
+      roles: shownGroups.flatMap((g) =>
+        g.roles.map((role) => ({ id: role.id, name: g.name + ' · ' + role.name }))
+      ),
+      requirements: visibleReqs,
       assignments: displayedAssignments,
       profilesById: mergedProfilesById,
     });
   };
 
   const toggleSelectEvent = (evId: UUID) => {
+    const event = events.find((e) => e.id === evId);
+    if (event) rememberEvent(event);
     setSelectedEventIds((prev) =>
       prev.includes(evId) ? prev.filter((id) => id !== evId) : [...prev, evId]
     );
@@ -769,7 +853,7 @@ export const SupabasePlannerView: React.FC = () => {
     const { event, eventMinistry, req, revAssignments, isEditingDraft } = params;
     const role = rolesById[req.service_role_id];
     const team = req.team_id ? teamsById[req.team_id] : undefined;
-    const editable = canAssignRequirementSlot(req, isEditingDraft);
+    const editable = future(event) && canAssignRequirementSlot(req, isEditingDraft);
 
     const hasCustomTimes = Boolean(req.arrival_at || req.starts_at || req.ends_at);
     const effectiveStart = utcIsoToLocalSantiago(req.starts_at ?? event.starts_at).timeLocal;
@@ -796,8 +880,7 @@ export const SupabasePlannerView: React.FC = () => {
             isOccupyingAssignmentStatus(a.status)
         );
 
-      const assignedProfile =
-        existing?.user_id ? mergedProfilesById[existing.user_id] : undefined;
+      const assignedProfile = existing?.user_id ? mergedProfilesById[existing.user_id] : undefined;
 
       slots.push(
         <button
@@ -806,6 +889,7 @@ export const SupabasePlannerView: React.FC = () => {
           disabled={!editable || !role}
           onClick={() => {
             if (!editable || !role) return;
+            rememberEvent(event);
             setSlotPickerTarget({
               event,
               eventMinistry,
@@ -818,20 +902,20 @@ export const SupabasePlannerView: React.FC = () => {
             });
           }}
           className={`w-full text-left px-gutter-xs py-1.5 rounded-lg border transition-colors flex items-center justify-between gap-2 ${
-            assignedProfile
+            existing?.user_id
               ? 'border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface hover:border-light-primary'
               : editable
-              ? 'border-dashed border-light-outline-strong dark:border-dark-outline-strong hover:border-light-primary text-light-on-surface-muted'
-              : 'border-dashed border-light-outline dark:border-dark-outline bg-light-surface-subtle/40 dark:bg-dark-surface/40 text-light-on-surface-muted'
+                ? 'border-dashed border-light-outline-strong dark:border-dark-outline-strong hover:border-light-primary text-light-on-surface-muted'
+                : 'border-dashed border-light-outline dark:border-dark-outline bg-light-surface-subtle/40 dark:bg-dark-surface/40 text-light-on-surface-muted'
           } disabled:cursor-default`}
         >
           <div className="min-w-0 flex items-center gap-1.5">
             <span className="text-label-sm text-light-on-surface-muted tabular-nums shrink-0">
               #{slotNum}
             </span>
-            {assignedProfile ? (
+            {existing?.user_id ? (
               <span className="font-title text-title-sm truncate text-light-on-surface dark:text-dark-on-surface">
-                {assignedProfile.full_name}
+                {assignedProfile?.full_name || 'Servidor asignado'}
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 text-label-sm">
@@ -873,17 +957,19 @@ export const SupabasePlannerView: React.FC = () => {
               ? ` · ${effectiveStart}–${effectiveEnd}${effectiveArrival ? ` (lleg. ${effectiveArrival})` : ''}`
               : ''}
           </span>
-          {isEditingDraft && canManageRequirementsAndPublish && (
+          {isEditingDraft && future(event) && canManageRequirementsAndPublish && (
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                rememberEvent(event);
                 setRequirementModal({
+                  areaId: revisions.find((r) => r.id === req.planning_revision_id)?.area_id ?? null,
                   event,
                   eventMinistry,
                   revisionId: req.planning_revision_id,
                   existingRequirement: req,
-                })
-              }
+                });
+              }}
               title="Editar requerimiento y cupos"
               className="inline-flex items-center gap-0.5 text-light-primary hover:underline shrink-0"
             >
@@ -902,12 +988,221 @@ export const SupabasePlannerView: React.FC = () => {
     );
   };
 
+  const tool =
+    'inline-flex items-center gap-1 rounded border border-light-outline-strong dark:border-dark-outline-strong px-2 py-1 text-label-sm hover:border-light-primary disabled:opacity-50';
+  const action =
+    'inline-flex items-center gap-1 text-label-sm font-medium text-light-primary dark:text-dark-primary hover:underline disabled:opacity-50';
+  const openEditor = (event: SupabaseEventRow, areaId: Scope, roleId?: UUID) => {
+    if (!canEditArea(areaId) || isMutating || !future(event)) return;
+    rememberEvent(event);
+    const draft = revisionIndex.get(revisionKey(event.id, areaId))?.draft;
+    setRequirementModal({
+      event,
+      areaId,
+      roleId,
+      revisionId: draft?.id ?? '',
+      existingRequirement: null,
+      teamId: filterTeamId === 'all' || filterTeamId === 'none' ? undefined : filterTeamId,
+      eventMinistry: eventMinistryByEventId[event.id],
+    });
+  };
+  const meetingHeader = ({ event, startLocal, endLocal }: (typeof visibleMeetings)[number]) => {
+    const label =
+      formatDateShortEs(startLocal.dateLocal) + ' · ' + startLocal.timeLocal + '–' + endLocal.timeLocal;
+    return (
+      <div className="flex flex-col gap-1 text-left">
+        <div className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            className="no-print"
+            checked={selectedEventIds.includes(event.id)}
+            aria-label={'Seleccionar ' + event.name + ' ' + label}
+            onChange={() => toggleSelectEvent(event.id)}
+          />
+          <button
+            type="button"
+            title="Ver este día"
+            className="font-semibold tabular-nums hover:underline"
+            onClick={() => {
+              rememberEvent(event);
+              setPeriodScope('day');
+            }}
+          >
+            {label}
+          </button>
+        </div>
+        <button
+          type="button"
+          className="text-left text-label-md hover:underline"
+          title="Ver solo esta reunión"
+          onClick={() => {
+            rememberEvent(event);
+            setPeriodScope('meeting');
+          }}
+        >
+          {event.name}
+        </button>
+        {periodScope === 'meeting' && event.location && <span>{event.location}</span>}
+      </div>
+    );
+  };
+  const areaControls = (event: SupabaseEventRow, area: Scope) => {
+    if (!matchesStatus(event.id, area)) return <span className="text-label-sm">Fuera del filtro</span>;
+    const pair = revisionIndex.get(revisionKey(event.id, area));
+    const draft = pair?.draft;
+    const published = pair?.published;
+    const current = displayed.get(revisionKey(event.id, area));
+    const editable = canEditArea(area) && future(event);
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-label-sm">
+        {draft && published ? (
+          (['draft', 'published'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={
+                tool + (current?.status === mode ? ' bg-light-primary text-light-on-primary' : '')
+              }
+              aria-pressed={current?.status === mode}
+              onClick={() => showVersion(event, area, mode)}
+            >
+              {mode === 'draft' ? 'Borrador v' + draft.version : 'Publicada v' + published.version}
+            </button>
+          ))
+        ) : (
+          <PlanningStatusBadge status={derivePlanningStatus(draft, published)} />
+        )}
+        <div className="no-print flex gap-2 flex-wrap">
+          {editable && !draft && (
+            <button
+              type="button"
+              className={tool}
+              disabled={isMutating}
+              onClick={() => void handleCreateDraft(event, area)}
+            >
+              <FolderPlus size={14} />
+              {published ? 'Crear borrador de cambios' : 'Crear borrador'}
+            </button>
+          )}
+          {editable && draft && current?.status === 'draft' && (
+            <>
+              <button
+                type="button"
+                className={action}
+                disabled={isMutating}
+                onClick={() => openEditor(event, area)}
+              >
+                <Plus size={14} />
+                Agregar función
+              </button>
+              <button
+                type="button"
+                className={tool + ' text-light-error dark:text-dark-error'}
+                disabled={isMutating}
+                onClick={() => {
+                  rememberEvent(event);
+                  setDiscardTarget({
+                    revision: draft,
+                    eventName:
+                      event.name +
+                      ' · ' +
+                      utcIsoToLocalSantiago(event.starts_at).timeLocal +
+                      ' · ' +
+                      areaName(area),
+                  });
+                }}
+              >
+                <Trash2 size={13} />
+                Descartar
+              </button>
+            </>
+          )}
+          {canEditArea(area) && current && Boolean(requirementsByRevisionId[current.id]?.length) && (
+            <button
+              type="button"
+              className={tool}
+              disabled={isMutating}
+              onClick={() => {
+                rememberEvent(event);
+
+                setCopyModalState({
+                  open: true,
+                  areaId: area,
+                  sourceEventId: event.id,
+                  sourceRevisionMode: current.status === 'draft' ? 'draft' : 'published',
+                });
+              }}
+            >
+              <Copy size={13} />
+              Copiar planificación
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+  const cell = (event: SupabaseEventRow, role: SupabaseServiceRoleRow, area: Scope) => {
+    if (!matchesStatus(event.id, area)) return '—';
+    const revision = displayed.get(revisionKey(event.id, area));
+    const reqs = revision ? reqIndex.get(revision.id + '/' + role.id) : undefined;
+    if (!revision || !reqs?.length) {
+      if (
+        canEditArea(area) &&
+        future(event) &&
+        role.status === 'active' &&
+        filterTeamId === 'all' &&
+        (!revision ||
+          revision.status === 'draft' ||
+          !revisionIndex.get(revisionKey(event.id, area))?.draft)
+      )
+        return (
+          <button
+            type="button"
+            className={action + ' no-print'}
+            disabled={isMutating}
+            aria-label={
+              'Agregar ' + role.name + ' a ' + event.name + ' ' + timesById.get(event.id)?.timeLocal
+            }
+            onClick={() => openEditor(event, area, role.id)}
+          >
+            <Plus size={15} />
+            Agregar
+          </button>
+        );
+      return (
+        <span className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+          {filterTeamId === 'all' ? 'No requerida' : 'Sin cupos para este filtro'}
+        </span>
+      );
+    }
+    return reqs.map((req) => (
+      <div key={req.id} className="mb-2 last:mb-0">
+        {req.team_id && (
+          <div className="text-label-sm font-semibold mb-1">
+            {teamsById[req.team_id]?.name ?? 'Equipo'}
+          </div>
+        )}
+        {renderSlotListForRequirement({
+          event,
+          eventMinistry: eventMinistryByEventId[event.id],
+          req,
+          revAssignments: assignmentsByRevisionId[revision.id] ?? [],
+          isEditingDraft: revision.status === 'draft',
+        })}
+      </div>
+    ));
+  };
+  const shownGroups = roleGroups.filter((g) =>
+    visibleMeetings.some((m) => matchesStatus(m.event.id, g.id))
+  );
   // Si está en /planificacion/:eventId y el evento solicitado no participa en el ministerio
   const routeEventNotInMinistry = Boolean(
+    periodScope === 'meeting' &&
     routeEventId &&
-      !planningLoading &&
-      activeMinistryId &&
-      !events.some((e) => e.id === routeEventId)
+    selectedMeetingId === routeEventId &&
+    !planningLoading &&
+    activeMinistryId &&
+    !events.some((e) => e.id === routeEventId)
   );
 
   return (
@@ -917,10 +1212,10 @@ export const SupabasePlannerView: React.FC = () => {
         saveState === 'saving'
           ? 'Guardando cambios en Supabase...'
           : saveState === 'error'
-          ? `Error al guardar: ${lastSaveError ?? 'revisa los detalles e intenta nuevamente'}`
-          : saveState === 'saved' && lastSavedAt
-          ? `Cambios guardados en Supabase (${utcIsoToLocalSantiago(lastSavedAt).timeLocal}) · Los servidores solo ven cambios publicados`
-          : 'Planificación real en Supabase · Asignación manual cupo por cupo'
+            ? `Error al guardar: ${lastSaveError ?? 'revisa los detalles e intenta nuevamente'}`
+            : saveState === 'saved' && lastSavedAt
+              ? `Cambios guardados en Supabase (${utcIsoToLocalSantiago(lastSavedAt).timeLocal}) · Los servidores solo ven cambios publicados`
+              : 'Planificación real en Supabase · Asignación manual cupo por cupo'
       }
       headerActions={
         <div className="no-print flex flex-wrap items-center gap-gutter-xs">
@@ -953,7 +1248,12 @@ export const SupabasePlannerView: React.FC = () => {
               type="button"
               disabled={
                 !activeMinistryId ||
-                !copyMeetingOptions.some((m) => m.hasAnyRequirements) ||
+                !(needsAreaChoice
+                  ? revisions.some(
+                      (r) =>
+                        r.ministry_id === activeMinistryId && requirementsByRevisionId[r.id]?.length
+                    )
+                  : copyMeetingOptions.some((m) => m.hasAnyRequirements)) ||
                 !hasFutureCopyTarget ||
                 events.length < 2
               }
@@ -997,7 +1297,7 @@ export const SupabasePlannerView: React.FC = () => {
           {canManageRequirementsAndPublish ? (
             <button
               type="button"
-              disabled={visibleDraftCandidates.length === 0 || isMutating}
+              disabled={initialPublishSelectedIds.length === 0 || isMutating}
               onClick={() => setPublishModalOpen(true)}
               className="inline-flex items-center gap-1.5 px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-40"
             >
@@ -1070,7 +1370,10 @@ export const SupabasePlannerView: React.FC = () => {
             <div className="no-print rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/80 dark:bg-dark-surface p-gutter-sm text-label-md text-light-on-surface-muted dark:text-dark-on-surface-muted flex items-center gap-2">
               <Layers className="w-4 h-4 text-light-primary shrink-0" />
               <span>
-                Modo <strong>Jefe de equipo</strong>: puedes asignar o retirar servidores en los cupos asignados a tu(s) equipo(s) dentro de borradores existentes. La creación/descarte de borradores, edición de requerimientos y publicación corresponden al líder del ministerio, líder de subárea o administrador.
+                Modo <strong>Jefe de equipo</strong>: puedes asignar o retirar servidores en los cupos
+                asignados a tu(s) equipo(s) dentro de borradores existentes. La creación/descarte de
+                borradores, edición de requerimientos y publicación corresponden al líder del
+                ministerio, líder de subárea o administrador.
               </span>
             </div>
           )}
@@ -1082,18 +1385,21 @@ export const SupabasePlannerView: React.FC = () => {
                 {selectedAreaScope !== 'all' ? ` / ${currentAreaLabel}` : ' (todas las subáreas)'}
                 {isAreaLeaderOnly ? ' · Líder de subárea (publicación independiente)' : ''}
               </span>
-              {selectedAreaScope === 'all' && visibleDraftCandidates.length > 1 && hasFullMinistryAccess && (
-                <span className="font-label text-light-primary">
-                  {visibleDraftCandidates.length} borrador(es) listos para publicación conjunta
-                </span>
-              )}
+              {selectedAreaScope === 'all' &&
+                visibleDraftCandidates.length > 1 &&
+                hasFullMinistryAccess && (
+                  <span className="font-label text-light-primary">
+                    {visibleDraftCandidates.length} borrador(es) listos para publicación conjunta
+                  </span>
+                )}
             </div>
           )}
 
           <div className="no-print rounded-lg border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface/60 px-gutter-sm py-gutter-xs text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted flex flex-wrap items-center justify-between gap-2 tabular-nums">
             <span>
-              Umbrales referenciales de sobrecarga: <strong>{orgSettings.monthly_turn_warning}</strong> turnos/mes ·{' '}
-              <strong>{orgSettings.consecutive_weeks_warning}</strong> semanas consecutivas · Doble reunión en el día:{' '}
+              Umbrales referenciales de sobrecarga: <strong>{orgSettings.monthly_turn_warning}</strong>{' '}
+              turnos/mes · <strong>{orgSettings.consecutive_weeks_warning}</strong> semanas consecutivas
+              · Doble reunión en el día:{' '}
               <strong>{orgSettings.warn_double_meeting ? 'advertir' : 'sin advertencia'}</strong>
             </span>
             {isAdmin && (
@@ -1165,11 +1471,15 @@ export const SupabasePlannerView: React.FC = () => {
                 >
                   <option value="all">Todos los equipos</option>
                   <option value="none">Sin equipo asignado</option>
-                  {ministryTeams.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      Equipo: {t.name}
-                    </option>
-                  ))}
+                  {ministryTeams
+                    .filter(
+                      (t) => selectedAreaScope === 'all' || !t.area_id || t.area_id === focusedArea
+                    )
+                    .map((t) => (
+                      <option key={t.id} value={t.id}>
+                        Equipo: {t.name}
+                      </option>
+                    ))}
                 </select>
 
                 <select
@@ -1200,7 +1510,7 @@ export const SupabasePlannerView: React.FC = () => {
                   <button
                     key={p.key}
                     type="button"
-                    onClick={() => setPeriodScope(p.key)}
+                    onClick={() => switchPeriod(p.key)}
                     className={`px-gutter-sm py-1 rounded border font-label text-label-sm ${
                       periodScope === p.key
                         ? 'border-light-primary bg-light-primary-container dark:bg-dark-primary-container text-light-on-primary-container dark:text-dark-on-primary-container'
@@ -1211,6 +1521,47 @@ export const SupabasePlannerView: React.FC = () => {
                   </button>
                 ))}
 
+                {(periodScope === 'day' || periodScope === 'week') && (
+                  <div className="inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Período anterior"
+                      className="rounded border px-3 py-1"
+                      onClick={() =>
+                        rememberDay(
+                          offsetDate(
+                            periodScope === 'day' ? day : weekStart,
+                            periodScope === 'day' ? -1 : -7
+                          )
+                        )
+                      }
+                    >
+                      ‹
+                    </button>
+                    <input
+                      type="date"
+                      aria-label={periodScope === 'day' ? 'Día a planificar' : 'Inicio de semana'}
+                      className="rounded border bg-light-surface dark:bg-dark-surface px-2 py-1"
+                      value={periodScope === 'day' ? day : weekStart}
+                      onChange={(e) => rememberDay(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      aria-label="Período siguiente"
+                      className="rounded border px-3 py-1"
+                      onClick={() =>
+                        rememberDay(
+                          offsetDate(
+                            periodScope === 'day' ? day : weekStart,
+                            periodScope === 'day' ? 1 : 7
+                          )
+                        )
+                      }
+                    >
+                      ›
+                    </button>
+                  </div>
+                )}
                 {periodScope === 'year' && (
                   <select
                     aria-label="Año a planificar"
@@ -1218,13 +1569,13 @@ export const SupabasePlannerView: React.FC = () => {
                     onChange={(e) => setSelectedYear(e.target.value)}
                     className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-xs py-1 text-body-md tabular-nums"
                   >
-                    {Array.from({ length: 5 }, (_, i) => String(Number(todayLocal.slice(0, 4)) - 1 + i)).map(
-                      (yr) => (
-                        <option key={yr} value={yr}>
-                          {yr}
-                        </option>
-                      )
-                    )}
+                    {Array.from({ length: 5 }, (_, i) =>
+                      String(Number(todayLocal.slice(0, 4)) - 1 + i)
+                    ).map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}
+                      </option>
+                    ))}
                   </select>
                 )}
 
@@ -1247,13 +1598,15 @@ export const SupabasePlannerView: React.FC = () => {
                       nextUpcomingEvent?.event.id ??
                       ''
                     }
-                    onChange={(e) => setSelectedMeetingId(e.target.value)}
+                    onChange={(e) => {
+                      const target = events.find((ev) => ev.id === e.target.value);
+                      if (target) rememberEvent(target);
+                    }}
                     className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-xs py-1 text-label-md max-w-xs"
                   >
                     {eventsWithLocal.map(({ event, startLocal }) => (
                       <option key={event.id} value={event.id}>
-                        {formatDateShortEs(startLocal.dateLocal)} {startLocal.timeLocal} ·{' '}
-                        {event.name}
+                        {formatDateShortEs(startLocal.dateLocal)} {startLocal.timeLocal} · {event.name}
                       </option>
                     ))}
                   </select>
@@ -1281,30 +1634,46 @@ export const SupabasePlannerView: React.FC = () => {
 
             {periodScope === 'year' && (
               <div className="flex flex-wrap items-center gap-1.5 pt-gutter-xs border-t border-light-outline dark:border-dark-outline">
-                {['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'].map(
-                  (label, idx) => {
-                    const ym = `${selectedYear}-${String(idx + 1).padStart(2, '0')}`;
-                    const count = eventsWithLocal.filter((e) =>
-                      e.startLocal.dateLocal.startsWith(ym)
-                    ).length;
-                    return (
-                      <button
-                        key={ym}
-                        type="button"
-                        onClick={() => {
-                          setSelectedMonth(ym);
-                          setPeriodScope('month');
-                        }}
-                        className="px-2 py-1 rounded border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface text-label-sm hover:border-light-primary tabular-nums"
-                      >
-                        {label} ({count})
-                      </button>
-                    );
-                  }
-                )}
+                {[
+                  'Ene',
+                  'Feb',
+                  'Mar',
+                  'Abr',
+                  'May',
+                  'Jun',
+                  'Jul',
+                  'Ago',
+                  'Sep',
+                  'Oct',
+                  'Nov',
+                  'Dic',
+                ].map((label, idx) => {
+                  const ym = `${selectedYear}-${String(idx + 1).padStart(2, '0')}`;
+                  const count = eventsWithLocal.filter((e) =>
+                    e.startLocal.dateLocal.startsWith(ym)
+                  ).length;
+                  return (
+                    <button
+                      key={ym}
+                      type="button"
+                      onClick={() => {
+                        setSelectedMonth(ym);
+                        setPeriodScope('month');
+                      }}
+                      className="px-2 py-1 rounded border border-light-outline dark:border-dark-outline bg-light-surface-subtle/50 dark:bg-dark-surface text-label-sm hover:border-light-primary tabular-nums"
+                    >
+                      {label} ({count})
+                    </button>
+                  );
+                })}
               </div>
             )}
 
+            <p className="text-label-sm text-light-on-surface-muted dark:text-dark-on-surface-muted">
+              {canManageRequirementsAndPublish && '«Agregar» habilita la función solo en esa reunión. '}
+              «Vacante» indica un cupo sin servidor. Pulsa la fecha para ver el día o el nombre para
+              abrir una reunión.
+            </p>
             {/* Selección múltiple para publicar / copiar */}
             {visibleMeetings.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-gutter-xs border-t border-light-outline dark:border-dark-outline text-label-sm">
@@ -1326,7 +1695,7 @@ export const SupabasePlannerView: React.FC = () => {
                     onClick={() =>
                       setSelectedEventIds(
                         visibleMeetings
-                          .filter((m) => Boolean(revisionsByEventId[m.event.id]?.draft))
+                          .filter((m) => visibleDraftCandidates.some((c) => c.event.id === m.event.id))
                           .map((m) => m.event.id)
                       )
                     }
@@ -1405,7 +1774,7 @@ export const SupabasePlannerView: React.FC = () => {
                 nextUpcomingEvent && periodScope === 'month' ? (
                   <button
                     type="button"
-                    onClick={() => setSelectedMonth(nextUpcomingEvent.startLocal.dateLocal.slice(0, 7))}
+                    onClick={() => rememberEvent(nextUpcomingEvent.event)}
                     className="inline-flex items-center gap-1.5 px-gutter-md py-gutter-sm rounded bg-light-primary text-light-on-primary font-label text-label-md"
                   >
                     <Calendar className="w-4 h-4" />
@@ -1416,589 +1785,119 @@ export const SupabasePlannerView: React.FC = () => {
                 ) : undefined
               }
             />
-          ) : periodScope === 'meeting' ? (
-            /* =====================================================
-               VISTA POR REUNIÓN (detallada e individualizada)
-               ===================================================== */
-            <div className="flex flex-col gap-gutter-md">
-              {visibleMeetings.map(({ event, startLocal, endLocal }) => {
-                const entry = revisionsByEventId[event.id];
-                const draftRev = entry?.draft ?? null;
-                const publishedRev = entry?.published ?? null;
-                const displayedRev = getDisplayedRevisionForEvent(event.id);
-                const isEditingDraft = Boolean(
-                  draftRev && displayedRev && displayedRev.id === draftRev.id
-                );
-                const revReqs = (
-                  displayedRev ? requirementsByRevisionId[displayedRev.id] ?? [] : []
-                ).filter((r) => {
-                  if (filterTeamId === 'none') return r.team_id === null;
-                  if (filterTeamId !== 'all') return r.team_id === filterTeamId;
-                  return true;
-                });
-                const revAssignments = displayedRev
-                  ? assignmentsByRevisionId[displayedRev.id] ?? []
-                  : [];
-                const em = eventMinistryByEventId[event.id];
-
-                return (
-                  <section
-                    key={event.id}
-                    className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-lg flex flex-col gap-gutter-md"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-gutter-sm border-b border-light-outline dark:border-dark-outline pb-gutter-sm">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="font-headline text-headline-md">{event.name}</h2>
-                          <PlanningStatusBadge status={entry?.status ?? 'unplanned'} />
+          ) : shownGroups.length === 0 ? (
+            <EmptyState
+              title="No hay funciones con estos filtros"
+              description="Revisa la subárea y el equipo seleccionados."
+              action={
+                <button
+                  className={tool}
+                  onClick={() => {
+                    setFilterTeamId('all');
+                    setStatusFilter('all');
+                  }}
+                >
+                  Limpiar filtros
+                </button>
+              }
+            />
+          ) : compact || periodScope === 'meeting' ? (
+            <div className="flex flex-col gap-5">
+              {visibleMeetings.map((meeting) => (
+                <section
+                  key={meeting.event.id}
+                  className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-4"
+                >
+                  {meetingHeader(meeting)}
+                  {shownGroups
+                    .filter((g) => matchesStatus(meeting.event.id, g.id))
+                    .map((g) => (
+                      <section key={g.id ?? 'none'} className="mt-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg p-3 bg-light-surface-subtle dark:bg-dark-surface">
+                          <h3 className="font-semibold">{g.name}</h3>
+                          {areaControls(meeting.event, g.id)}
                         </div>
-                        <p className="text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted tabular-nums mt-0.5">
-                          {formatDateShortEs(startLocal.dateLocal)} · {startLocal.timeLocal}–
-                          {endLocal.timeLocal}
-                          {event.location ? ` · ${event.location}` : ''}
-                        </p>
-                      </div>
-
-                      <div className="no-print flex flex-wrap items-center gap-gutter-xs">
-                        {draftRev && publishedRev && (
-                          <div className="inline-flex rounded border border-light-outline-strong dark:border-dark-outline-strong overflow-hidden text-label-sm">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setRevisionViewModeByEvent((prev) => ({
-                                  ...prev,
-                                  [event.id]: 'draft',
-                                }))
-                              }
-                              className={`px-gutter-sm py-1 ${
-                                isEditingDraft
-                                  ? 'bg-light-primary text-light-on-primary'
-                                  : 'bg-light-surface dark:bg-dark-surface'
-                              }`}
-                            >
-                              Borrador v{draftRev.version}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setRevisionViewModeByEvent((prev) => ({
-                                  ...prev,
-                                  [event.id]: 'published',
-                                }))
-                              }
-                              className={`px-gutter-sm py-1 ${
-                                !isEditingDraft
-                                  ? 'bg-light-primary text-light-on-primary'
-                                  : 'bg-light-surface dark:bg-dark-surface'
-                              }`}
-                            >
-                              Publicada v{publishedRev.version}
-                            </button>
-                          </div>
-                        )}
-
-                        {canManageRequirementsAndPublish && !draftRev && (
-                          <button
-                            type="button"
-                            disabled={isMutating}
-                            onClick={() => void handleCreateDraft(event)}
-                            className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm disabled:opacity-50"
-                          >
-                            <FolderPlus className="w-4 h-4" />
-                            <span>
-                              {publishedRev ? 'Crear borrador de cambios' : 'Crear borrador'}
-                            </span>
-                          </button>
-                        )}
-
-                        {canManageRequirementsAndPublish && isEditingDraft && draftRev && (
-                          <>
-                            <button
-                              type="button"
-                              disabled={isMutating}
-                              onClick={() =>
-                                setRequirementModal({
-                                  event,
-                                  eventMinistry: em,
-                                  revisionId: draftRev.id,
-                                  existingRequirement: null,
-                                })
-                              }
-                              className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm disabled:opacity-50"
-                            >
-                              <Plus className="w-4 h-4" />
-                              <span>Agregar función</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isMutating}
-                              onClick={() =>
-                                setDiscardTarget({ revision: draftRev, eventName: event.name })
-                              }
-                              className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded border border-light-error text-light-error font-label text-label-sm hover:bg-light-error-container/20 disabled:opacity-50"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                              <span>Descartar borrador</span>
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-
-                    {!displayedRev ? (
-                      <EmptyState
-                        title="Planificación sin iniciar"
-                        description={
-                          canManageRequirementsAndPublish
-                            ? 'Crea un borrador para definir funciones, equipos, horarios y asignar servidores manualmente.'
-                            : 'El líder de ministerio aún no crea un borrador para esta reunión.'
-                        }
-                      />
-                    ) : revReqs.length === 0 ? (
-                      <EmptyState
-                        title="Sin funciones definidas en esta revisión"
-                        description={
-                          isEditingDraft && canManageRequirementsAndPublish
-                            ? 'Agrega una o más funciones con sus cupos necesarios para comenzar a asignar servidores.'
-                            : 'No hay requerimientos visibles con el filtro seleccionado.'
-                        }
-                      />
-                    ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-gutter-md">
-                        {revReqs.map((req) => {
-                          const role = rolesById[req.service_role_id];
-                          const team = req.team_id ? teamsById[req.team_id] : undefined;
-                          return (
+                        <div className="mt-2 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                          {g.roles.map((role) => (
                             <article
-                              key={req.id}
-                              className="rounded-xl border border-light-outline dark:border-dark-outline p-gutter-md flex flex-col gap-gutter-sm"
+                              key={role.id}
+                              className="rounded-lg border border-light-outline dark:border-dark-outline p-3"
                             >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="min-w-0">
-                                  <h3 className="font-title text-title-md truncate">
-                                    {role?.name ?? 'Función'}
-                                  </h3>
-                                  {team && (
-                                    <span className="text-label-sm text-light-on-surface-muted block truncate">
-                                      Equipo: {team.name}
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-                              {renderSlotListForRequirement({
-                                event,
-                                eventMinistry: em,
-                                req,
-                                revAssignments,
-                                isEditingDraft,
-                              })}
+                              <h4 className="font-semibold mb-2">{role.name}</h4>
+                              {cell(meeting.event, role, g.id)}
                             </article>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </section>
-                );
-              })}
+                          ))}
+                        </div>
+                      </section>
+                    ))}
+                </section>
+              ))}
             </div>
           ) : (
-            <>
-              {/* =====================================================
-                  MATRIZ DESKTOP (Mensual / Semanal / Día / Rango)
-                  Cada celda renderiza exactamente los cupos de ESA reunión
-                  ===================================================== */}
-              <section className="hidden md:block rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead className="bg-light-surface-subtle dark:bg-dark-surface border-b border-light-outline dark:border-dark-outline">
-                    <tr>
-                      <th className="px-gutter-md py-gutter-sm font-label text-label-md text-light-on-surface-muted min-w-48 sticky left-0 bg-light-surface-subtle dark:bg-dark-surface z-10 align-top">
-                        Función / Equipo
-                      </th>
-                      {visibleMeetings.map(({ event, startLocal, endLocal }) => {
-                        const entry = revisionsByEventId[event.id];
-                        const draftRev = entry?.draft ?? null;
-                        const publishedRev = entry?.published ?? null;
-                        const displayedRev = getDisplayedRevisionForEvent(event.id);
-                        const isEditingDraft = Boolean(
-                          draftRev && displayedRev && displayedRev.id === draftRev.id
-                        );
-                        const checked = selectedEventIds.includes(event.id);
-                        const em = eventMinistryByEventId[event.id];
-
-                        return (
-                          <th
-                            key={event.id}
-                            className="px-gutter-sm py-gutter-sm font-label text-label-sm min-w-60 border-l border-light-outline dark:border-dark-outline align-top"
-                          >
-                            <div className="flex flex-col gap-1.5">
-                              <div className="flex items-start justify-between gap-2">
-                                <label className="flex items-center gap-1.5 cursor-pointer">
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    onChange={() => toggleSelectEvent(event.id)}
-                                    aria-label={`Seleccionar ${event.name}`}
-                                    className="no-print rounded border-light-outline-strong text-light-primary focus:ring-light-primary"
-                                  />
-                                  <span className="font-title text-title-md tabular-nums">
-                                    {formatDateShortEs(startLocal.dateLocal)} ·{' '}
-                                    {startLocal.timeLocal}–{endLocal.timeLocal}
-                                  </span>
-                                </label>
-                                <PlanningStatusBadge status={entry?.status ?? 'unplanned'} />
-                              </div>
-
-                              <div className="flex items-center justify-between gap-2">
-                                <Link
-                                  to={`/planificacion/${event.id}?ministryId=${activeMinistryId}`}
-                                  className="text-label-sm text-light-on-surface-muted font-normal truncate hover:text-light-primary"
-                                >
-                                  {event.name}
-                                </Link>
-                              </div>
-
-                              {/* Acciones del borrador para esta columna */}
-                              <div className="no-print flex flex-wrap items-center gap-1 pt-0.5">
-                                {draftRev && publishedRev && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setRevisionViewModeByEvent((prev) => ({
-                                        ...prev,
-                                        [event.id]: isEditingDraft ? 'published' : 'draft',
-                                      }))
-                                    }
-                                    className="px-1.5 py-0.5 rounded border border-light-outline-strong dark:border-dark-outline-strong text-[11px] bg-light-surface dark:bg-dark-surface-elevated hover:border-light-primary"
-                                  >
-                                    {isEditingDraft
-                                      ? `Viendo Borrador v${draftRev.version}`
-                                      : `Viendo Publicada v${publishedRev.version}`}
-                                  </button>
-                                )}
-
-                                {canManageRequirementsAndPublish && !draftRev && (
-                                  <button
-                                    type="button"
-                                    disabled={isMutating}
-                                    onClick={() => void handleCreateDraft(event)}
-                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-light-primary text-light-on-primary text-[11px] font-medium disabled:opacity-50"
-                                  >
-                                    <FolderPlus className="w-3 h-3" />
-                                    <span>
-                                      {publishedRev ? 'Nuevo borrador' : 'Crear borrador'}
-                                    </span>
-                                  </button>
-                                )}
-
-                                {canManageRequirementsAndPublish && isEditingDraft && draftRev && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      disabled={isMutating}
-                                      onClick={() =>
-                                        setRequirementModal({
-                                          event,
-                                          eventMinistry: em,
-                                          revisionId: draftRev.id,
-                                          existingRequirement: null,
-                                        })
-                                      }
-                                      className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-light-primary text-light-on-primary text-[11px] font-medium disabled:opacity-50"
-                                    >
-                                      <Plus className="w-3 h-3" />
-                                      <span>Función</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={isMutating}
-                                      onClick={() =>
-                                        setDiscardTarget({
-                                          revision: draftRev,
-                                          eventName: event.name,
-                                        })
-                                      }
-                                      title="Descartar borrador"
-                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-light-error text-light-error text-[11px] hover:bg-light-error-container/20 disabled:opacity-50"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                      <span>Descartar</span>
-                                    </button>
-                                  </>
-                                )}
-                                {canManageRequirementsAndPublish &&
-                                  displayedRev &&
-                                  (requirementsByRevisionId[displayedRev.id]?.length ?? 0) > 0 && (
-                                    <button
-                                      type="button"
-                                      disabled={isMutating}
-                                      onClick={() =>
-                                        setCopyModalState({
-                                          open: true,
-                                          sourceEventId: event.id,
-                                          sourceRevisionMode: isEditingDraft ? 'draft' : 'published',
-                                        })
-                                      }
-                                      title="Copiar planificación hacia otra reunión"
-                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface-elevated text-[11px] hover:border-light-primary disabled:opacity-50"
-                                    >
-                                      <Copy className="w-3 h-3" />
-                                      <span>Copiar planificación</span>
-                                    </button>
-                                  )}
-                              </div>
-                            </div>
-                          </th>
-                        );
-                      })}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-light-outline dark:divide-dark-outline text-body-md">
-                    {matrixRows.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={visibleMeetings.length + 1}
-                          className="px-gutter-lg py-gutter-xl text-center text-body-md text-light-on-surface-muted dark:text-dark-on-surface-muted"
-                        >
-                          Ninguna de las reuniones mostradas tiene funciones configuradas aún. Usa{' '}
-                          <strong>Crear borrador</strong> y <strong>+ Función</strong> en cada reunión o{' '}
-                          <strong>Copiar planificación</strong>.
-                        </td>
-                      </tr>
-                    ) : (
-                      matrixRows.map((row) => (
-                        <tr key={row.key}>
-                          <td className="px-gutter-md py-gutter-sm sticky left-0 bg-light-surface dark:bg-dark-surface-elevated align-top">
-                            <span className="font-title text-title-md block">
-                              {row.role.name}
-                            </span>
-                            {row.team && (
-                              <span className="text-label-sm text-light-on-surface-muted block">
-                                Equipo: {row.team.name}
-                              </span>
-                            )}
-                          </td>
-                          {visibleMeetings.map(({ event }) => {
-                            const entry = revisionsByEventId[event.id];
-                            const draftRev = entry?.draft ?? null;
-                            const displayedRev = getDisplayedRevisionForEvent(event.id);
-                            const isEditingDraft = Boolean(
-                              draftRev && displayedRev && displayedRev.id === draftRev.id
-                            );
-                            const revReqs = displayedRev
-                              ? requirementsByRevisionId[displayedRev.id] ?? []
-                              : [];
-                            const matchingReq = revReqs.find(
-                              (r) =>
-                                r.service_role_id === row.role.id &&
-                                (r.team_id ?? null) === row.teamId
-                            );
-                            const revAssignments = displayedRev
-                              ? assignmentsByRevisionId[displayedRev.id] ?? []
-                              : [];
-                            const em = eventMinistryByEventId[event.id];
-
-                            return (
-                              <td
-                                key={event.id}
-                                className="px-gutter-sm py-gutter-sm border-l border-light-outline dark:border-dark-outline align-top"
-                              >
-                                {!displayedRev ? (
-                                  <span className="text-label-sm text-light-on-surface-muted italic">
-                                    Sin borrador ni publicación
-                                  </span>
-                                ) : !matchingReq ? (
-                                  <span className="text-label-sm text-light-on-surface-muted">
-                                    No requerida en esta reunión
-                                  </span>
-                                ) : (
-                                  renderSlotListForRequirement({
-                                    event,
-                                    eventMinistry: em,
-                                    req: matchingReq,
-                                    revAssignments,
-                                    isEditingDraft,
-                                  })
-                                )}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </section>
-
-              {/* =====================================================
-                  TARJETAS MÓVILES (responsive por reunión)
-                  ===================================================== */}
-              <section className="md:hidden flex flex-col gap-gutter-md">
-                {visibleMeetings.map(({ event, startLocal, endLocal }) => {
-                  const entry = revisionsByEventId[event.id];
-                  const draftRev = entry?.draft ?? null;
-                  const publishedRev = entry?.published ?? null;
-                  const displayedRev = getDisplayedRevisionForEvent(event.id);
-                  const isEditingDraft = Boolean(
-                    draftRev && displayedRev && displayedRev.id === draftRev.id
-                  );
-                  const revReqs = (
-                    displayedRev ? requirementsByRevisionId[displayedRev.id] ?? [] : []
-                  ).filter((r) => {
-                    if (filterTeamId === 'none') return r.team_id === null;
-                    if (filterTeamId !== 'all') return r.team_id === filterTeamId;
-                    return true;
-                  });
-                  const revAssignments = displayedRev
-                    ? assignmentsByRevisionId[displayedRev.id] ?? []
-                    : [];
-                  const em = eventMinistryByEventId[event.id];
-                  const checked = selectedEventIds.includes(event.id);
-
-                  return (
-                    <article
-                      key={event.id}
-                      className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-sm"
+            <section className="rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated overflow-x-auto">
+              <table className="w-full text-left border-collapse text-body-md">
+                <thead>
+                  <tr>
+                    <th
+                      scope="col"
+                      className="sticky left-0 z-10 bg-light-surface dark:bg-dark-surface-elevated min-w-44 p-3"
                     >
-                      <div className="flex items-start justify-between gap-2 border-b border-light-outline dark:border-dark-outline pb-gutter-xs">
-                        <label className="flex items-start gap-2 min-w-0 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleSelectEvent(event.id)}
-                            className="mt-1 rounded border-light-outline-strong text-light-primary focus:ring-light-primary"
-                          />
-                          <div className="min-w-0">
-                            <h2 className="font-title text-title-md tabular-nums">
-                              {formatDateShortEs(startLocal.dateLocal)} · {startLocal.timeLocal}–
-                              {endLocal.timeLocal}
-                            </h2>
-                            <span className="text-label-sm text-light-on-surface-muted block truncate">
-                              {event.name}
-                            </span>
-                          </div>
-                        </label>
-                        <PlanningStatusBadge status={entry?.status ?? 'unplanned'} />
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-gutter-xs">
-                        {draftRev && publishedRev && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setRevisionViewModeByEvent((prev) => ({
-                                ...prev,
-                                [event.id]: isEditingDraft ? 'published' : 'draft',
-                              }))
-                            }
-                            className="px-gutter-xs py-1 rounded border border-light-outline-strong text-label-sm"
+                      Función
+                    </th>
+                    {visibleMeetings.map((meeting) => (
+                      <th
+                        key={meeting.event.id}
+                        scope="col"
+                        className="min-w-64 p-3 align-top border-l border-light-outline dark:border-dark-outline"
+                      >
+                        {meetingHeader(meeting)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                {shownGroups.map((g) => (
+                  <tbody
+                    key={g.id ?? 'none'}
+                    className="divide-y divide-light-outline dark:divide-dark-outline"
+                  >
+                    <tr className="bg-light-surface-subtle dark:bg-dark-surface">
+                      <th
+                        scope="rowgroup"
+                        className="sticky left-0 bg-light-surface-subtle dark:bg-dark-surface px-3 py-2 text-title-md"
+                      >
+                        {g.name}
+                      </th>
+                      {visibleMeetings.map(({ event }) => (
+                        <td
+                          key={event.id}
+                          className="border-l border-light-outline dark:border-dark-outline p-2 align-top"
+                        >
+                          {areaControls(event, g.id)}
+                        </td>
+                      ))}
+                    </tr>
+                    {g.roles.map((role) => (
+                      <tr key={role.id}>
+                        <th
+                          scope="row"
+                          className="sticky left-0 bg-light-surface dark:bg-dark-surface-elevated p-3 align-top font-medium"
+                        >
+                          {role.name}
+                        </th>
+                        {visibleMeetings.map(({ event }) => (
+                          <td
+                            key={event.id}
+                            className="border-l border-light-outline dark:border-dark-outline p-3 align-top"
                           >
-                            {isEditingDraft
-                              ? `Viendo Borrador v${draftRev.version}`
-                              : `Viendo Publicada v${publishedRev.version}`}
-                          </button>
-                        )}
-                        {canManageRequirementsAndPublish && !draftRev && (
-                          <button
-                            type="button"
-                            disabled={isMutating}
-                            onClick={() => void handleCreateDraft(event)}
-                            className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded bg-light-primary text-light-on-primary text-label-sm"
-                          >
-                            <FolderPlus className="w-3.5 h-3.5" />
-                            <span>{publishedRev ? 'Nuevo borrador' : 'Crear borrador'}</span>
-                          </button>
-                        )}
-                        {canManageRequirementsAndPublish && isEditingDraft && draftRev && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setRequirementModal({
-                                  event,
-                                  eventMinistry: em,
-                                  revisionId: draftRev.id,
-                                  existingRequirement: null,
-                                })
-                              }
-                              className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded bg-light-primary text-light-on-primary text-label-sm"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>Función</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDiscardTarget({ revision: draftRev, eventName: event.name })
-                              }
-                              className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded border border-light-error text-light-error text-label-sm"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>Descartar</span>
-                            </button>
-                          </>
-                        )}
-                        {canManageRequirementsAndPublish &&
-                          displayedRev &&
-                          (requirementsByRevisionId[displayedRev.id]?.length ?? 0) > 0 && (
-                            <button
-                              type="button"
-                              disabled={isMutating}
-                              onClick={() =>
-                                setCopyModalState({
-                                  open: true,
-                                  sourceEventId: event.id,
-                                  sourceRevisionMode: isEditingDraft ? 'draft' : 'published',
-                                })
-                              }
-                              className="inline-flex items-center gap-1 px-gutter-sm py-1 rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface text-label-sm disabled:opacity-50"
-                            >
-                              <Copy className="w-3.5 h-3.5" />
-                              <span>Copiar planificación</span>
-                            </button>
-                          )}
-                      </div>
-
-                      {!displayedRev ? (
-                        <p className="text-label-md text-light-on-surface-muted">
-                          Planificación sin iniciar.
-                        </p>
-                      ) : revReqs.length === 0 ? (
-                        <p className="text-label-md text-light-on-surface-muted">
-                          Sin funciones configuradas en esta reunión.
-                        </p>
-                      ) : (
-                        <div className="flex flex-col gap-gutter-sm">
-                          {revReqs.map((req) => {
-                            const role = rolesById[req.service_role_id];
-                            const team = req.team_id ? teamsById[req.team_id] : undefined;
-                            return (
-                              <div
-                                key={req.id}
-                                className="rounded-lg border border-light-outline dark:border-dark-outline p-gutter-sm flex flex-col gap-1.5"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="font-title text-title-md">
-                                    {role?.name ?? 'Función'}
-                                    {team ? ` · ${team.name}` : ''}
-                                  </span>
-                                </div>
-                                {renderSlotListForRequirement({
-                                  event,
-                                  eventMinistry: em,
-                                  req,
-                                  revAssignments,
-                                  isEditingDraft,
-                                })}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </article>
-                  );
-                })}
-              </section>
-            </>
+                            {cell(event, role, g.id)}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                ))}
+              </table>
+            </section>
           )}
 
           {/* Historial reciente de lotes publicados */}
@@ -2006,7 +1905,9 @@ export const SupabasePlannerView: React.FC = () => {
             <section className="no-print rounded-xl border border-light-outline dark:border-dark-outline bg-light-surface dark:bg-dark-surface-elevated p-gutter-md flex flex-col gap-gutter-xs">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4 text-light-primary" />
-                <h2 className="font-title text-title-md">Publicaciones recientes de {currentMinistry?.name}</h2>
+                <h2 className="font-title text-title-md">
+                  Publicaciones recientes de {currentMinistry?.name}
+                </h2>
               </div>
               <div className="divide-y divide-light-outline dark:divide-dark-outline text-label-md">
                 {publicationBatches.slice(0, 5).map((batch) => {
@@ -2041,26 +1942,48 @@ export const SupabasePlannerView: React.FC = () => {
           eventMinistry={requirementModal.eventMinistry}
           revisionId={requirementModal.revisionId}
           existingRequirement={requirementModal.existingRequirement}
-          key={requirementModal.revisionId}
+          initialRoleId={requirementModal.roleId}
+          initialTeamId={requirementModal.teamId}
           activeRoles={activeMinistryRoles.filter((r) => (r.area_id ?? null) === editorAreaId)}
           areas={activeMinistryAreas.filter((a) => a.id === editorAreaId)}
           draftAreaId={editorAreaId}
           draftMinistry={currentMinistry}
           roleMinistries={roleMinistries}
-          onCreateRole={hasFullMinistryAccess && roleMinistries.some((m) => m.id === activeMinistryId)
-            ? async (ministryId, name, areaId) => {
-                const target = roleMinistries.find((m) => m.id === ministryId);
-                if (!target || (areaId && !target.areas.some((a) => a.id === areaId))) {
-                  throw new Error('Revisa el ministerio y la subárea seleccionados.');
+          onCreateRole={
+            hasFullMinistryAccess && roleMinistries.some((m) => m.id === activeMinistryId)
+              ? async (ministryId, name, areaId) => {
+                  const target = roleMinistries.find((m) => m.id === ministryId);
+                  if (!target || (areaId && !target.areas.some((a) => a.id === areaId))) {
+                    throw new Error('Revisa el ministerio y la subárea seleccionados.');
+                  }
+                  return createServiceRole({ ministryId, name, areaId, description: null });
                 }
-                return createServiceRole({ ministryId, name, areaId, description: null });
-              }
-            : undefined}
+              : undefined
+          }
           activeTeams={ministryTeams.filter((t) => t.area_id == null || t.area_id === editorAreaId)}
           isSubmitting={isMutating}
           onClose={() => setRequirementModal(null)}
           onSave={async (input) => {
-            await saveRequirement(input);
+            const { event, areaId } = requirementModal;
+            if (!canEditArea(areaId)) throw new Error('Revisa la subárea antes de guardar.');
+            const revisionId =
+              input.revisionId ||
+              (await createDraft({ eventId: event.id, ministryId: activeMinistryId, areaId }));
+            if (!input.revisionId)
+              setRequirementModal((prev) =>
+                prev === requirementModal ? { ...prev, revisionId } : prev
+              );
+            try {
+              await saveRequirement({ ...input, revisionId });
+            } catch (error) {
+              if (input.revisionId) throw error;
+              throw new Error(
+                'Borrador creado. La función no se guardó. ' +
+                  (error instanceof Error ? error.message : 'Revisa los datos e inténtalo otra vez.')
+              );
+            }
+            showVersion(event, areaId, 'draft');
+            setStatusFilter('all');
             showToast(
               input.requirementId
                 ? 'Requerimiento actualizado en borrador.'
@@ -2093,13 +2016,40 @@ export const SupabasePlannerView: React.FC = () => {
 
       {copyModalState.open && needsAreaChoice && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4">
-          <div role="dialog" aria-modal="true" aria-label="Elegir subárea" className="max-h-[80vh] overflow-auto rounded-lg bg-light-surface dark:bg-dark-surface p-5">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Elegir subárea"
+            className="max-h-[80vh] overflow-auto rounded-lg bg-light-surface dark:bg-dark-surface p-5"
+          >
             <h2 className="font-bold">¿Qué planificación quieres copiar?</h2>
             <p className="my-3">La copia se guardará en la misma subárea de la otra reunión.</p>
-            {[...activeMinistryAreas, { id: 'none', name: 'Sin subárea (ministerio)' }].map(a => (
-              <button key={a.id} className="block w-full border-t p-3 text-left" onClick={() => chooseScope(a.id)}>{a.name}</button>
+            {[...activeMinistryAreas, { id: 'none', name: 'Sin subárea (ministerio)' }].map((a) => (
+              <button
+                key={a.id}
+                className="block w-full border-t p-3 text-left disabled:opacity-50"
+                disabled={
+                  !revisions.some(
+                    (r) =>
+                      r.ministry_id === activeMinistryId &&
+                      (r.area_id ?? 'none') === a.id &&
+                      (!copyModalState.sourceEventId || r.event_id === copyModalState.sourceEventId) &&
+                      requirementsByRevisionId[r.id]?.length
+                  )
+                }
+                onClick={() =>
+                  setCopyModalState((prev) => ({ ...prev, areaId: a.id === 'none' ? null : a.id }))
+                }
+              >
+                {a.name}
+              </button>
             ))}
-            <button className="mt-3" onClick={() => setCopyModalState({open:false, sourceEventId:null})}>Cancelar</button>
+            <button
+              className="mt-3"
+              onClick={() => setCopyModalState({ open: false, sourceEventId: null })}
+            >
+              Cancelar
+            </button>
           </div>
         </div>
       )}
@@ -2108,7 +2058,7 @@ export const SupabasePlannerView: React.FC = () => {
         <CopyPlanningModal
           open={copyModalState.open && !needsAreaChoice}
           ministryId={activeMinistryId}
-          ministryName={currentMinistry.name}
+          ministryName={currentMinistry.name + ' · ' + areaName(copyArea)}
           canManage={canManageRequirementsAndPublish}
           meetings={copyMeetingOptions}
           initialSourceEventId={copyModalState.sourceEventId}
@@ -2122,16 +2072,26 @@ export const SupabasePlannerView: React.FC = () => {
           teamMemberKeys={copyEligibilitySets.teamMemberKeys}
           onClose={() => setCopyModalState({ open: false, sourceEventId: null })}
           onReviewTarget={(targetEventId) => {
-            setRevisionViewModeByEvent((prev) => ({ ...prev, [targetEventId]: 'draft' }));
-            if (!visibleMeetings.some((m) => m.event.id === targetEventId)) {
+            const target = events.find((e) => e.id === targetEventId);
+            if (target) showVersion(target, copyArea, 'draft');
+            setFilterTeamId('all');
+            setStatusFilter('all');
+            if (target) {
               setPeriodScope('meeting');
               setSelectedMeetingId(targetEventId);
             }
           }}
           onExecuteCopy={async (input) => {
-            const origin = revisions.find(r => r.id === input.sourceRevisionId && r.ministry_id === activeMinistryId);
-            const targetAreaId = selectedAreaScope === 'all' || selectedAreaScope === 'none' ? null : selectedAreaScope;
-            if (!origin || (origin.area_id ?? null) !== targetAreaId || needsAreaChoice) {
+            const origin = revisions.find(
+              (r) => r.id === input.sourceRevisionId && r.ministry_id === activeMinistryId
+            );
+            const targetAreaId = copyArea;
+            if (
+              !origin ||
+              (origin.area_id ?? null) !== targetAreaId ||
+              needsAreaChoice ||
+              !canEditArea(targetAreaId)
+            ) {
               throw new Error('Revisa la subárea de origen antes de copiar.');
             }
             const res = await copyPlanning({ ...input, targetAreaId });
@@ -2140,11 +2100,7 @@ export const SupabasePlannerView: React.FC = () => {
               outcome.kind === 'no_changes'
                 ? 'Sin cambios realizados: no se agregaron nuevas funciones ni servidores.'
                 : `${outcome.title} (${res.functionsCopied} función(es), ${res.serversAssigned} servidor(es) asignado(s)${res.pendingSlots > 0 ? `, ${res.pendingSlots} pendiente(s)` : ''}).`,
-              outcome.kind === 'completed'
-                ? 'success'
-                : outcome.kind === 'partial'
-                ? 'warning'
-                : 'info'
+              outcome.kind === 'completed' ? 'success' : outcome.kind === 'partial' ? 'warning' : 'info'
             );
             return res;
           }}
@@ -2157,7 +2113,12 @@ export const SupabasePlannerView: React.FC = () => {
           open={publishModalOpen}
           ministryId={activeMinistryId}
           ministryName={currentMinistry.name}
-          periodLabel={periodLabel}
+          periodLabel={
+            filterTeamId === 'all'
+              ? periodLabel
+              : periodLabel +
+                ' · Se publica el borrador completo de cada subárea seleccionada, incluidos sus demás equipos.'
+          }
           draftCandidates={visibleDraftCandidates}
           initialSelectedRevisionIds={initialPublishSelectedIds}
           isPublishing={isMutating}

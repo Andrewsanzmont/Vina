@@ -65,6 +65,8 @@ interface RequirementEditorModalProps {
   open: boolean;
   event: SupabaseEventRow;
   eventMinistry?: SupabaseEventMinistryRow;
+  initialRoleId?: UUID;
+  initialTeamId?: UUID;
   revisionId: UUID;
   existingRequirement: SupabaseEventRequirementRow | null;
   activeRoles: SupabaseServiceRoleRow[];
@@ -99,6 +101,8 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
   event,
   eventMinistry,
   revisionId,
+  initialRoleId,
+  initialTeamId,
   existingRequirement,
   activeRoles,
   areas,
@@ -165,15 +169,15 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
       );
       setInstructions(existingRequirement.instructions ?? '');
     } else {
-      setRoleId('');
-      setTeamId('');
+      setRoleId(initialRoleId ?? '');
+      setTeamId(initialTeamId ?? '');
       setRequiredCount(1);
       setArrivalTimeLocal('');
       setStartsTimeLocal('');
       setEndsTimeLocal('');
       setInstructions('');
     }
-  }, [open, existingRequirement]);
+  }, [open, existingRequirement, initialRoleId, initialTeamId]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -280,6 +284,8 @@ export const RequirementEditorModal: React.FC<RequirementEditorModalProps> = ({
               {event.name} · {formatDateShortEs(eventStartLocal.dateLocal)} ·{' '}
               {eventStartLocal.timeLocal}–{eventEndLocal.timeLocal}
             </p>
+            <p className="text-label-sm font-semibold">{draftMinistry.name} · {areas.find((a) => a.id === draftAreaId)?.name ?? 'Sin subárea'}</p>
+            {!revisionId && <p className="text-label-sm mt-1">Al guardar se creará un borrador solo para esta reunión y subárea.</p>}
           </div>
           <button
             type="button"
@@ -1056,9 +1062,15 @@ export const CopyPlanningModal: React.FC<CopyPlanningModalProps> = ({
 
   const nowIso = useMemo(() => (open ? new Date().toISOString() : ''), [open]);
 
-  // Inicializar estado cada vez que se abre el modal
+  // El refresco de las reuniones al terminar la copia no debe borrar el resumen.
+  const initialized = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      initialized.current = false;
+      return;
+    }
+    if (initialized.current) return;
+    initialized.current = true;
     inFlightRef.current = false;
     setExecError(null);
     setResult(null);
@@ -1961,6 +1973,7 @@ export const CopyPlanningModal: React.FC<CopyPlanningModalProps> = ({
 // ============================================================
 
 export interface DraftPublishCandidate {
+  areaLabel?: string;
   event: SupabaseEventRow;
   draftRevision: SupabasePlanningRevisionRow;
   requirements: SupabaseEventRequirementRow[];
@@ -1993,14 +2006,18 @@ export const PublishPreviewModal: React.FC<PublishPreviewModalProps> = ({
   const [selectedRevisionIds, setSelectedRevisionIds] = useState<UUID[]>([]);
   const [publishError, setPublishError] = useState<string | null>(null);
 
+  const wasOpen = useRef(false);
   useEffect(() => {
+    const opening = open && !wasOpen.current;
+    wasOpen.current = open;
     if (!open) return;
-    setPublishError(null);
+    if (opening) setPublishError(null);
     const validIds = new Set(draftCandidates.map((c) => c.draftRevision.id));
-    const filtered = initialSelectedRevisionIds.filter((id) => validIds.has(id));
-    setSelectedRevisionIds(
-      filtered.length > 0 ? filtered : draftCandidates.map((c) => c.draftRevision.id)
-    );
+    // A refresh may retire a draft but must never reselect an unchecked area.
+    setSelectedRevisionIds((prev) => {
+      const filtered = (opening ? initialSelectedRevisionIds : prev).filter((id) => validIds.has(id));
+      return !opening && filtered.length === prev.length ? prev : filtered;
+    });
   }, [open, draftCandidates, initialSelectedRevisionIds]);
 
   const summary: PublishPreviewSummary = useMemo(() => {
@@ -2169,7 +2186,7 @@ export const PublishPreviewModal: React.FC<PublishPreviewModalProps> = ({
                           {endLocal.timeLocal}
                         </p>
                         <p className="text-label-sm text-light-on-surface-muted truncate">
-                          {cand.event.name}
+                          {cand.event.name} · {cand.areaLabel ?? 'Sin subárea'}
                         </p>
                       </div>
                     </div>

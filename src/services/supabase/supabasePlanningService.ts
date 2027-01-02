@@ -17,6 +17,7 @@ import type {
 import { localSantiagoToUtcIso, utcIsoToLocalSantiago } from '../../utils/datetime';
 import {
   EVENT_MINISTRY_SELECT_COLUMNS,
+  fetchAllPagedRows,
   EVENT_SELECT_COLUMNS,
   PLANNING_REVISION_SELECT_COLUMNS,
   PUBLIC_ASSIGNMENT_SELECT_COLUMNS,
@@ -371,9 +372,7 @@ export function computeCopiedRequirementTimes(
   };
 }
 
-async function fetchChunkedRequirements(
-  revisionIds: UUID[]
-): Promise<SupabaseEventRequirementRow[]> {
+async function fetchChunkedRequirements(revisionIds: UUID[]): Promise<SupabaseEventRequirementRow[]> {
   if (revisionIds.length === 0) return [];
   const client = getSupabaseClient();
   const chunks: UUID[][] = [];
@@ -382,26 +381,28 @@ async function fetchChunkedRequirements(
   }
 
   const results = await Promise.all(
-    chunks.map(async (chunk) => {
-      const { data, error } = await client
-        .from('event_requirements')
-        .select(EVENT_REQUIREMENT_SELECT_COLUMNS)
-        .in('planning_revision_id', chunk)
-        .order('created_at', { ascending: true });
+    chunks.map((chunk) =>
+      fetchAllPagedRows<SupabaseEventRequirementRow>(async (from, to) => {
+        const { data, error } = await client
+          .from('event_requirements')
+          .select(EVENT_REQUIREMENT_SELECT_COLUMNS)
+          .in('planning_revision_id', chunk)
+          .order('created_at', { ascending: true })
+          .order('id')
+          .range(from, to);
 
-      if (error) {
-        throw new Error(translateSupabasePlanningError(error.message));
-      }
-      return (data ?? []) as SupabaseEventRequirementRow[];
-    })
+        if (error) {
+          throw new Error(translateSupabasePlanningError(error.message));
+        }
+        return { data: data as SupabaseEventRequirementRow[] | null, error };
+      })
+    )
   );
 
   return results.flat();
 }
 
-async function fetchChunkedAssignments(
-  revisionIds: UUID[]
-): Promise<SupabasePublicAssignmentRow[]> {
+async function fetchChunkedAssignments(revisionIds: UUID[]): Promise<SupabasePublicAssignmentRow[]> {
   if (revisionIds.length === 0) return [];
   const client = getSupabaseClient();
   const chunks: UUID[][] = [];
@@ -410,18 +411,22 @@ async function fetchChunkedAssignments(
   }
 
   const results = await Promise.all(
-    chunks.map(async (chunk) => {
-      const { data, error } = await client
-        .from('assignments')
-        .select(ASSIGNMENT_SAFE_SELECT_COLUMNS)
-        .in('planning_revision_id', chunk)
-        .order('slot_number', { ascending: true });
+    chunks.map((chunk) =>
+      fetchAllPagedRows<SupabasePublicAssignmentRow>(async (from, to) => {
+        const { data, error } = await client
+          .from('assignments')
+          .select(ASSIGNMENT_SAFE_SELECT_COLUMNS)
+          .in('planning_revision_id', chunk)
+          .order('slot_number', { ascending: true })
+          .order('id')
+          .range(from, to);
 
-      if (error) {
-        throw new Error(translateSupabasePlanningError(error.message));
-      }
-      return (data ?? []) as SupabasePublicAssignmentRow[];
-    })
+        if (error) {
+          throw new Error(translateSupabasePlanningError(error.message));
+        }
+        return { data: data as SupabasePublicAssignmentRow[] | null, error };
+      })
+    )
   );
 
   return results.flat();
@@ -449,19 +454,31 @@ export async function fetchSupabasePlanningBundle(params: {
 
   const client = getSupabaseClient();
 
-  const [eventMinistriesRes, revisionsRes, batchesRes] = await Promise.all([
-    client
-      .from('event_ministries')
-      .select(EVENT_MINISTRY_SELECT_COLUMNS)
-      .eq('organization_id', organizationId)
-      .eq('ministry_id', ministryId)
-      .eq('status', 'active'),
-    client
-      .from('planning_revisions')
-      .select(PLANNING_REVISION_SELECT_COLUMNS)
-      .eq('organization_id', organizationId)
-      .eq('ministry_id', ministryId)
-      .in('status', ['draft', 'published']),
+  const [eventMinistries, revisions, batchesRes] = await Promise.all([
+    fetchAllPagedRows<SupabaseEventMinistryRow>(async (from, to) => {
+      const { data, error } = await client
+        .from('event_ministries')
+        .select(EVENT_MINISTRY_SELECT_COLUMNS)
+        .eq('organization_id', organizationId)
+        .eq('ministry_id', ministryId)
+        .eq('status', 'active')
+        .order('id')
+        .range(from, to);
+      if (error) throw new Error(translateSupabasePlanningError(error.message));
+      return { data: data as SupabaseEventMinistryRow[] | null, error };
+    }),
+    fetchAllPagedRows<SupabasePlanningRevisionRow>(async (from, to) => {
+      const { data, error } = await client
+        .from('planning_revisions')
+        .select(PLANNING_REVISION_SELECT_COLUMNS)
+        .eq('organization_id', organizationId)
+        .eq('ministry_id', ministryId)
+        .in('status', ['draft', 'published'])
+        .order('id')
+        .range(from, to);
+      if (error) throw new Error(translateSupabasePlanningError(error.message));
+      return { data: data as SupabasePlanningRevisionRow[] | null, error };
+    }),
     client
       .from('publication_batches')
       .select(PUBLICATION_BATCH_SELECT_COLUMNS)
@@ -471,18 +488,10 @@ export async function fetchSupabasePlanningBundle(params: {
       .limit(20),
   ]);
 
-  if (eventMinistriesRes.error) {
-    throw new Error(translateSupabasePlanningError(eventMinistriesRes.error.message));
-  }
-  if (revisionsRes.error) {
-    throw new Error(translateSupabasePlanningError(revisionsRes.error.message));
-  }
   if (batchesRes.error) {
     throw new Error(translateSupabasePlanningError(batchesRes.error.message));
   }
 
-  const eventMinistries = (eventMinistriesRes.data ?? []) as SupabaseEventMinistryRow[];
-  const revisions = (revisionsRes.data ?? []) as SupabasePlanningRevisionRow[];
   const publicationBatches = (batchesRes.data ?? []) as SupabasePublicationBatchRow[];
 
   const participatingEventIds = Array.from(new Set(eventMinistries.map((em) => em.event_id)));
@@ -508,9 +517,7 @@ export async function fetchSupabasePlanningBundle(params: {
         return (data ?? []) as SupabaseEventRow[];
       })
     );
-    events.push(
-      ...eventResponses.flat().sort((a, b) => a.starts_at.localeCompare(b.starts_at))
-    );
+    events.push(...eventResponses.flat().sort((a, b) => a.starts_at.localeCompare(b.starts_at)));
   }
 
   const revisionIds = revisions.map((r) => r.id);
