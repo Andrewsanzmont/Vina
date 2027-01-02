@@ -1,7 +1,7 @@
 import { MAIN_ORGANIZATION_ID } from '../../lib/env';
 import { getSupabaseClient } from '../../lib/supabaseClient';
 import type { SupabaseMyCalendarRow, UUID } from '../../types/domain';
-import { utcIsoToLocalSantiago } from '../../utils/datetime';
+import { addDaysLocal, getTodayLocalSantiago, utcIsoToLocalSantiago } from '../../utils/datetime';
 import type { SupabaseCalendarExportItem } from '../../utils/exportUtils';
 
 export const MAX_BULK_ASSIGNMENT_RESPONSES = 200;
@@ -77,16 +77,28 @@ export function translateSupabaseServiceError(rawMessage: string): string {
   return rawMessage;
 }
 
+// La RPC exige dos fechas y admite una diferencia de hasta 731 días.
+export function calendarRange(start?: string | null, end?: string | null) {
+  const today = getTodayLocalSantiago();
+  const from = start || (end ? addDaysLocal(end, -365) : addDaysLocal(today, -365));
+  const to = end || addDaysLocal(start || today, 365);
+  return { from, to };
+}
+
 export function buildGetMyCalendarRpcParams(input: {
   organizationId?: UUID;
   startDate?: string | null;
   endDate?: string | null;
   includeInactive?: boolean;
 }) {
+  const { from, to } = calendarRange(input.startDate, input.endDate);
+  if (from > to || to > addDaysLocal(from, 731)) {
+    throw new Error('Revisa el período. La fecha final debe estar entre el inicio y 731 días después.');
+  }
   return {
     p_organization_id: input.organizationId ?? MAIN_ORGANIZATION_ID,
-    p_start_date: input.startDate ?? null,
-    p_end_date: input.endDate ?? null,
+    p_start_date: from,
+    p_end_date: to,
     p_include_inactive: input.includeInactive ?? false,
   };
 }

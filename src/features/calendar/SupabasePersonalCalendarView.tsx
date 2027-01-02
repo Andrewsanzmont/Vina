@@ -467,7 +467,7 @@ export const SupabasePersonalCalendarView: React.FC = () => {
                 onChange={(e) => setPeriodPreset(e.target.value as PeriodPreset)}
                 className="rounded border border-light-outline-strong dark:border-dark-outline-strong bg-light-surface dark:bg-dark-surface px-gutter-sm py-gutter-xs text-body-md"
               >
-                <option value="all">Todo el calendario</option>
+                <option value="all">Un año antes y después de hoy</option>
                 <option value="30d">Próximos 30 días</option>
                 <option value="90d">Próximos 90 días</option>
                 <option value="month">Mes actual</option>
@@ -748,7 +748,7 @@ export const SupabasePersonalCalendarView: React.FC = () => {
                             className="inline-flex items-center gap-1 px-gutter-md py-gutter-xs rounded bg-light-primary text-light-on-primary font-label text-label-md hover:opacity-90 disabled:opacity-50"
                           >
                             <Check className="w-4 h-4" />
-                            <span>Confirmar</span>
+                            <span>Confirmar mi turno</span>
                           </button>
                           <button
                             type="button"
@@ -916,7 +916,30 @@ export const SupabasePersonalCalendarView: React.FC = () => {
               );
             })()}
 
-            <div className="flex justify-end gap-gutter-sm pt-gutter-xs border-t border-light-outline dark:border-dark-outline">
+            <div className="sticky bottom-0 flex flex-wrap justify-end gap-gutter-sm py-gutter-sm bg-light-surface dark:bg-dark-surface-elevated border-t border-light-outline dark:border-dark-outline">
+              {selectablePendingInView.some(
+                s => s.assignment_id === detailRow.assignment_id &&
+                     s.assignment_version === detailRow.assignment_version
+              ) && (
+                <>
+                  <button type="button" disabled={isResponding}
+                    className="rounded bg-light-primary text-light-on-primary px-gutter-md py-gutter-xs"
+                    onClick={() => {
+                      setDetailRow(null);
+                      void handleSingleConfirm(detailRow);
+                    }}>
+                    Confirmar mi turno
+                  </button>
+                  <button type="button" disabled={isResponding}
+                    className="rounded border px-gutter-md py-gutter-xs"
+                    onClick={() => {
+                      setDetailRow(null);
+                      setSingleRejectTarget(detailRow);
+                    }}>
+                    Rechazar
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => setDetailRow(null)}

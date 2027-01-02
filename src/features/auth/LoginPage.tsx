@@ -80,10 +80,10 @@ export const LoginPage: React.FC = () => {
       } else if (status === 'suspended') {
         navigate('/suspended', options);
       } else {
-        navigate('/inicio', options);
+        navigate(location.state?.calendar === true ? '/mis-turnos' : '/inicio', options);
       }
     },
-    [navigate]
+    [navigate, location.state]
   );
 
   // Procesar retorno de OAuth / confirmación / recuperación y redirigir tras verificar estado real

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePlatform } from '../contexts/PlatformContext';
 import { MAIN_ORGANIZATION_ID } from '../lib/env';
 import {
+  calendarRange,
   fetchSupabaseMyCalendar,
   respondSupabaseAssignment,
   respondSupabaseAssignmentsBatch,
@@ -18,8 +19,7 @@ export function useSupabasePersonalCalendar(options?: {
   const { isSupabaseServices, env, currentUser, membershipStatus } = usePlatform();
   const queryClient = useQueryClient();
 
-  const startDate = options?.startDate ?? null;
-  const endDate = options?.endDate ?? null;
+  const { from: startDate, to: endDate } = calendarRange(options?.startDate, options?.endDate);
   const includeInactive = options?.includeInactive ?? false;
 
   const isEnabled =

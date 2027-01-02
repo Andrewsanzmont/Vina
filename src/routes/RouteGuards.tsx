@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, Outlet, useParams } from 'react-router-dom';
+import { Navigate, Outlet, useLocation, useParams } from 'react-router-dom';
 import { usePlatform } from '../contexts/PlatformContext';
 import { useSupabaseMinistries } from '../hooks/useSupabaseMinistries';
 import {
@@ -12,6 +12,7 @@ import {
 } from '../services/permissions';
 
 export const ProtectedRoute: React.FC = () => {
+  const { pathname } = useLocation();
   const { currentUser, membershipStatus, isLoading, isAuthLoading } = usePlatform();
 
   if (isAuthLoading) {
@@ -23,7 +24,8 @@ export const ProtectedRoute: React.FC = () => {
   }
 
   if (!currentUser) {
-    return <Navigate to="/login" replace />;
+    const calendar = pathname === '/mi-calendario' || pathname === '/mis-turnos';
+    return <Navigate to="/login" replace state={calendar ? { calendar: true } : null} />;
   }
 
   if (isLoading) {
